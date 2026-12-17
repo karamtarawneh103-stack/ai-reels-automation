@@ -67,6 +67,14 @@ def get_allowed_owner_ids() -> set[str]:
     return normalized
 
 
+def normalize_auth_user_id(value: Any) -> str:
+    """Normalize a Supabase Auth UUID for exact allowlist comparison."""
+    try:
+        return str(uuid.UUID(str(value)))
+    except (ValueError, AttributeError, TypeError):
+        return ""
+
+
 def get_supabase_client() -> Client:
     """Create a server-side Supabase client; never return its credentials."""
     url = os.getenv("SUPABASE_URL", "").strip()
@@ -107,7 +115,7 @@ def get_authenticated_context(request: Request) -> tuple[Any, Client]:
         if user is None or not getattr(user, "id", None):
             raise ValueError("Supabase Auth returned no user")
         allowed_owner_ids = get_allowed_owner_ids()
-        if str(user.id).lower() not in allowed_owner_ids:
+        if normalize_auth_user_id(user.id) not in allowed_owner_ids:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="This account is not authorized to access HT STUDIO.",
@@ -609,7 +617,7 @@ async def oauth_callback(
         )
         if not consumed:
             return RedirectResponse(_oauth_result_url("invalid_state"), status_code=303)
-        if owner_id.lower() not in allowed_owner_ids:
+        if normalize_auth_user_id(owner_id) not in allowed_owner_ids:
             return RedirectResponse(_oauth_result_url("access_denied"), status_code=303)
 
         token_data = await exchange_authorization_code(config, code=code)

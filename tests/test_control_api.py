@@ -69,7 +69,7 @@ class ControlApiTests(unittest.TestCase):
 
     def test_owner_allowlist_normalizes_uuid_whitespace_and_case(self):
         owner_id = "b969d0e5-035d-40db-a38f-3e3dda783936"
-        client = self._authenticated_supabase_client(owner_id)
+        client = self._authenticated_supabase_client(owner_id.upper())
         configured = f"  {owner_id.upper()}  "
         with patch("control_api.main.get_supabase_client", return_value=client), patch.dict(
             "os.environ", {"HT_STUDIO_ALLOWED_USER_IDS": configured}
