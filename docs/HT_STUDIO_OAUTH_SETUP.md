@@ -17,6 +17,7 @@ Keep all secrets in the Render service environment, never in the browser or Git:
 - `META_GRAPH_VERSION=v27.0`
 - `META_FACEBOOK_OAUTH_REDIRECT_URI=https://ai-reels-automation-47qk.onrender.com/api/v1/oauth/facebook/callback`
 - `META_INSTAGRAM_OAUTH_REDIRECT_URI=https://ai-reels-automation-47qk.onrender.com/api/v1/oauth/instagram/callback`
+- `META_INSTAGRAM_CONFIG_ID`: the numeric Configuration ID shown under Instagram API (Unified Login) in Meta. For this app: `1469575472040483`.
 
 Keep the existing `SUPABASE_URL` and `SUPABASE_SERVICE_KEY` settings. Never set a service-role or `sb_secret` key in the dashboard HTML.
 
@@ -37,6 +38,7 @@ The app requests the read-only `youtube.readonly` scope.
 2. Configure the OAuth redirect allowlist with both exact Meta callback URLs above.
 3. Add the Instagram Graph API product/use case and ensure the app can request `pages_show_list`, `pages_read_engagement`, and `instagram_basic`.
 4. Copy the Meta App ID and App Secret into the Meta Render variables.
+5. For Instagram Unified Login, set `META_INSTAGRAM_CONFIG_ID=1469575472040483` in Render. The Instagram authorization URL uses this configuration ID; Meta's configuration supplies the selected permissions.
 5. Keep the Graph API version at `v27.0` unless the Meta app dashboard requires a different currently supported version.
 
 In Development mode, only app administrators, developers, and approved testers can authorize. Access for other users may require Live mode and Meta App Review / Advanced Access for the requested permissions.
