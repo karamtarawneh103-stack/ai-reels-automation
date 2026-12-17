@@ -4,6 +4,7 @@ import unittest
 import httpx
 
 from control_api.provider_verification import (
+    verify_instagram_unified_assets,
     verify_meta_assets,
     verify_youtube_identity,
 )
@@ -87,6 +88,32 @@ class ProviderVerificationTests(unittest.TestCase):
         self.assertEqual(result["instagram_accounts"][0]["external_account_id"], "ig-1")
         self.assertEqual(result["permissions"][0]["permission"], "pages_show_list")
         self.assertNotIn("must-not-be-returned", str(result))
+        self.assertNotIn("secret-token", str(result))
+
+    def test_instagram_unified_login_reads_assigned_instagram_accounts(self):
+        seen = []
+
+        def handler(request):
+            seen.append(request.url.path)
+            if request.url.path.endswith("/me/assigned_instagram_accounts"):
+                return httpx.Response(200, json={"data": [
+                    {"id": "ig-789", "username": "htstudio"}
+                ]})
+            return httpx.Response(200, json={"data": [
+                {"permission": "instagram_basic", "status": "granted"}
+            ]})
+
+        async def run():
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+                return await verify_instagram_unified_assets("secret-token", "v27.0", client=client)
+
+        result = asyncio.run(run())
+        self.assertEqual(result["status"], "connected")
+        self.assertEqual(result["instagram_accounts"], [{
+            "external_account_id": "ig-789",
+            "account_name": "htstudio",
+        }])
+        self.assertIn("/v27.0/me/assigned_instagram_accounts", seen)
         self.assertNotIn("secret-token", str(result))
 
     def test_meta_expired_token_requires_reauthorization(self):
