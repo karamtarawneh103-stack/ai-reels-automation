@@ -419,7 +419,9 @@ async def list_platform_content(
                         "created_at": entry.get("created_time") if platform == "facebook" else entry.get("timestamp"),
                         "permalink": entry.get("permalink_url") if platform == "facebook" else entry.get("permalink"),
                         "media_type": entry.get("media_type") if platform == "instagram" else (attachment.get("media_type") or attachment.get("type")),
-                        "media_url": media_url, "like_count": entry.get("like_count"),
+                        "media_url": media_url,
+                        "media_embed_url": (attachment.get("target") or {}).get("url") or attachment.get("url") or entry.get("permalink_url"),
+                        "like_count": entry.get("like_count"),
                         "comments_count": entry.get("comments_count"),
                     })
                     count += 1
