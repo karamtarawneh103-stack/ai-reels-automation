@@ -338,7 +338,7 @@ async def list_platform_content(
                         continue
                     response = await http.get(
                         "https://youtube.googleapis.com/youtube/v3/playlistItems",
-                        params={"part": "snippet,contentDetails", "playlistId": uploads_id, "maxResults": 25},
+                        params={"part": "snippet,contentDetails", "playlistId": uploads_id, "maxResults": 100},
                         headers={"Authorization": f"Bearer {token}"},
                     )
                     if response.status_code >= 400:
@@ -380,7 +380,7 @@ async def list_platform_content(
                 if platform == "facebook":
                     response = await http.get(
                         f"https://graph.facebook.com/{graph_version}/{account_id}/posts",
-                        params={"fields": "id,message,created_time,permalink_url,attachments{media,type}", "limit": 25},
+                        params={"fields": "id,message,created_time,permalink_url,attachments{media,type,media_type,url,target}", "limit": 100},
                         headers={"Authorization": f"Bearer {token}"},
                     )
                 else:
@@ -411,14 +411,14 @@ async def list_platform_content(
                     attachments = (entry.get("attachments") or {}).get("data") or []
                     attachment = attachments[0] if attachments else {}
                     media_obj = attachment.get("media") or {}
-                    media_url = entry.get("media_url") or entry.get("thumbnail_url") or media_obj.get("image", {}).get("src")
+                    media_url = entry.get("media_url") or entry.get("thumbnail_url") or media_obj.get("source") or media_obj.get("image", {}).get("src")
                     items.append({
                         "id": str(entry["id"]), "platform": platform, "account_id": account_id,
                         "account_name": account_name,
                         "text": entry.get("message") if platform == "facebook" else entry.get("caption"),
                         "created_at": entry.get("created_time") if platform == "facebook" else entry.get("timestamp"),
                         "permalink": entry.get("permalink_url") if platform == "facebook" else entry.get("permalink"),
-                        "media_type": entry.get("media_type") if platform == "instagram" else attachment.get("type"),
+                        "media_type": entry.get("media_type") if platform == "instagram" else (attachment.get("media_type") or attachment.get("type")),
                         "media_url": media_url, "like_count": entry.get("like_count"),
                         "comments_count": entry.get("comments_count"),
                     })
