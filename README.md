@@ -1,6 +1,6 @@
 # AI Reels Automation
 
-A zero-billing automated short-video pipeline for Arabic educational and technology content, with publishing targets for Instagram Reels and YouTube Shorts.
+A zero-billing automated short-video pipeline for Arabic educational and technology content. The existing publisher currently supports Instagram Reels and YouTube Shorts; Facebook Pages integration is planned in HT STUDIO CONTROL and is not implemented yet.
 
 ## Zero-billing design
 
@@ -27,10 +27,10 @@ The generated narration is 25–60 seconds, portrait 9:16, and therefore fits Yo
 ## GitHub Actions
 
 - Generation: `.github/workflows/generate-reels.yml` (daily at 07:00, 13:00, and 19:00 Jordan time, plus manual dispatch; each slot selects its assigned content pillar).
-- Publishing: `.github/workflows/publish.yml` (daily at 09:00, 15:00, and 21:00 Jordan time, plus manual dispatch).
+- Publishing: `.github/workflows/publish.yml` (manual `workflow_dispatch` only; scheduled publishing is disabled). A manual run can publish real content, so do not run it as a connection test.
 - Python validation and unit tests run through `.github/workflows/validate.yml`.
 
-GitHub scheduled workflows may start late under GitHub load. The publisher uses per-platform database claims and will not blindly retry ambiguous uploads.
+The generation workflow still has scheduled runs at 07:00, 13:00, and 19:00 Jordan time. Do not run or rely on those scheduled runs until the current provider cost/credit status has been confirmed. The publisher uses per-platform database claims and will not blindly retry ambiguous uploads.
 
 ## Required repository secrets
 

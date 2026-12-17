@@ -8,6 +8,7 @@ on:
     branches:
       - main
       - feature/service-promo-and-instagram-permissions
+      - feature/unified-four-platform-control
 
 permissions:
   contents: read
@@ -53,7 +54,8 @@ jobs:
             recovery_manager.py \
             email_notifier.py \
             video_source_manager.py \
-            video_generation_manager.py
+            video_generation_manager.py \
+            control_api/main.py
 
       - name: Run automated tests
         run: python -m unittest discover -s tests -v
