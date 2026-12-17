@@ -1,0 +1,98 @@
+name: Auto Publish AI Reels
+
+"on":
+  workflow_dispatch:
+
+concurrency:
+  group: instagram-reels-publisher
+  cancel-in-progress: false
+
+jobs:
+  publish-reels:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      EMAIL_TO: aa104@yahoo.com
+      SMTP_HOST: ${{ secrets.SMTP_HOST }}
+      SMTP_PORT: ${{ secrets.SMTP_PORT || '587' }}
+      SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+      SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: requirements.txt
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+
+      - name: Install dependencies
+        run: |
+          python -m pip install -r requirements.txt
+
+      - name: Validate Python syntax
+        run: python -m py_compile ai_content_generator.py pipeline.py youtube_publisher.py recovery_manager.py email_notifier.py
+
+      - name: Run Instagram Publishing Pipeline
+        id: publish_instagram
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          IG_INITIAL_TOKEN: ${{ secrets.IG_INITIAL_TOKEN }}
+          INSTAGRAM_APP_ID: ${{ secrets.INSTAGRAM_APP_ID }}
+          INSTAGRAM_APP_SECRET: ${{ secrets.INSTAGRAM_APP_SECRET }}
+          TOKEN_ENCRYPTION_KEY: ${{ secrets.TOKEN_ENCRYPTION_KEY }}
+          PUBLISH_CATEGORY: ${{ github.event.schedule == '0 6 * * *' && 'technical' || (github.event.schedule == '0 12 * * *' && 'services_ad' || (github.event.schedule == '0 18 * * *' && 'ai_tools' || '') ) }}
+        run: |
+          python -c "import os; print('TOKEN_ENCRYPTION_KEY available:', bool(os.getenv('TOKEN_ENCRYPTION_KEY')))"
+          python pipeline.py
+
+      - name: Publish YouTube Short
+        id: publish_youtube
+        continue-on-error: true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          PUBLISH_CATEGORY: ${{ github.event.schedule == '0 6 * * *' && 'technical' || (github.event.schedule == '0 12 * * *' && 'services_ad' || (github.event.schedule == '0 18 * * *' && 'ai_tools' || '') ) }}
+        run: python youtube_publisher.py
+
+      - name: Email publication result
+        if: always()
+        continue-on-error: true
+        env:
+          PUBLISH_OUTCOME: ${{ steps.publish_instagram.outputs.publish_status || steps.publish_instagram.outcome }}
+          INSTAGRAM_POST_URL: ${{ steps.publish_instagram.outputs.instagram_post_url }}
+          YOUTUBE_POST_URL: ${{ steps.publish_youtube.outputs.youtube_post_url }}
+          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python email_notifier.py "${PUBLISH_OUTCOME}"
+
+      - name: Email workflow setup failure
+        if: failure() && steps.publish_instagram.outcome != 'failure' && steps.publish_youtube.outcome != 'failure'
+        continue-on-error: true
+        env:
+          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python email_notifier.py failure
+
+      - name: Fail the workflow when a platform publishing operation fails
+        if: always()
+        env:
+          INSTAGRAM_OUTCOME: ${{ steps.publish_instagram.outcome }}
+          YOUTUBE_OUTCOME: ${{ steps.publish_youtube.outcome }}
+        run: |
+          if [ "$INSTAGRAM_OUTCOME" = "failure" ] || [ "$YOUTUBE_OUTCOME" = "failure" ]; then
+            echo "::error::At least one platform publishing operation failed. Review its step logs."
+            exit 1
+          fi

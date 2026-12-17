@@ -1,0 +1,64 @@
+name: Kaggle API Preflight
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/kaggle-preflight.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kaggle-api-preflight
+  cancel-in-progress: false
+
+jobs:
+  authenticate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install official Kaggle CLI
+        run: python -m pip install --disable-pip-version-check --upgrade kaggle six
+
+      - name: Validate and normalize secret without exposing it
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="$(printf '%s' "$KAGGLE_API_TOKEN" | tr -d '\r\n')"
+          if [[ "$token" == export\ KAGGLE_API_TOKEN=* ]]; then
+            token="${token#*=}"
+          fi
+          token="${token#\"}"
+          token="${token%\"}"
+          token="${token#\'}"
+          token="${token%\'}"
+          if [[ -z "$token" ]]; then
+            echo "::error::KAGGLE_API_TOKEN is empty."
+            exit 1
+          fi
+          if [[ "$token" != KGAT_* ]]; then
+            echo "::error::Secret does not have the expected Kaggle API token prefix. Check that the secret contains only the token value, not an export command or legacy key."
+            exit 1
+          fi
+          echo "::add-mask::$token"
+          printf 'KAGGLE_API_TOKEN=%s\n' "$token" >> "$GITHUB_ENV"
+          echo "Kaggle token format looks correct; token value remains masked."
+
+      - name: Verify Kaggle API authentication
+        run: |
+          set -euo pipefail
+          kaggle --version
+          echo "Kaggle account and available compute quota:"
+          kaggle config view
+          kaggle quota
+          echo "Existing private kernels (empty is acceptable for a new account):"
+          kaggle kernels list --mine --page-size 1 --csv || true

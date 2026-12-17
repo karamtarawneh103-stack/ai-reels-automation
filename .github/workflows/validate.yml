@@ -1,0 +1,59 @@
+name: Validate Python
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+      - feature/service-promo-and-instagram-permissions
+
+permissions:
+  contents: read
+
+jobs:
+  python-syntax:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install project dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Check AI video provider setup without exposing credentials
+        env:
+          AGNES_API_KEY: ${{ secrets.AGNES_API_KEY }}
+          AGNES_FREE_PROMO_CONFIRMED: ${{ vars.AGNES_FREE_PROMO_CONFIRMED }}
+        run: |
+          if [[ -n "$AGNES_API_KEY" ]]; then
+            echo "AGNES_API_KEY configured: yes"
+          else
+            echo "AGNES_API_KEY configured: no"
+          fi
+          if [[ "$AGNES_FREE_PROMO_CONFIRMED" == "true" ]]; then
+            echo "Free-promotion confirmation: yes"
+          else
+            echo "Free-promotion confirmation: no"
+          fi
+
+      - name: Compile Python modules
+        run: |
+          python -m py_compile \
+            ai_content_generator.py \
+            pipeline.py \
+            youtube_publisher.py \
+            recovery_manager.py \
+            email_notifier.py \
+            video_source_manager.py \
+            video_generation_manager.py
+
+      - name: Run automated tests
+        run: python -m unittest discover -s tests -v
