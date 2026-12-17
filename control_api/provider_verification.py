@@ -197,3 +197,73 @@ async def verify_meta_assets(
         return await request(client)
     async with httpx.AsyncClient(timeout=15.0) as http:
         return await request(http)
+
+
+
+async def verify_instagram_unified_assets(
+    access_token: str,
+    graph_version: str,
+    *,
+    client: httpx.AsyncClient | None = None,
+) -> dict[str, Any]:
+    """Verify Instagram accounts assigned to a Meta Unified Login integration.
+
+    Unified Login issues a business-integration token; its Instagram assets are
+    listed through /me/assigned_instagram_accounts rather than /me/accounts.
+    """
+    if not isinstance(access_token, str) or not access_token.strip():
+        raise ValueError("A non-empty access token is required.")
+    if not re.fullmatch(r"v\\d+\\.\\d+", graph_version or ""):
+        raise ValueError("A valid Meta Graph API version is required.")
+
+    async def request(http: httpx.AsyncClient) -> dict[str, Any]:
+        base = f"{META_GRAPH_BASE}/{graph_version}"
+        headers = {"Authorization": f"Bearer {access_token.strip()}"}
+        accounts_response, permissions_response = await __import__("asyncio").gather(
+            http.get(
+                f"{base}/me/assigned_instagram_accounts",
+                params={"fields": "id,username", "limit": 100},
+                headers=headers,
+            ),
+            http.get(f"{base}/me/permissions", headers=headers),
+        )
+        if accounts_response.status_code >= 400:
+            state, code = _provider_error(accounts_response)
+            return {
+                "platform": "instagram",
+                "status": state,
+                "error_code": code,
+                "instagram_accounts": [],
+                "permissions": [],
+            }
+        accounts_payload = accounts_response.json()
+        raw_accounts = accounts_payload.get("data", []) if isinstance(accounts_payload, dict) else []
+        accounts = [
+            {
+                "external_account_id": str(item["id"]),
+                "account_name": str(item.get("username") or "Instagram Professional account"),
+            }
+            for item in raw_accounts
+            if isinstance(item, dict) and item.get("id")
+        ]
+        permissions: list[dict[str, str]] = []
+        if permissions_response.status_code < 400:
+            permissions_payload = permissions_response.json()
+            raw_permissions = permissions_payload.get("data", []) if isinstance(permissions_payload, dict) else []
+            permissions = [
+                {"permission": str(item["permission"]), "status": str(item.get("status") or "unknown")}
+                for item in raw_permissions
+                if isinstance(item, dict) and item.get("permission")
+            ]
+        return {
+            "platform": "instagram",
+            "status": "connected" if accounts else "no_instagram",
+            "error_code": None,
+            "instagram_accounts": accounts,
+            "permissions": permissions,
+        }
+
+    if client is not None:
+        return await request(client)
+    async with httpx.AsyncClient(timeout=15.0) as http:
+        return await request(http)
