@@ -174,8 +174,7 @@ async def list_connections(
         return {"connections": visible_rows, "count": len(visible_rows)}
     except Exception as exc:
         logger.error(
-            "Owner-scoped connection lookup failed for user %s: %s",
-            user.id,
+            "Owner-scoped connection lookup failed: %s",
             type(exc).__name__,
         )
         raise HTTPException(
@@ -215,7 +214,7 @@ async def disconnect_connection(
     except HTTPException:
         raise
     except Exception as exc:
-        logger.error("Connection disconnect failed for user %s: %s", user.id, type(exc).__name__)
+        logger.error("Connection disconnect failed: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="تعذر إلغاء الربط حالياً.") from exc
 
 
@@ -236,7 +235,7 @@ async def get_platform_stats(
         )
         connections = getattr(result, "data", None) or []
     except Exception as exc:
-        logger.error("Platform stats connection lookup failed for user %s: %s", user.id, type(exc).__name__)
+        logger.error("Platform stats connection lookup failed: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="تعذر تحميل الاتصالات.") from exc
 
     version = os.getenv("META_GRAPH_VERSION", "").strip()
@@ -328,7 +327,7 @@ async def get_youtube_channel(
     except HTTPException:
         raise
     except Exception as exc:
-        logger.error("YouTube channel lookup failed for user %s: %s", user.id, type(exc).__name__)
+        logger.error("YouTube channel lookup failed: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="تعذر تحميل بيانات قناة YouTube حالياً.") from exc
 
 
@@ -351,7 +350,7 @@ async def list_platform_content(
         )
         connections = getattr(result, "data", None) or []
     except Exception as exc:
-        logger.error("Content connection lookup failed for user %s: %s", user.id, type(exc).__name__)
+        logger.error("Content connection lookup failed: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="Unable to load connected content sources.") from exc
 
     vault = TokenVault()
@@ -508,7 +507,7 @@ async def studio_capabilities(
         connections = await _load_studio_connections(supabase, str(user.id))
         return build_platform_capabilities(connections)
     except Exception as exc:
-        logger.error("Studio capabilities lookup failed for user %s: %s", user.id, type(exc).__name__)
+        logger.error("Studio capabilities lookup failed: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="Unable to load studio capabilities.") from exc
 
 
@@ -523,7 +522,7 @@ async def studio_preflight(
         connections = await _load_studio_connections(supabase, str(user.id))
         return evaluate_studio_preflight(payload, connections).model_dump(mode="json")
     except Exception as exc:
-        logger.error("Studio preflight failed for user %s: %s", user.id, type(exc).__name__)
+        logger.error("Studio preflight failed: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="Unable to complete studio preflight.") from exc
 
 
@@ -538,7 +537,7 @@ async def studio_dry_run(
         connections = await _load_studio_connections(supabase, str(user.id))
         return build_studio_simulation(payload, connections).model_dump(mode="json")
     except Exception as exc:
-        logger.error("Studio dry-run simulation failed for user %s: %s", user.id, type(exc).__name__)
+        logger.error("Studio dry-run simulation failed: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="Unable to complete studio simulation.") from exc
 
 def _oauth_result_url(result: str) -> str:
