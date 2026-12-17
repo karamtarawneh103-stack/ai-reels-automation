@@ -14,6 +14,24 @@ import httpx
 YOUTUBE_CHANNELS_URL = "https://youtube.googleapis.com/youtube/v3/channels"
 META_GRAPH_BASE = "https://graph.facebook.com"
 
+META_REQUIRED_PERMISSIONS = {
+    "facebook": frozenset({"pages_show_list", "pages_read_engagement"}),
+    "instagram": frozenset({"pages_show_list", "pages_read_engagement", "instagram_basic"}),
+}
+
+
+def missing_meta_permissions(permissions: list[dict[str, str]], platform: str) -> list[str]:
+    """Return required Meta read permissions that are not explicitly granted."""
+    required = META_REQUIRED_PERMISSIONS.get(platform)
+    if required is None:
+        raise ValueError("Unsupported Meta platform.")
+    granted = {
+        item.get("permission")
+        for item in permissions
+        if isinstance(item, dict) and item.get("status") == "granted"
+    }
+    return sorted(required - granted)
+
 
 def _provider_error(response: httpx.Response) -> tuple[str, str | None]:
     """Map provider failures to a small safe status/code pair."""
