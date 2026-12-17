@@ -380,7 +380,7 @@ async def list_platform_content(
                 if platform == "facebook":
                     response = await http.get(
                         f"https://graph.facebook.com/{graph_version}/{account_id}/posts",
-                        params={"fields": "id,message,created_time,permalink_url,attachments{media,type,media_type,url,target}", "limit": 100},
+                        params={"fields": "id,message,created_time,permalink_url,attachments{media,type,url,target}", "limit": 100},
                         headers={"Authorization": f"Bearer {token}"},
                     )
                 else:
