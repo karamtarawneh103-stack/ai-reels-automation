@@ -243,20 +243,20 @@ async def oauth_callback(
                 })
         else:
             graph_version = config.graph_version or ""
-            verified = await verify_meta_assets(token_data["access_token"], graph_version)
+            verified = await verify_meta_assets(token_data["access_token"], graph_version, token_encryptor=vault.encrypt)
             if verified["status"] != "connected":
                 return RedirectResponse(_oauth_result_url("no_assets"), status_code=303)
             page_tokens: dict[str, str] = {}
             for page in verified["facebook_pages"]:
-                page_token = page.get("_page_access_token") or token_data["access_token"]
-                page_tokens[page["external_account_id"]] = page_token
+                page_token_ciphertext = page.get("_page_access_token_ciphertext") or vault.encrypt(token_data["access_token"])
+                page_tokens[page["external_account_id"]] = page_token_ciphertext
                 rows.append({
                     "owner_user_id": owner_id,
                     "platform": "facebook",
                     "external_account_id": page["external_account_id"],
                     "account_name": page["account_name"],
                     "connection_status": "connected",
-                    "access_token_ciphertext": vault.encrypt(page_token),
+                    "access_token_ciphertext": page_token_ciphertext,
                     "refresh_token_ciphertext": None,
                     "token_expires_at": expires_at.isoformat() if expires_at else None,
                     "granted_scopes": scopes,
@@ -266,14 +266,14 @@ async def oauth_callback(
                 })
             if platform == "instagram":
                 for account in verified["instagram_accounts"]:
-                    page_token = page_tokens.get(account.get("facebook_page_id"), token_data["access_token"])
+                    page_token_ciphertext = page_tokens.get(account.get("facebook_page_id")) or vault.encrypt(token_data["access_token"])
                     rows.append({
                         "owner_user_id": owner_id,
                         "platform": "instagram",
                         "external_account_id": account["external_account_id"],
                         "account_name": account["account_name"],
                         "connection_status": "connected",
-                        "access_token_ciphertext": vault.encrypt(page_token),
+                        "access_token_ciphertext": page_token_ciphertext,
                         "refresh_token_ciphertext": None,
                         "token_expires_at": expires_at.isoformat() if expires_at else None,
                         "granted_scopes": scopes,
