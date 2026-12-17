@@ -26,7 +26,8 @@ Existing credentials do not prove that tokens are valid or that every permission
 - `GET /api/v1/connections`: requires a Supabase Auth bearer access token, validates it against Supabase Auth, and filters connection rows by the verified user's ID.
 - Connection responses deliberately exclude token ciphertext and arbitrary metadata.
 - No OAuth callback, token-writing endpoint, publishing endpoint, or analytics endpoint is exposed yet.
-- Automated tests cover missing authentication, owner filtering, safe response fields, and liveness.
+- Server-side Fernet token vault supports staged key rotation; it is not yet wired to OAuth persistence.
+- Automated tests cover missing/invalid authentication, backend configuration errors, owner filtering, safe response fields, token encryption, and key rotation.
 
 The connections endpoint uses the service role only on the server. Because service role bypasses RLS, every query must include an explicit owner filter derived from the validated Auth user. Never accept an owner ID from request JSON, query parameters, or headers.
 

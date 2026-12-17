@@ -1,5 +1,5 @@
 -- HT STUDIO CONTROL: YouTube, Facebook Pages, and Instagram only.
--- Draft migration. Review before applying to the live Supabase project.
+-- Applied to the configured Supabase project on 2026-12-17.
 -- OAuth tokens must be encrypted by the backend before storage.
 -- Never store plaintext tokens or secrets in metadata.
 
