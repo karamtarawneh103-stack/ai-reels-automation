@@ -43,7 +43,7 @@ def load_provider_config(platform: str, environ: dict[str, str] | None = None) -
         graph_version = None
     elif platform in {"facebook", "instagram"}:
         prefix = "META"
-        graph_version = env.get("META_GRAPH_VERSION", "v27.0").strip()
+        graph_version = env.get("META_GRAPH_VERSION", "").strip()
         if not graph_version or not __import__("re").fullmatch(r"v\d+\.\d+", graph_version):
             raise RuntimeError("Meta OAuth API version is not configured.")
     else:
