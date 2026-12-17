@@ -7,7 +7,9 @@ from __future__ import annotations
 import logging
 import os
 from typing import Any
+from pathlib import Path
 
+from fastapi.responses import FileResponse
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from supabase import Client, create_client
 
@@ -74,6 +76,12 @@ def get_authenticated_context(request: Request) -> tuple[Any, Client]:
             detail="Invalid or expired access token.",
             headers={"WWW-Authenticate": "Bearer"},
         ) from exc
+
+
+@app.get("/", include_in_schema=False)
+async def dashboard() -> FileResponse:
+    """Serve the browser-based HT STUDIO control dashboard."""
+    return FileResponse(Path(__file__).with_name("dashboard.html"), media_type="text/html")
 
 
 @app.get("/health", tags=["system"])
