@@ -226,6 +226,17 @@ async def oauth_callback(
             verified = await verify_youtube_identity(token_data["access_token"])
             if verified["status"] != "connected" or not verified["accounts"]:
                 return RedirectResponse(_oauth_result_url("no_assets"), status_code=303)
+            existing_result = (
+                supabase.table("platform_connections")
+                .select("external_account_id,refresh_token_ciphertext")
+                .eq("owner_user_id", owner_id)
+                .eq("platform", "youtube")
+                .execute()
+            )
+            existing_refresh = {
+                item["external_account_id"]: item.get("refresh_token_ciphertext")
+                for item in (getattr(existing_result, "data", None) or [])
+            }
             for account in verified["accounts"]:
                 rows.append({
                     "owner_user_id": owner_id,
@@ -234,7 +245,7 @@ async def oauth_callback(
                     "account_name": account["account_name"],
                     "connection_status": "connected",
                     "access_token_ciphertext": vault.encrypt(token_data["access_token"]),
-                    "refresh_token_ciphertext": vault.encrypt(token_data["refresh_token"]) if token_data.get("refresh_token") else None,
+                    "refresh_token_ciphertext": vault.encrypt(token_data["refresh_token"]) if token_data.get("refresh_token") else existing_refresh.get(account["external_account_id"]),
                     "token_expires_at": expires_at.isoformat() if expires_at else None,
                     "granted_scopes": scopes,
                     "metadata": {},
