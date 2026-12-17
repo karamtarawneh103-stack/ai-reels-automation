@@ -97,7 +97,7 @@ async def verify_meta_assets(
             http.get(
                 f"{base}/me/accounts",
                 params={
-                    "fields": "id,name,tasks,instagram_business_account{id,username}",
+                    "fields": "id,name,tasks,access_token,instagram_business_account{id,username}",
                     "limit": 100,
                 },
                 headers=headers,
