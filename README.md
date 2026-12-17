@@ -1,85 +1,117 @@
 # AI Reels Automation
 
-A zero-billing automated short-video pipeline for Arabic educational and technology content, with publishing targets for Instagram Reels and YouTube Shorts.
+An automated pipeline that creates short-form, Arabic-language technology videos and publishes them as Instagram Reels.
 
-## Zero-billing design
+The project uses AI-assisted script generation, Arabic text-to-speech, programmatically generated motion graphics, an original ambient music bed, cloud storage, and the Instagram Graph API. It is designed to run from GitHub Actions with credentials stored as GitHub Actions secrets.
 
-- **No Google Flow, Google Vids automation, Veo, Gemini video API, or paid video-generation API.**
-- Scripts always use the built-in offline Arabic content templates. The generator does not call Gemini or any metered text-generation API, even if a Gemini key exists in repository settings.
-- Visuals come from free stock footage. The default source is Wikimedia Commons with license checks; optional Pixabay and Pexels keys can enable their free API tiers. The pipeline rejects unsupported licenses and records attribution.
-- Edge TTS creates Arabic narration; FFmpeg renders portrait H.264 video with overlays, transitions, and locally synthesized background music.
-- Supabase stores the finished MP4 and content metadata.
-- Instagram Graph API and YouTube Data API publish the same generated video independently. YouTube upload uses OAuth refresh credentials; the API has a published default quota and does not require enabling Cloud Billing for ordinary Data API use.
+## How it works
 
-Free external services can change their quotas or terms. The project does not enable billing, add a payment method, or automatically fall back to a paid provider.
+1. **Generate a script** – Gemini creates an educational Reel concept, narration in Modern Standard Arabic, an Arabic caption, and five English-language visual scene descriptions.
+2. **Validate the content** – the generator checks the response structure and verifies that the Arabic narration contains a substantial amount of tashkeel (diacritics). If Gemini returns malformed JSON, it retries generation once and reports useful diagnostics if the response remains invalid.
+3. **Create the voice-over** – Edge TTS reads the Arabic narration. The configured default voice is `ar-SA-HamedNeural`.
+4. **Render the video** – Pillow and FFmpeg create a vertical 1080×1920 video with animated visual scenes and transitions.
+5. **Add background music** – the pipeline synthesizes an original ambient electronic music track locally and mixes it beneath the narration, lowering the music while speech is present.
+6. **Store the result** – the generated video and content metadata are uploaded to Supabase Storage and the project database.
+7. **Publish to Instagram** – the publishing pipeline selects eligible pending content, claims publication records to avoid concurrent duplicate work, and publishes Reels through the Instagram Graph API.
+8. **Notify** – GitHub Actions can send email notifications about generation and publication outcomes.
 
-## Video workflow
+Each generated Reel includes a call to follow the account and a short invitation to contact the account by Instagram direct message for video-production work. On-screen scene copy is kept in English; narration and captions are Arabic.
 
-1. Choose a content pillar and produce an Arabic script with diacritics using the local offline templates.
-2. Generate Arabic narration.
-3. Find five relevant stock clips from Wikimedia Commons (or optional Pixabay/Pexels sources), validate duration and reuse license, and save attribution metadata.
-4. Render a 9:16 1080×1920 video with FFmpeg.
-5. Upload the MP4 to Supabase Storage and create a content record.
-6. Publish independently to Instagram and YouTube. Each platform has its own `platform_publications` record so a failure on one platform does not block the other.
+## Technology
 
-The generated narration is 25–60 seconds, portrait 9:16, and therefore fits YouTube Shorts eligibility when the final file remains under three minutes. YouTube may classify qualifying square or vertical uploads as Shorts.
+- Python 3.11
+- Google Gemini API – script and scene generation
+- Edge TTS – Arabic narration
+- Pillow – visual scene rendering
+- FFmpeg – video assembly, transitions, and audio mixing
+- Supabase – database records and video storage
+- Instagram Graph API – Reel publication
+- GitHub Actions – scheduled and manual automation
 
-## GitHub Actions
+## Repository layout
 
-- Generation: `.github/workflows/generate-reels.yml` (daily at 07:00, 13:00, and 19:00 Jordan time, plus manual dispatch; each slot selects its assigned content pillar).
-- Publishing: `.github/workflows/publish.yml` (daily at 09:00, 15:00, and 21:00 Jordan time, plus manual dispatch).
-- Python validation and unit tests run through `.github/workflows/validate.yml`.
+| Path | Purpose |
+| --- | --- |
+| `ai_content_generator.py` | Generates scripts, narration, music, and final AI Reels; uploads content to Supabase. |
+| `video_generator.py` | Creates and uploads a technical test Reel when requested. |
+| `pipeline.py` | Selects eligible content and publishes it to Instagram. |
+| `recovery_manager.py` | Manages Instagram access-token validation and recovery safeguards. |
+| `email_notifier.py` | Sends workflow notifications by email. |
+| `.github/workflows/publish.yml` | Scheduled and manually triggered generation/publication workflow. |
+| `requirements.txt` | Python dependencies. |
 
-GitHub scheduled workflows may start late under GitHub load. The publisher uses per-platform database claims and will not blindly retry ambiguous uploads.
+## Automation
 
-## Required repository secrets
+The GitHub Actions workflow is configured to run on a schedule:
 
-Existing generation/storage/Instagram configuration:
+```yaml
+cron: "0 6,12,18 * * *"
+```
 
-- `SUPABASE_URL`
-- `SUPABASE_SERVICE_KEY`
-- `IG_USER_ID`
-- `IG_INITIAL_TOKEN`
-- `INSTAGRAM_APP_ID`
-- `INSTAGRAM_APP_SECRET`
-- `TOKEN_ENCRYPTION_KEY`
+GitHub Actions interprets this schedule in UTC. It corresponds to 09:00, 15:00, and 21:00 in Jordan while Jordan is UTC+3. GitHub may delay scheduled workflow starts during periods of high load.
 
-Optional free stock provider keys:
+The workflow can also be started manually from **GitHub → Actions → Auto Publish AI Reels → Run workflow**:
 
-- `PIXABAY_API_KEY`
-- `PEXELS_API_KEY`
+- `generate_test_reel` – generate and upload a technical test Reel.
+- `generate_ai_reel` – generate an AI Reel and pass it to the Instagram publishing pipeline.
 
-YouTube publishing (one-time OAuth authorization required):
+The scheduled run generates an AI Reel and invokes the publishing pipeline automatically.
 
-- `YOUTUBE_CLIENT_ID`
-- `YOUTUBE_CLIENT_SECRET`
-- `YOUTUBE_REFRESH_TOKEN`
+## Configuration
 
-The YouTube OAuth app must request the `https://www.googleapis.com/auth/youtube.upload` scope and offline access. For a personal channel, prefer Google's **Personal** OAuth app audience mode where available; Google says Personal-mode apps are not subject to the seven-day testing-token expiry. Store the returned refresh token only as a GitHub Actions secret. Never commit credentials or paste them into source files. If these three YouTube secrets are absent, the YouTube step safely skips without affecting Instagram.
+Add the following values under **GitHub repository → Settings → Secrets and variables → Actions → Repository secrets**. Never commit credentials or paste them into source files.
 
-## YouTube setup
+| Secret | Purpose |
+| --- | --- |
+| `GEMINI_API_KEY` | Gemini API access. |
+| `SUPABASE_URL` | Supabase project URL. |
+| `SUPABASE_SERVICE_KEY` | Supabase service-role key used by the automation. Keep it private. |
+| `IG_USER_ID` | Instagram professional account ID used by the Graph API. |
+| `IG_INITIAL_TOKEN` | Initial Instagram/Meta access token used by token recovery. |
+| `INSTAGRAM_APP_ID` | Meta application ID. |
+| `INSTAGRAM_APP_SECRET` | Meta application secret. |
+| `TOKEN_ENCRYPTION_KEY` | Key used to protect stored token data. |
+| `SMTP_HOST` | SMTP server hostname for notifications. |
+| `SMTP_PORT` | SMTP server port (defaults to `587` in the workflow). |
+| `SMTP_USERNAME` | SMTP account username. |
+| `SMTP_PASSWORD` | SMTP account password or app password. |
 
-1. Create or select a Google Cloud project.
-2. Enable **YouTube Data API v3**. Do not enable Cloud Billing and do not attach a payment method.
-3. Configure the OAuth consent screen and create an OAuth client.
-4. Authorize the YouTube channel once with the `youtube.upload` scope and offline access; obtain a refresh token.
-5. Add the three YouTube secrets listed above to the repository.
-6. Run the publishing workflow. The publisher uploads as public, with a title and description from the generated content, and records the YouTube video URL in `platform_publications`.
+The workflow currently sets the notification recipient through its `EMAIL_TO` environment variable. Review that value in `.github/workflows/publish.yml` if the recipient needs to change.
 
-Google OAuth refresh tokens can be revoked or expire under Google's policies (for example, OAuth apps left in Testing mode may have short-lived refresh tokens). A reauthorization may occasionally be required; this is an account authorization constraint, not a paid API requirement.
+### Runtime settings
 
-## Technical details
+The workflow currently configures:
 
-- Python 3.11, requests, Supabase Python client, Edge TTS, Pillow, FFmpeg.
-- Wikimedia Commons retrieval accepts public domain, CC0, and supported CC BY licenses. Attribution is included in the description/caption.
-- Pixabay/Pexels API keys are optional. Without them, Wikimedia Commons is the default source.
-- The video generator has no Flow branch; the GitHub workflow does not restore or use Google browser sessions.
-- YouTube uploads use resumable upload and a separate publication state. If the result of an upload request is ambiguous, the record remains `PUBLISHING` to prevent duplicate uploads.
+- `GEMINI_MODEL=gemini-3.8-flash`
+- `ARABIC_TTS_VOICE=ar-SA-HamedNeural`
+- Python 3.11
+- FFmpeg and DejaVu fonts on the Ubuntu runner
 
-## Local validation
+The model and TTS voice can be changed in the workflow environment configuration.
+
+## Local development
+
+Use Python 3.11. Install FFmpeg separately and make sure the `ffmpeg` executable is available on your PATH.
 
 ```bash
+python -m venv .venv
+source .venv/bin/activate  # Windows: .venv\\Scripts\\activate
+python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
-python -m py_compile ai_content_generator.py pipeline.py youtube_publisher.py video_source_manager.py
-python -m unittest discover -s tests -v
+python -m py_compile ai_content_generator.py pipeline.py recovery_manager.py email_notifier.py
 ```
+
+Set the required environment variables in your local environment before running a workflow script. Do not commit a local `.env` file containing real credentials.
+
+## Operational notes
+
+- Instagram publication requires an eligible Instagram professional account, a correctly configured Meta app, valid access-token permissions, and an accessible video URL.
+- Supabase must have the expected `content_history` and `platform_publications` tables and a `reels` Storage bucket configured for the application's access pattern.
+- The publisher tracks publication state and skips records already marked as published. Failed or in-progress records are not blindly republished.
+- Tashkeel validation is a programmatic completeness check; it cannot guarantee that every generated Arabic diacritic is linguistically perfect. Review generated narration when pronunciation accuracy is critical.
+- The music is synthesized by the application rather than downloaded from a commercial music library. It is an understated background bed, not a licensed popular song.
+- A successful syntax check does not prove that a complete render or live Instagram publication will succeed. Check the relevant GitHub Actions run logs and Supabase publication record when diagnosing a run.
+
+## License
+
+No license is specified yet. Unless a license is added to this repository, the source code remains subject to the repository owner's rights and the default copyright rules.

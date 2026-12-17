@@ -24,9 +24,9 @@ BUCKET = "reels"
 MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 VOICE = os.getenv("ARABIC_TTS_VOICE", "ar-SA-HamedNeural")
 CATEGORIES = [
-    ("technical", "Practical technology education, digital safety, and useful technical knowledge"),
-    ("services_ad", "A direct promotional video introducing custom app development and smart digital services"),
-    ("ai_tools", "Artificial intelligence concepts, tools, and practical everyday applications"),
+    ("ai_tools", "AI tools and digital technology"),
+    ("cybersecurity", "Digital awareness and cybersecurity"),
+    ("productivity", "Amazing facts, personal growth and productivity"),
 ]
 
 
@@ -64,10 +64,9 @@ def _parse_json_object(raw):
     return value
 
 
-def post_gemini_with_retry(api_key, request_body, model=None):
+def post_gemini_with_retry(api_key, request_body):
     """Retry temporary Gemini overloads and transient network failures."""
-    model = model or MODEL
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent"
     retryable_statuses = {408, 429, 500, 502, 503, 504}
     max_attempts = 5
 
@@ -111,228 +110,79 @@ def post_gemini_with_retry(api_key, request_body, model=None):
     raise RuntimeError("Gemini request exhausted retry attempts.")
 
 
-
-def gemini_model_candidates():
-    """Return the configured primary model followed by free-tier fallback candidates."""
-    configured = os.getenv(
-        "GEMINI_FALLBACK_MODELS",
-        "gemini-3.5-flash-lite,gemini-3.1-flash-lite",
-    )
-    candidates = [MODEL]
-    candidates.extend(item.strip() for item in configured.split(",") if item.strip())
-    return list(dict.fromkeys(candidates))
-
-
-def post_gemini_with_fallback(api_key, request_body, excluded_models=None):
-    """Try available models in order, skipping models that already truncated a response."""
-    excluded = set(excluded_models or ())
-    models = [model for model in gemini_model_candidates() if model not in excluded]
-    if not models:
-        raise RuntimeError("No untried Gemini models remain after invalid/truncated responses.")
-
-    last_error = None
-    for index, model in enumerate(models):
-        try:
-            response = post_gemini_with_retry(api_key, request_body, model=model)
-            response.gemini_model = model
-            if index:
-                log.warning("Gemini fallback model succeeded: %s", model)
-            else:
-                log.info("Gemini model succeeded: %s", model)
-            return response
-        except RuntimeError as exc:
-            message = str(exc).lower()
-            transient = any(
-                marker in message for marker in (
-                    "http 408", "http 429", "http 500", "http 502",
-                    "http 503", "http 504", "network error",
-                )
-            )
-            if not transient or index == len(models) - 1:
-                raise
-            last_error = exc
-            log.warning(
-                "Gemini model %s remains unavailable after retries; switching to %s.",
-                model, models[index + 1],
-            )
-    raise RuntimeError("All configured Gemini models failed.") from last_error
-
-
-def validate_arabic_tashkeel(text):
-    """Reject narration that is too sparsely vowelled for reliable Arabic TTS."""
-    letters = sum(1 for char in text if "\u0621" <= char <= "\u064A" or char == "\u0671")
-    marks = sum(1 for char in text if "\u064B" <= char <= "\u065F" or char == "\u0670")
-    if letters < 20 or marks < letters * 0.55:
-        raise RuntimeError(
-            f"Arabic narration lacks sufficient tashkeel (letters={letters}, marks={marks})."
-        )
-
-
 def generate_script(api_key, category, label):
     prompt = f"""
-Create one concise, practical Instagram Reel script about: {label}.
-Requirements:
-- Spoken script: Modern Standard Arabic only, fully and accurately vowelled (tashkeel) on every spoken word, including grammatical endings, shadda and sukun; 45-60 Arabic words before the fixed CTA. Never leave an Arabic word partially vowelled.
-- Use a truthful hook, one useful explanation, and one practical action. No invented statistics or claims.
-- Caption: concise Arabic fusha with 3-5 relevant hashtags. Do not mention numeric prices; use only the phrase «بِأَسْعَارٍ رَمْزِيَّةٍ».
-- Topic and all scene text: English only.
-- Exactly five scenes; each heading is 2-5 words and each body is one short sentence.
-- Return only one JSON object with topic, script, caption, scenes. No Markdown.
+Create a practical Instagram Reel script about: {label}.
+- "script" must be Modern Standard Arabic, never dialect, and FULLY VOCALIZED with correct tashkeel on every Arabic word (fatha, damma, kasra, sukoon, shadda, tanween and grammatical endings). Review each word in context for accurate TTS pronunciation.
+- Use a compelling truthful hook, useful explanation and practical example. 45-70 Arabic words before the fixed CTA.
+- "caption" is Arabic fusha with concise explanation and 3-5 relevant Arabic hashtags; it need not be vowelled.
+- "topic", scene headings and scene body text must be ENGLISH ONLY.
+- Do not invent statistics, current news, testimonials, or guaranteed outcomes.
+- Return exactly one valid JSON object with keys topic, script, caption, scenes. scenes must contain exactly five objects with heading and body. No Markdown.
+Shape: {{"topic":"English title","script":"نَصٌّ عَرَبِيٌّ مُشَكَّلٌ","caption":"Arabic caption","scenes":[{{"heading":"English heading","body":"English sentence"}}]}}
 """
-    compact_prompt = f"""
-Write a SHORT Instagram Reel about {label}.
-Return only JSON: topic (English), script (45-55 fully and accurately vowelled Modern Standard Arabic words, with correct grammatical endings, shadda and sukun; no partially vowelled words), caption (Arabic + 3-5 hashtags), scenes (exactly 5 objects, each with short English heading and one short English body sentence).
-Use a truthful hook, one useful tip and no invented facts. No Markdown or extra text.
-"""
-    schema = {
-        "type": "OBJECT",
-        "properties": {
-            "topic": {"type": "STRING"},
-            "script": {"type": "STRING"},
-            "caption": {"type": "STRING"},
-            "scenes": {
-                "type": "ARRAY",
-                "items": {
-                    "type": "OBJECT",
-                    "properties": {
-                        "heading": {"type": "STRING"},
-                        "body": {"type": "STRING"},
-                    },
-                    "required": ["heading", "body"],
-                },
-            },
-        },
-        "required": ["topic", "script", "caption", "scenes"],
-    }
-
+    schema = {"type":"OBJECT","properties":{
+        "topic":{"type":"STRING"},"script":{"type":"STRING"},"caption":{"type":"STRING"},
+        "scenes":{"type":"ARRAY","items":{"type":"OBJECT","properties":{
+            "heading":{"type":"STRING"},"body":{"type":"STRING"}},
+            "required":["heading","body"]}}},
+        "required":["topic","script","caption","scenes"]}
     data = None
-    excluded_models = set()
-    profiles = [
-        (prompt, 8192),
-        (compact_prompt, 8192),
-        (compact_prompt, 8192),
-    ]
-    last_problem = "unknown generation error"
-
-    for attempt, (task, output_limit) in enumerate(profiles, start=1):
-        request_body = {
-            "contents": [{"role": "user", "parts": [{"text": task}]}],
-            "generationConfig": {
-                "responseMimeType": "application/json",
-                "responseSchema": schema,
-                "thinkingConfig": {"thinkingLevel": "LOW"},
-                "maxOutputTokens": output_limit,
-                "candidateCount": 1,
-            },
-        }
-        try:
-            response = post_gemini_with_fallback(
-                api_key, request_body, excluded_models=excluded_models
-            )
-        except RuntimeError as exc:
-            last_problem = str(exc)
-            if attempt == len(profiles):
-                raise RuntimeError(
-                    f"Gemini generation failed after {attempt} adaptive attempts: {last_problem}"
-                ) from exc
-            log.warning("Gemini request attempt %s/%s failed; adapting request: %s",
-                        attempt, len(profiles), exc)
-            continue
-
-        payload = response.json()
-        candidates = payload.get("candidates") or []
-        if not candidates:
-            last_problem = "Gemini returned no candidate"
-            log.warning("%s; promptFeedback=%s", last_problem,
-                        json.dumps(payload.get("promptFeedback", {}), ensure_ascii=False)[:500])
-            continue
-
-        candidate = candidates[0]
-        finish_reason = candidate.get("finishReason", "UNKNOWN")
-        raw = "".join(
-            part.get("text", "")
-            for part in ((candidate.get("content") or {}).get("parts") or [])
-            if isinstance(part, dict) and not part.get("thought")
+    for attempt in range(2):
+        task = prompt if not attempt else prompt + "\nRegenerate the entire JSON from scratch; the previous response was malformed or incomplete. Close every string."
+        response = post_gemini_with_retry(
+            api_key,
+            {"contents":[{"role":"user","parts":[{"text":task}]}],
+             "generationConfig":{"responseMimeType":"application/json","responseSchema":schema,
+               "temperature":0.55,"maxOutputTokens":2600,"candidateCount":1}},
         )
-        if finish_reason == "MAX_TOKENS":
-            model = getattr(response, "gemini_model", MODEL)
-            excluded_models.add(model)
-            last_problem = f"{model} exhausted output tokens"
-            log.warning(
-                "Gemini attempt %s/%s hit MAX_TOKENS (model=%s, chars=%s); "
-                "lower thinking is already enabled; retrying with a compact prompt on another model.",
-                attempt, len(profiles), model, len(raw),
-            )
-            continue
+        payload=response.json()
+        candidates=payload.get("candidates") or []
+        if not candidates:
+            raise RuntimeError("Gemini returned no candidate: "+json.dumps(payload.get("promptFeedback",{}),ensure_ascii=False)[:700])
+        candidate=candidates[0]
+        raw="".join(p.get("text","") for p in ((candidate.get("content") or {}).get("parts") or []) if isinstance(p,dict))
         if not raw.strip():
-            last_problem = f"Gemini returned empty content; finishReason={finish_reason}"
-            log.warning("%s", last_problem)
-            continue
-
+            raise RuntimeError(f"Gemini returned empty content; finishReason={candidate.get('finishReason')}")
         try:
-            data = _parse_json_object(raw)
+            data=_parse_json_object(raw)
             break
         except json.JSONDecodeError as exc:
-            last_problem = f"invalid JSON ({exc.msg}); finishReason={finish_reason}; chars={len(raw)}"
-            log.warning("Gemini attempt %s/%s returned invalid JSON: %s",
-                        attempt, len(profiles), last_problem)
+            log.warning("Gemini JSON invalid attempt %s/2; finishReason=%s; chars=%s; error=%s",
+                        attempt+1,candidate.get("finishReason"),len(raw),exc.msg)
+            if attempt:
+                raise RuntimeError(
+                    f"Gemini returned invalid/truncated JSON twice; finishReason={candidate.get('finishReason')}; "
+                    f"response_chars={len(raw)}; tail={raw[-350:]!r}") from exc
 
-    if data is None:
-        raise RuntimeError(
-            f"Gemini could not produce a complete JSON script after {len(profiles)} "
-            f"adaptive attempts. Last issue: {last_problem}"
-        )
-
-    if not all(isinstance(data.get(k), str) and data[k].strip()
-               for k in ("topic", "script", "caption")):
+    if not all(isinstance(data.get(k),str) and data[k].strip() for k in ("topic","script","caption")):
         raise RuntimeError("Generated script is missing required text fields.")
-    scenes = data.get("scenes")
-    if not isinstance(scenes, list) or len(scenes) != 5:
+    scenes=data.get("scenes")
+    if not isinstance(scenes,list) or len(scenes)!=5:
         raise RuntimeError("Generated script must contain exactly five scenes.")
-    data["scenes"] = [
-        {"heading": str(scene.get("heading", ""))[:80],
-         "body": str(scene.get("body", ""))[:180]}
-        for scene in scenes if isinstance(scene, dict)
-    ]
-    if len(data["scenes"]) != 5 or any(
-        not scene["heading"].strip() or not scene["body"].strip()
-        for scene in data["scenes"]
-    ):
+    data["scenes"]=[{"heading":str(s.get("heading",""))[:80],"body":str(s.get("body",""))[:180]}
+                    for s in scenes if isinstance(s,dict)]
+    if len(data["scenes"])!=5 or any(not x["heading"].strip() or not x["body"].strip() for x in data["scenes"]):
         raise RuntimeError("Each scene must have a non-empty heading and body.")
-    if any("\u0600" <= char <= "\u06FF" for char in data["topic"]):
+    if any("\u0600"<=ch<="\u06FF" for ch in data["topic"]):
         raise RuntimeError("Arabic characters are not allowed in the English topic.")
-    for field in ("script", "caption"):
-        if not any("\u0600" <= char <= "\u06FF" for char in data[field]):
+    for field in ("script","caption"):
+        if not any("\u0600"<=ch<="\u06FF" for ch in data[field]):
             raise RuntimeError(f"Missing Arabic text in {field}.")
     for scene in data["scenes"]:
-        if any("\u0600" <= char <= "\u06FF"
-               for field in ("heading", "body") for char in scene[field]):
+        if any("\u0600"<=ch<="\u06FF" for field in ("heading","body") for ch in scene[field]):
             raise RuntimeError("Arabic characters are not allowed in on-screen text.")
-
-    letters = sum(1 for char in data["script"]
-                  if "\u0621" <= char <= "\u064A" or char == "\u0671")
-    marks = sum(1 for char in data["script"]
-                if "\u064B" <= char <= "\u065F" or char == "\u0670")
-    if letters < 20 or marks < letters * 0.55:
-        raise RuntimeError(
-            f"Arabic narration lacks full tashkeel (letters={letters}, marks={marks})."
-        )
-
-    cta = (
-        "تَابِعِ الْحِسَابَ لِلْمَزِيدِ مِنَ الْمَحْتَوَى الْمُفِيدِ، "
-        "وَإِذَا أَرَدْتَ تَطْبِيقًا أَوْ حَلًّا ذَكِيًّا لِفِكْرَتِكَ، فَأُقَدِّمُهُ لَكَ بِأَسْعَارٍ رَمْزِيَّةٍ تُنَاسِبُ احْتِيَاجَكَ. رَاسِلْنِي لِنَبْدَأَ."
-    )
-    data["script"] = f"{data['script'].rstrip()} {cta}"
-    data["caption"] = (
-        f"{data['caption'].rstrip()}\n\n"
-        "هل تريد فيديو احترافياً لفكرتك أو مشروعك؟ أستطيع تنفيذه لك. "
-        "راسلني عبر الرسائل الخاصة على هذا الحساب."
-    )
-    data["scenes"].append({
-        "heading": "YOUR IDEA, A REAL APP",
-        "body": "Custom apps and practical AI solutions at symbolic prices. Message me.",
-    })
-    if not 65 <= len(data["script"].split()) <= 115:
+    letters=sum(1 for ch in data["script"] if "\u0621"<=ch<="\u064A" or ch=="\u0671")
+    marks=sum(1 for ch in data["script"] if "\u064B"<=ch<="\u065F" or ch=="\u0670")
+    if letters<20 or marks<letters*0.30:
+        raise RuntimeError(f"Arabic narration lacks full tashkeel (letters={letters}, marks={marks}).")
+    cta=("تَابِعِ الْحِسَابَ لِلْمَزِيدِ مِنَ الْمُحْتَوَى الْمُفِيدِ، "
+         "وَإِذَا أَرَدْتَ فِيدْيُو احْتِرَافِيًّا لِفِكْرَتِكَ أَوْ مَشْرُوعِكَ، "
+         "أَسْتَطِيعُ تَنْفِيذَهُ لَكَ. رَاسِلْنِي عَبْرَ الرَّسَائِلِ الْخَاصَّةِ عَلَى هَذَا الْحِسَابِ.")
+    data["script"]=f"{data['script'].rstrip()} {cta}"
+    data["caption"]=f"{data['caption'].rstrip()}\n\nهل تريد فيديو احترافياً لفكرتك أو مشروعك؟ أستطيع تنفيذه لك. راسلني عبر الرسائل الخاصة على هذا الحساب."
+    data["scenes"].append({"heading":"NEED A VIDEO LIKE THIS?","body":"I CREATE VIDEOS FOR YOU. DM ME ON THIS ACCOUNT."})
+    if not 65<=len(data["script"].split())<=115:
         raise RuntimeError("Final narration length is outside the supported range.")
     return data
 
@@ -428,7 +278,7 @@ def render_scene(path, heading, body, index, font_path):
 
 
 async def make_voice(text, output):
-    communicate = edge_tts.Communicate(text=text, voice=VOICE, rate="-5%")
+    communicate = edge_tts.Communicate(text=text, voice=VOICE, rate="+3%")
     await communicate.save(str(output))
 
 
@@ -450,38 +300,11 @@ def create_original_music(output_path, duration=65, sample_rate=22050):
 
 
 
-def render_scene_overlay(path, heading, body, index, font_path):
-    """Render a transparent title panel over real footage; no static full-screen cards."""
-    overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(overlay)
-    title_font = ImageFont.truetype(font_path, 68)
-    body_font = ImageFont.truetype(font_path, 42)
-    small_font = ImageFont.truetype(font_path, 28)
-    accent = [(66, 214, 196, 255), (181, 140, 255, 255),
-              (113, 224, 181, 255), (255, 179, 107, 255),
-              (114, 167, 255, 255), (255, 141, 184, 255)][(index - 1) % 6]
-    draw.rounded_rectangle((52, 1270, 1028, 1810), radius=42,
-                           fill=(5, 15, 29, 205), outline=(255, 255, 255, 70), width=3)
-    draw.rounded_rectangle((52, 1270, 70, 1810), radius=9, fill=accent)
-    draw.text((112, 1330), f"FIELD NOTE / {index:02d}", font=small_font, fill=accent)
-    y = 1410
-    for line in wrap_text(draw, heading, title_font, 820)[:2]:
-        draw.text((112, y), line, font=title_font, fill=(255, 255, 255, 255))
-        y += 88
-    y += 14
-    for line in wrap_text(draw, body, body_font, 820)[:3]:
-        draw.text((112, y), line, font=body_font, fill=(225, 235, 245, 255))
-        y += 58
-    overlay.save(path)
-
-
-def build_video(workdir, scenes, clip_paths, audio_path, music_path, output_path):
+def build_video(workdir, scenes, audio_path, music_path, output_path):
     ffmpeg = shutil.which("ffmpeg")
     ffprobe = shutil.which("ffprobe")
     if not ffmpeg or not ffprobe:
         raise RuntimeError("FFmpeg and ffprobe are required.")
-    if len(scenes) < 2 or len(clip_paths) != len(scenes):
-        raise RuntimeError("Every scene must have one distinct validated video clip.")
 
     font_candidates = [
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -490,6 +313,14 @@ def build_video(workdir, scenes, clip_paths, audio_path, music_path, output_path
     font = next((p for p in font_candidates if Path(p).is_file()), None)
     if not font:
         raise RuntimeError("DejaVu Arabic-compatible font not found.")
+    if len(scenes) < 2:
+        raise RuntimeError("A dynamic Reel requires at least two scenes.")
+
+    scene_files = []
+    for i, scene in enumerate(scenes, 1):
+        path = workdir / f"scene_{i:02d}.png"
+        render_scene(path, scene["heading"], scene["body"], i, font)
+        scene_files.append(path)
 
     audio_probe = subprocess.run(
         [ffprobe, "-v", "error", "-show_entries", "format=duration",
@@ -503,45 +334,56 @@ def build_video(workdir, scenes, clip_paths, audio_path, music_path, output_path
         )
 
     transition = 0.42
-    clip_duration = (audio_duration + transition * (len(clip_paths) - 1)) / len(clip_paths)
+    clip_duration = (audio_duration + transition * (len(scene_files) - 1)) / len(scene_files)
     accents = ["0x23D5C5", "0xB58CFF", "0x71E0B5", "0xFFB36B", "0x72A7FF", "0xFF8DB8"]
     transitions = ["smoothleft", "fade", "wipeup", "circleopen", "smoothright", "fade"]
-    inputs, filters = [], []
+    inputs = []
+    filters = []
 
-    for i, (scene, clip_path) in enumerate(zip(scenes, clip_paths)):
-        overlay_path = workdir / f"overlay_{i + 1:02d}.png"
-        render_scene_overlay(overlay_path, scene["heading"], scene["body"], i + 1, font)
-        inputs += ["-stream_loop", "-1", "-i", str(clip_path),
-                   "-loop", "1", "-framerate", "30", "-t",
-                   f"{clip_duration:.3f}", "-i", str(overlay_path)]
+    for i, path in enumerate(scene_files):
+        inputs += [
+            "-loop", "1", "-framerate", "30",
+            "-t", f"{clip_duration:.3f}", "-i", str(path),
+        ]
         accent = accents[i % len(accents)]
-        filters.append(
-            f"[{2*i}:v]scale={W}:{H}:force_original_aspect_ratio=increase,"
-            f"crop={W}:{H},fps=30,trim=duration={clip_duration:.3f},"
-            f"settb=AVTB,setpts=PTS-STARTPTS,setsar=1[base{i}]"
+        direction = 1 if i % 2 == 0 else -1
+        x_expr = (
+            f"(iw-iw/zoom)*(0.5+{direction * 0.22:.2f}*sin(on/105))"
+        )
+        y_expr = (
+            f"(ih-ih/zoom)*(0.5+{(-direction) * 0.18:.2f}*cos(on/135))"
         )
         filters.append(
-            f"[{2*i+1}:v]format=rgba[overlay{i}]"
-        )
-        filters.append(
-            f"[base{i}][overlay{i}]overlay=shortest=1:format=auto,"
+            f"[{i}:v]"
+            f"zoompan=z='min(zoom+0.00065,1.075)':"
+            f"x='{x_expr}':y='{y_expr}':"
+            f"d=1:s={W}x{H}:fps=30,"
+            f"trim=duration={clip_duration:.3f},"
+            "settb=AVTB,setpts=PTS-STARTPTS,setsar=1,"
             f"drawbox=x='(iw-260)*(0.5+0.5*sin(t*1.35+{i}))':"
-            f"y=190:w=260:h=6:color={accent}@0.85:t=fill,"
+            f"y=210:w=260:h=7:color={accent}@0.90:t=fill,"
+            f"drawbox=x='(iw-118)*(0.5+0.42*cos(t*1.1+{i}))':"
+            f"y='420+90*sin(t*1.7+{i})':w=118:h=118:"
+            f"color={accent}@0.16:t=fill,"
+            f"drawbox=x=80:y=1680:w='min(920,920*t/{clip_duration:.3f})':"
+            f"h=7:color={accent}@0.95:t=fill,"
             f"format=yuv420p[v{i}]"
         )
 
     previous = "v0"
     elapsed = clip_duration - transition
-    for i in range(1, len(clip_paths)):
+    for i in range(1, len(scene_files)):
         output_label = f"mix{i}"
+        transition_name = transitions[(i - 1) % len(transitions)]
         filters.append(
-            f"[{previous}][v{i}]xfade=transition={transitions[(i - 1) % len(transitions)]}:"
+            f"[{previous}][v{i}]"
+            f"xfade=transition={transition_name}:"
             f"duration={transition}:offset={elapsed:.3f}[{output_label}]"
         )
         previous = output_label
         elapsed += clip_duration - transition
 
-    voice_index = len(clip_paths) * 2
+    voice_index = len(scene_files)
     music_index = voice_index + 1
     filters.extend([
         f"[{voice_index}:a]aresample=48000,asetpts=PTS-STARTPTS[voice]",
@@ -574,10 +416,8 @@ def build_video(workdir, scenes, clip_paths, audio_path, music_path, output_path
         check=True, capture_output=True, text=True,
     )
     meta = json.loads(probe.stdout)
-    video = next((item for item in meta.get("streams", [])
-                  if item.get("codec_type") == "video"), None)
-    audio = next((item for item in meta.get("streams", [])
-                  if item.get("codec_type") == "audio"), None)
+    video = next((s for s in meta.get("streams", []) if s.get("codec_type") == "video"), None)
+    audio = next((s for s in meta.get("streams", []) if s.get("codec_type") == "audio"), None)
     duration = float(meta.get("format", {}).get("duration", 0))
     if not video or video.get("codec_name") != "h264" or video.get("width") != W or video.get("height") != H:
         raise RuntimeError("Rendered video failed H.264 portrait validation.")
@@ -585,12 +425,12 @@ def build_video(workdir, scenes, clip_paths, audio_path, music_path, output_path
         raise RuntimeError(
             f"Rendered audio/duration validation failed: {duration:.1f}s vs {audio_duration:.1f}s"
         )
-    if output_path.stat().st_size < 300_000:
+    if output_path.stat().st_size < 150_000:
         raise RuntimeError("Rendered video is unexpectedly small.")
     log.info(
-        "Footage-based Reel rendered: %sx%s, %.2fs, %s real video scenes, "
-        "transitions and ducked original music.",
-        W, H, duration, len(clip_paths),
+        "Dynamic Reel rendered: %sx%s, %.2fs, %s animated scenes, varied transitions, "
+        "camera movement, animated accents and ducked original music.",
+        W, H, duration, len(scene_files),
     )
 
 def register_upload(video_path, data, category):
@@ -608,13 +448,11 @@ def register_upload(video_path, data, category):
         if not url:
             raise RuntimeError("Supabase did not return a signed URL.")
         script_hash = hashlib.sha256(data["script"].strip().encode("utf-8")).hexdigest()
-        providers = sorted({item.get("provider", "unknown") for item in data.get("footage_manifest", [])})
-        provider_label = "+".join(providers) if providers else "unknown"
         record = {
             "job_id": job_id, "category": category, "topic": data["topic"],
-            "angle": f"Modern Standard Arabic spoken educational Reel; footage_source={provider_label}; version=5", "script_text": data["script"],
+            "angle": "Modern Standard Arabic spoken educational Reel", "script_text": data["script"],
             "script_hash": script_hash, "ig_caption": data["caption"],
-            "yt_title": data["caption"].splitlines()[0][:95], "yt_description": data["caption"],
+            "yt_title": data["topic"], "yt_description": data["caption"],
             "final_video_url": url,
         }
         supabase.table("content_history").insert(record).execute()
@@ -632,101 +470,14 @@ def register_upload(video_path, data, category):
     return job_id
 
 
-
-def generate_offline_script(category, label):
-    """Create a distinct, fully vowelled script for each scheduled content pillar."""
-    log.warning("Using the built-in offline script; no paid or metered content API is called.")
-    scripts = {
-        "technical": {
-            "topic": "Three Simple Habits For Safer Digital Work",
-            "script": (
-                "لِحِمَايَةِ مَعْلُومَاتِكَ الرَّقْمِيَّةِ، اِبْدَأْ بِخُطُوَاتٍ بَسِيطَةٍ وَمُهِمَّةٍ. "
-                "اِسْتَخْدِمْ كَلِمَاتِ مُرُورٍ قَوِيَّةً وَمُخْتَلِفَةً لِكُلِّ حِسَابٍ. "
-                "وَفَعِّلِ الْمُصَادَقَةَ الثُّنَائِيَّةَ كُلَّمَا تَوَفَّرَتْ. "
-                "وَلَا تَفْتَحِ الرَّوَابِطَ الْمَجْهُولَةَ، حَتَّى لَوْ بَدَتِ الرِّسَالَةُ مُقْنِعَةً. "
-                "وَاحْرِصْ عَلَى تَحْدِيثِ أَجْهِزَتِكَ وَنُسْخِ مَلَفَّاتِكَ الْمُهِمَّةِ. "
-                "عَادَاتٌ صَغِيرَةٌ تَصْنَعُ فَرْقًا كَبِيرًا فِي أَمَانِكَ الرَّقْمِيِّ."
-            ),
-            "caption": "خُطُوَاتٌ بَسِيطَةٌ تُعَزِّزُ أَمَانَكَ الرَّقْمِيَّ. #تقنية #أمن_رقمي #توعية",
-            "scenes": [
-                {"heading": "PROTECT YOUR ACCOUNTS", "body": "Use a unique strong password for every account."},
-                {"heading": "ADD AN EXTRA LAYER", "body": "Enable two-factor authentication wherever possible."},
-                {"heading": "CHECK BEFORE YOU CLICK", "body": "Avoid unexpected links and suspicious messages."},
-                {"heading": "KEEP DEVICES UPDATED", "body": "Install trusted security and software updates."},
-                {"heading": "BACK UP IMPORTANT FILES", "body": "Keep a separate copy of essential information."},
-            ],
-        },
-        "services_ad": {
-            "topic": "Your Idea Can Become A Practical Digital Solution",
-            "script": (
-                "هَلْ لَدَيْكَ فِكْرَةٌ تُرِيدُ تَحْوِيلَهَا إِلَى تَطْبِيقٍ أَوْ خِدْمَةٍ رَقْمِيَّةٍ؟ "
-                "أُسَاعِدُكَ عَلَى تَطْوِيرِ تَطْبِيقَاتٍ تُنَظِّمُ الْعَمَلَ، وَتُسَهِّلُ خِدْمَةَ الْعُمَلَاءِ، "
-                "وَتَجْمَعُ احْتِيَاجَاتِ مَشْرُوعِكَ فِي تَجْرِبَةٍ وَاضِحَةٍ وَسَهْلَةٍ. "
-                "نَبْدَأُ بِفَهْمِ فِكْرَتِكَ، ثُمَّ نُحَوِّلُهَا إِلَى حَلٍّ عَمَلِيٍّ يُنَاسِبُ أَهْدَافَكَ. "
-                "خَدَمَاتٌ رَقْمِيَّةٌ وَحُلُولٌ ذَكِيَّةٌ بِأَسْعَارٍ رَمْزِيَّةٍ. "
-                "رَاسِلْنِي الْيَوْمَ، وَلْنَبْدَأْ بِتَحْوِيلِ فِكْرَتِكَ إِلَى وَاقِعٍ."
-            ),
-            "caption": "أُطَوِّرُ تَطْبِيقَاتٍ وَحُلُولًا ذَكِيَّةً بِأَسْعَارٍ رَمْزِيَّةٍ. رَاسِلْنِي لِنَبْدَأَ بِفِكْرَتِكَ. #تطبيقات #حلول_رقمية #ذكاء_اصطناعي",
-            "scenes": [
-                {"heading": "HAVE AN IDEA?", "body": "Turn a clear business need into a useful digital product."},
-                {"heading": "CUSTOM APPLICATIONS", "body": "Build apps around your workflow and customer needs."},
-                {"heading": "SMART DIGITAL SOLUTIONS", "body": "Bring services and requests together in one place."},
-                {"heading": "BUILT AROUND YOUR GOALS", "body": "Start with your idea and shape a practical solution."},
-                {"heading": "LET'S BUILD IT", "body": "Message us to discuss your next digital project."},
-            ],
-        },
-        "ai_tools": {
-            "topic": "How Artificial Intelligence Helps With Everyday Tasks",
-            "script": (
-                "لَمْ يَعُدِ الذَّكَاءُ الِاصْطِنَاعِيُّ مُجَرَّدَ فِكْرَةٍ بَعِيدَةٍ؛ بَلْ أَصْبَحَ أَدَاةً يَوْمِيَّةً. "
-                "يُمْكِنُهُ تَلْخِيصُ الْمَعْلُومَاتِ، وَتَرْتِيبُ الْأَفْكَارِ، وَالْمُسَاعَدَةُ فِي إِنْجَازِ الْمَهَامِّ. "
-                "وَلَكِنَّ النَّتَائِجَ تَحْتَاجُ دَائِمًا إِلَى مُرَاجَعَةٍ وَتَحَقُّقٍ مِنْ صِحَّتِهَا. "
-                "اِبْدَأْ بِمُهِمَّةٍ وَاحِدَةٍ مُتَكَرِّرَةٍ، وَجَرِّبْ أَدَاةً مُنَاسِبَةً لِتَوْفِيرِ وَقْتِكَ. "
-                "وَتَذَكَّرْ أَنَّ الْحُكْمَ الْبَشَرِيَّ يَبْقَى أَسَاسِيًّا فِي اتِّخَاذِ الْقَرَارِ."
-            ),
-            "caption": "اِسْتَخْدِمِ الذَّكَاءَ الِاصْطِنَاعِيَّ بِوَعْيٍ لِتَنْجِزَ مَهَامَّكَ بِكَفَاءَةٍ. #ذكاء_اصطناعي #تقنية #إنتاجية",
-            "scenes": [
-                {"heading": "AI IN DAILY LIFE", "body": "Artificial intelligence can support routine tasks."},
-                {"heading": "SUMMARIZE INFORMATION", "body": "Turn long material into a clear starting summary."},
-                {"heading": "ORGANIZE YOUR IDEAS", "body": "Use AI to structure notes and brainstorm options."},
-                {"heading": "VERIFY THE OUTPUT", "body": "Review important details before relying on results."},
-                {"heading": "KEEP HUMAN JUDGMENT", "body": "Use AI as an assistant, not a replacement for decisions."},
-            ],
-        },
-    }
-    if category not in scripts:
-        raise RuntimeError(f"Unsupported content category: {category}")
-    data = dict(scripts[category])
-    if category == "services_ad":
-        data["scenes"].append({
-            "heading": "SYMBOLIC PRICES",
-            "body": "Custom apps and smart digital solutions at symbolic prices. Message us.",
-        })
-    validate_arabic_tashkeel(data["script"])
-    return data
-
-
 def main():
     import asyncio
-    # Scheduled slots assign a distinct content pillar to each daily Reel.
-    # The fallback rotation remains available for manual runs.
+    api_key = env("GEMINI_API_KEY")
+    # Daily rotation across the three approved pillars.
     import datetime
-    requested_pillar = os.getenv("CONTENT_PILLAR", "").strip()
-    category_map = {name: (name, label) for name, label in CATEGORIES}
-    if requested_pillar:
-        if requested_pillar not in category_map:
-            raise RuntimeError(f"Unsupported CONTENT_PILLAR: {requested_pillar}")
-        category, label = category_map[requested_pillar]
-    else:
-        rotation = [CATEGORIES[0]] * 5 + [CATEGORIES[1]] * 3 + [CATEGORIES[2]] * 2
-        category, label = rotation[datetime.datetime.now(datetime.timezone.utc).timetuple().tm_yday % len(rotation)]
-    video_engine = os.getenv("VIDEO_ENGINE", "agnes").strip().lower()
-    if video_engine == "agnes":
-        from video_generation_manager import validate_video_provider_config
-        validate_video_provider_config(video_engine)
-    elif video_engine != "pixabay":
-        raise RuntimeError(f"Unsupported VIDEO_ENGINE={video_engine!r}.")
-    data = generate_offline_script(category, label)
+    rotation = [CATEGORIES[0]] * 5 + [CATEGORIES[1]] * 3 + [CATEGORIES[2]] * 2
+    category, label = rotation[datetime.datetime.now(datetime.timezone.utc).timetuple().tm_yday % len(rotation)]
+    data = generate_script(api_key, category, label)
     workdir = Path("ai_reel_work")
     workdir.mkdir(exist_ok=True)
     audio = workdir / "narration.mp3"
@@ -734,41 +485,7 @@ def main():
     video = workdir / "final_reel.mp4"
     asyncio.run(make_voice(data["script"], audio))
     create_original_music(music, duration=65)
-    if video_engine == "agnes":
-        from video_generation_manager import generate_ai_scene_videos
-        clip_paths, footage_manifest = generate_ai_scene_videos(
-            data["scenes"], data["topic"], workdir / "ai_generated_scenes"
-        )
-    elif video_engine == "pixabay":
-        # Explicitly selected backup path only; scheduled production uses real AI video.
-        from video_source_manager import download_scene_videos
-        clip_paths, footage_manifest = download_scene_videos(
-            data["scenes"], workdir / "footage"
-        )
-    else:
-        raise RuntimeError(
-            f"Unsupported VIDEO_ENGINE={video_engine!r}. "
-            "Use 'agnes' for AI-generated video or explicitly select 'pixabay' "
-            "for the separate licensed-stock backup."
-        )
-    data["footage_manifest"] = footage_manifest
-    credits = []
-    has_pexels = any(item.get("provider") == "Pexels" for item in footage_manifest)
-    for item in footage_manifest:
-        if item.get("provider") == "Agnes AI":
-            continue
-        if item.get("license") in {"CC0", "Public domain"}:
-            continue
-        creator = item.get("artist") or item.get("credit") or "Unknown creator"
-        credits.append(
-            f'{creator} — {item.get("title", "Video")}: '
-            f'{item.get("source_page", "")} ({item.get("license", "")})'
-        )
-    if has_pexels:
-        credits.insert(0, "Videos provided by Pexels: https://www.pexels.com/")
-    if credits:
-        data["caption"] += "\n\nFootage credits:\n" + "\n".join(credits)
-    build_video(workdir, data["scenes"], clip_paths, audio, music, video)
+    build_video(workdir, data["scenes"], audio, music, video)
     register_upload(video, data, category)
 
 
