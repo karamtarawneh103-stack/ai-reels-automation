@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import os
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from pathlib import Path
@@ -39,6 +40,31 @@ app = FastAPI(
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+def get_allowed_owner_ids() -> set[str]:
+    """Return the configured owner allowlist; fail closed on missing or malformed values."""
+    raw_value = os.getenv("HT_STUDIO_ALLOWED_USER_IDS", "")
+    entries = [entry.strip() for entry in raw_value.split(",") if entry.strip()]
+    if not entries:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Owner access control is not configured.",
+        )
+    try:
+        normalized = {str(uuid.UUID(entry)) for entry in entries}
+    except (ValueError, AttributeError, TypeError) as exc:
+        logger.error("Owner allowlist configuration is invalid.")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Owner access control is unavailable.",
+        ) from exc
+    if not normalized:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Owner access control is not configured.",
+        )
+    return normalized
 
 
 def get_supabase_client() -> Client:
@@ -80,6 +106,12 @@ def get_authenticated_context(request: Request) -> tuple[Any, Client]:
         user = getattr(result, "user", None)
         if user is None or not getattr(user, "id", None):
             raise ValueError("Supabase Auth returned no user")
+        allowed_owner_ids = get_allowed_owner_ids()
+        if str(user.id).lower() not in allowed_owner_ids:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This account is not authorized to access HT STUDIO.",
+            )
         return user, supabase
     except HTTPException:
         raise
@@ -545,6 +577,7 @@ async def oauth_callback(
     """Consume a one-time OAuth state, exchange code, verify assets, encrypt and save."""
     if platform not in {"youtube", "facebook", "instagram"}:
         return RedirectResponse(_oauth_result_url("unsupported"), status_code=303)
+    allowed_owner_ids = get_allowed_owner_ids()
     if error or not code or not state:
         return RedirectResponse(_oauth_result_url("cancelled"), status_code=303)
 
@@ -576,6 +609,8 @@ async def oauth_callback(
         )
         if not consumed:
             return RedirectResponse(_oauth_result_url("invalid_state"), status_code=303)
+        if owner_id.lower() not in allowed_owner_ids:
+            return RedirectResponse(_oauth_result_url("access_denied"), status_code=303)
 
         token_data = await exchange_authorization_code(config, code=code)
         vault = TokenVault()

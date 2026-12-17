@@ -3,10 +3,14 @@
 ## Current endpoints
 
 - `GET /health`: public liveness endpoint; returns no configuration or credentials.
-- `GET /api/v1/connections`: requires a Supabase Auth bearer access token. The API validates it with Supabase Auth and returns only connection metadata belonging to the verified user.
+- `GET /api/v1/connections`: owner-authenticated connection metadata.
+- `DELETE /api/v1/connections/{connection_id}`: owner-scoped connection revocation.
+- `GET /api/v1/platform-stats`, `GET /api/v1/youtube/channel`, and `GET /api/v1/content`: read-only connected-account data.
+- `GET /api/v1/studio/capabilities`, `POST /api/v1/studio/preflight`, and `POST /api/v1/studio/dry-run`: content readiness checks and local-only publishing simulation.
+- `POST /api/v1/oauth/{platform}/start` and `GET /api/v1/oauth/{platform}/callback`: owner-bound OAuth connection flow.
 - API documentation: `/api/docs`.
 
-The API is read-only. It has no OAuth callback, token-writing endpoint, publishing, scheduling, comments, messaging, or analytics endpoints.
+All `/api/v1` account and Studio operations require a verified Supabase Auth bearer token and an explicit owner allowlist match. OAuth callbacks are bound to a single-use owner/provider/redirect-URI state. The Studio dry-run does not publish, persist drafts, or write to the database. No live publishing endpoint is exposed.
 
 ## Run locally
 
@@ -29,6 +33,7 @@ Do not paste access tokens into issues, logs, source control, or chat.
 Required server-only settings:
 - `SUPABASE_URL`
 - `SUPABASE_SERVICE_KEY` (or `SUPABASE_SERVICE_ROLE_KEY`)
+- `HT_STUDIO_ALLOWED_USER_IDS`: comma-separated UUID allowlist. Configure only the owner's Supabase Auth user ID for a single-owner deployment. Missing, empty, or malformed values fail closed (503); authenticated users not on the allowlist receive 403.
 
 Token encryption:
 - `TOKEN_ENCRYPTION_KEY`: primary Fernet key.
@@ -41,8 +46,11 @@ During key rotation, configure the new primary key and previous key(s) as fallba
 ## Security model
 
 - The service-role key is used only server-side.
-- Owner ID is derived from a verified Supabase Auth user, never from client input.
+- Every protected API request must carry a valid Supabase Auth bearer token and match `HT_STUDIO_ALLOWED_USER_IDS`; client-supplied owner IDs are never trusted.
+- Owner ID is derived from the verified Supabase Auth user, never from client input.
 - The connections query explicitly filters by owner ID because service role bypasses RLS.
+- OAuth callbacks verify the stored state owner against the same allowlist before consuming state or exchanging an authorization code.
+- Public signup may still exist at the Supabase Auth layer; non-allowlisted accounts cannot access protected HT STUDIO API routes.
 - Connection responses exclude encrypted tokens and arbitrary metadata.
 - The token vault encrypts tokens with Fernet and supports staged key rotation.
 - Never log tokens, ciphertext, encryption keys, authorization headers, or provider secrets.

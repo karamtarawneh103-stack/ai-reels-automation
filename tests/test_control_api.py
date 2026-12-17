@@ -1,6 +1,6 @@
 import unittest
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
@@ -43,6 +43,119 @@ class ControlApiTests(unittest.TestCase):
                 headers={"Authorization": "Bearer invalid-token"},
             )
         self.assertEqual(response.status_code, 401)
+
+    def _authenticated_supabase_client(self, user_id):
+        query = MagicMock()
+        query.select.return_value = query
+        query.eq.return_value = query
+        query.order.return_value = query
+        query.execute.return_value = SimpleNamespace(data=[])
+        client = MagicMock()
+        client.auth.get_user.return_value = SimpleNamespace(user=SimpleNamespace(id=user_id))
+        client.table.return_value = query
+        return client
+
+    def test_owner_allowlist_allows_only_the_configured_owner(self):
+        owner_id = "b969d0e5-035d-40db-a38f-3e3dda783936"
+        client = self._authenticated_supabase_client(owner_id)
+        with patch("control_api.main.get_supabase_client", return_value=client), patch.dict(
+            "os.environ", {"HT_STUDIO_ALLOWED_USER_IDS": owner_id}
+        ):
+            response = TestClient(app).get(
+                "/api/v1/connections",
+                headers={"Authorization": "Bearer valid-token"},
+            )
+        self.assertEqual(response.status_code, 200)
+
+    def test_owner_allowlist_normalizes_uuid_whitespace_and_case(self):
+        owner_id = "b969d0e5-035d-40db-a38f-3e3dda783936"
+        client = self._authenticated_supabase_client(owner_id)
+        configured = f"  {owner_id.upper()}  "
+        with patch("control_api.main.get_supabase_client", return_value=client), patch.dict(
+            "os.environ", {"HT_STUDIO_ALLOWED_USER_IDS": configured}
+        ):
+            response = TestClient(app).get(
+                "/api/v1/connections",
+                headers={"Authorization": "Bearer valid-token"},
+            )
+        self.assertEqual(response.status_code, 200)
+
+    def test_non_owner_authenticated_user_is_forbidden(self):
+        client = self._authenticated_supabase_client("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+        with patch("control_api.main.get_supabase_client", return_value=client), patch.dict(
+            "os.environ", {"HT_STUDIO_ALLOWED_USER_IDS": "b969d0e5-035d-40db-a38f-3e3dda783936"}
+        ):
+            response = TestClient(app).get(
+                "/api/v1/connections",
+                headers={"Authorization": "Bearer valid-token"},
+            )
+        self.assertEqual(response.status_code, 403)
+
+    def test_missing_owner_allowlist_fails_closed(self):
+        client = self._authenticated_supabase_client("b969d0e5-035d-40db-a38f-3e3dda783936")
+        with patch("control_api.main.get_supabase_client", return_value=client), patch.dict(
+            "os.environ", {"HT_STUDIO_ALLOWED_USER_IDS": ""}
+        ):
+            response = TestClient(app).get(
+                "/api/v1/connections",
+                headers={"Authorization": "Bearer valid-token"},
+            )
+        self.assertEqual(response.status_code, 503)
+
+    def test_malformed_owner_allowlist_fails_closed(self):
+        client = self._authenticated_supabase_client("b969d0e5-035d-40db-a38f-3e3dda783936")
+        with patch("control_api.main.get_supabase_client", return_value=client), patch.dict(
+            "os.environ", {"HT_STUDIO_ALLOWED_USER_IDS": "not-a-uuid"}
+        ):
+            response = TestClient(app).get(
+                "/api/v1/connections",
+                headers={"Authorization": "Bearer valid-token"},
+            )
+        self.assertEqual(response.status_code, 503)
+
+    def test_oauth_callback_fails_closed_without_owner_allowlist(self):
+        with patch.dict("os.environ", {"HT_STUDIO_ALLOWED_USER_IDS": ""}):
+            response = TestClient(app).get("/api/v1/oauth/youtube/callback")
+        self.assertEqual(response.status_code, 503)
+
+    def test_oauth_callback_consumes_unlisted_owner_state_without_exchanging_code(self):
+        allowed_owner = "b969d0e5-035d-40db-a38f-3e3dda783936"
+        unlisted_owner = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        callback_uri = "https://example.com/oauth/callback"
+        candidate = {
+            "owner_user_id": unlisted_owner,
+            "platform": "youtube",
+            "redirect_uri": callback_uri,
+            "expires_at": "2026-12-18T02:00:00+00:00",
+            "consumed_at": None,
+        }
+        lookup = MagicMock()
+        lookup.select.return_value = lookup
+        lookup.eq.return_value = lookup
+        lookup.limit.return_value = lookup
+        lookup.execute.return_value = SimpleNamespace(data=[candidate])
+        consume = MagicMock()
+        for method in ("update", "eq", "is_", "gt", "select"):
+            getattr(consume, method).return_value = consume
+        consume.execute.return_value = SimpleNamespace(data=[candidate])
+        supabase = MagicMock()
+        supabase.table.side_effect = [lookup, consume]
+        with patch("control_api.main.get_supabase_client", return_value=supabase), patch(
+            "control_api.main.load_provider_config",
+            return_value=SimpleNamespace(redirect_uri=callback_uri),
+        ), patch("control_api.main.exchange_authorization_code", new_callable=AsyncMock) as exchange, patch.dict(
+            "os.environ", {"HT_STUDIO_ALLOWED_USER_IDS": allowed_owner}
+        ):
+            response = TestClient(app).get(
+                "/api/v1/oauth/youtube/callback",
+                params={"code": "authorization-code", "state": "x" * 40},
+                follow_redirects=False,
+            )
+        self.assertEqual(response.status_code, 303)
+        self.assertIn("oauth=access_denied", response.headers["location"])
+        exchange.assert_not_awaited()
+        self.assertEqual(supabase.table.call_count, 2)
+        self.assertTrue(all(call.args[0] == "oauth_states" for call in supabase.table.call_args_list))
 
     def test_service_configuration_failure_is_not_misreported_as_auth_failure(self):
         unavailable = HTTPException(status_code=503, detail="Account service is not configured.")
