@@ -33,6 +33,7 @@ class OAuthProviderConfig:
     client_secret: str
     redirect_uri: str
     graph_version: str | None = None
+    config_id: str | None = None
 
 
 def load_provider_config(platform: str, environ: dict[str, str] | None = None) -> OAuthProviderConfig:
@@ -59,12 +60,16 @@ def load_provider_config(platform: str, environ: dict[str, str] | None = None) -
         validate_redirect_uri(redirect_uri)
     except ValueError as exc:
         raise RuntimeError("OAuth callback configuration is invalid.") from exc
+    config_id = env.get("META_INSTAGRAM_CONFIG_ID", "").strip() if platform == "instagram" else None
+    if platform == "instagram" and not config_id:
+        raise RuntimeError("Meta Instagram unified-login configuration is not configured.")
     return OAuthProviderConfig(
         platform=platform,
         client_id=client_id,
         client_secret=client_secret,
         redirect_uri=redirect_uri,
         graph_version=graph_version,
+        config_id=config_id,
     )
 
 
@@ -99,9 +104,19 @@ def build_authorization_url(
         "client_id": config.client_id,
         "redirect_uri": config.redirect_uri,
         "response_type": "code",
-        "scope": ",".join(scopes),
         "state": state,
     }
+    if config.platform == "instagram":
+        if not config.config_id:
+            raise ValueError("Meta Instagram unified-login configuration is missing.")
+        params.update({
+            "config_id": config.config_id,
+            "display": "popup",
+            "override_default_response_type": "true",
+            "prompt": "login",
+        })
+    else:
+        params["scope"] = ",".join(scopes)
     return f"{META_DIALOG_URL.format(version=version)}?{urlencode(params)}"
 
 
