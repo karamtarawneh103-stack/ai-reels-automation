@@ -136,6 +136,64 @@ async def list_connections(
 
 
 
+
+@app.get("/api/v1/youtube/channel", tags=["youtube"])
+async def get_youtube_channel(
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """Return read-only YouTube channel identity and statistics."""
+    user, supabase = context
+    try:
+        result = (
+            supabase.table("platform_connections")
+            .select("id,external_account_id,account_name,access_token_ciphertext")
+            .eq("owner_user_id", user.id)
+            .eq("platform", "youtube")
+            .eq("connection_status", "connected")
+            .order("created_at", desc=True)
+            .limit(1)
+            .execute()
+        )
+        rows = getattr(result, "data", None) or []
+        if not rows:
+            raise HTTPException(status_code=404, detail="لا يوجد اتصال YouTube محفوظ لهذا المستخدم.")
+        connection = rows[0]
+        access_token = TokenVault().decrypt(connection["access_token_ciphertext"])
+        async with __import__("httpx").AsyncClient(timeout=20.0) as http:
+            response = await http.get(
+                "https://youtube.googleapis.com/youtube/v3/channels",
+                params={"part": "snippet,statistics", "mine": "true", "maxResults": 50},
+                headers={"Authorization": f"Bearer {access_token}"},
+            )
+        if response.status_code == 401:
+            raise HTTPException(status_code=401, detail="انتهت صلاحية اتصال YouTube. أعد ربط القناة.")
+        if response.status_code == 403:
+            raise HTTPException(status_code=403, detail="لا تتوفر صلاحية قراءة إحصائيات القناة.")
+        if response.status_code >= 400:
+            raise HTTPException(status_code=502, detail="تعذر جلب بيانات القناة من YouTube.")
+        payload = response.json()
+        items = payload.get("items", []) if isinstance(payload, dict) else []
+        if not items:
+            raise HTTPException(status_code=404, detail="لم يعثر YouTube على قناة لهذا الحساب.")
+        item = items[0]
+        snippet = item.get("snippet") or {}
+        stats = item.get("statistics") or {}
+        return {"channel": {
+            "id": str(item.get("id") or ""),
+            "title": str(snippet.get("title") or connection.get("account_name") or ""),
+            "thumbnail_url": ((snippet.get("thumbnails") or {}).get("high") or {}).get("url"),
+            "subscriber_count": stats.get("subscriberCount"),
+            "video_count": stats.get("videoCount"),
+            "view_count": stats.get("viewCount"),
+            "hidden_subscriber_count": bool(stats.get("hiddenSubscriberCount", False)),
+        }}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error("YouTube channel lookup failed for user %s: %s", user.id, type(exc).__name__)
+        raise HTTPException(status_code=503, detail="تعذر تحميل بيانات قناة YouTube حالياً.") from exc
+
+
 def _oauth_result_url(result: str) -> str:
     return f"/?oauth={result}"
 
