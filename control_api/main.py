@@ -315,6 +315,24 @@ async def oauth_callback(
             verified = await verify_meta_assets(token_data["access_token"], graph_version, token_encryptor=vault.encrypt)
             if verified["status"] != "connected":
                 return RedirectResponse(_oauth_result_url("no_assets"), status_code=303)
+            from .provider_verification import missing_meta_permissions
+            missing_permissions = missing_meta_permissions(
+                verified.get("permissions") or [], platform
+            )
+            if missing_permissions:
+                logger.warning(
+                    "Meta OAuth missing required read permissions for %s: %s",
+                    platform,
+                    ",".join(missing_permissions),
+                )
+                return RedirectResponse(_oauth_result_url("missing_permissions"), status_code=303)
+            # Meta's /me/permissions response is authoritative; OAuth token
+            # exchange responses do not consistently include a scope field.
+            scopes = sorted(
+                item["permission"]
+                for item in (verified.get("permissions") or [])
+                if item.get("status") == "granted" and item.get("permission")
+            )
             page_tokens: dict[str, str] = {}
             for page in verified["facebook_pages"]:
                 page_token_ciphertext = page.get("_page_access_token_ciphertext") or vault.encrypt(token_data["access_token"])
