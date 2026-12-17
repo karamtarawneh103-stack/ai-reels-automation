@@ -62,6 +62,8 @@ def get_authenticated_context(request: Request) -> tuple[Any, Client]:
         if user is None or not getattr(user, "id", None):
             raise ValueError("Supabase Auth returned no user")
         return user, supabase
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.info("Supabase access-token validation failed: %s", type(exc).__name__)
         raise HTTPException(
