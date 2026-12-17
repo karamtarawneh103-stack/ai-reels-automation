@@ -6,21 +6,27 @@ from __future__ import annotations
 
 import logging
 import os
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from pathlib import Path
 
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from supabase import Client, create_client
+
+from .oauth_providers import build_authorization_url, exchange_authorization_code, load_provider_config
+from .oauth_state import consume_oauth_state, hash_oauth_state, issue_oauth_state
+from .provider_verification import verify_meta_assets, verify_youtube_identity
+from .token_vault import TokenVault
 
 logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="HT STUDIO CONTROL API",
-    version="0.2.2",
+    version="0.3.0",
     description=(
         "Authenticated, owner-scoped account status for YouTube, "
-        "Facebook Pages, and Instagram. No publishing actions are exposed."
+        "OAuth-connected YouTube, Facebook Pages, and Instagram account status. No publishing actions are exposed."
     ),
     docs_url="/api/docs",
     redoc_url=None,
@@ -127,3 +133,165 @@ async def list_connections(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Unable to load account connections.",
         ) from exc
+
+
+
+def _oauth_result_url(result: str) -> str:
+    return f"/?oauth={result}"
+
+
+@app.post("/api/v1/oauth/{platform}/start", tags=["oauth"])
+async def start_oauth(
+    platform: str,
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, str]:
+    """Create a short-lived owner-bound OAuth state and return a consent URL."""
+    user, supabase = context
+    if platform not in {"youtube", "facebook", "instagram"}:
+        raise HTTPException(status_code=404, detail="Unsupported platform.")
+    try:
+        config = load_provider_config(platform)
+        state_data = issue_oauth_state(
+            supabase,
+            owner_user_id=str(user.id),
+            platform=platform,
+            redirect_uri=config.redirect_uri,
+        )
+        authorization_url = build_authorization_url(config, state=state_data["state"])
+        return {"authorization_url": authorization_url, "expires_at": state_data["expires_at"]}
+    except (RuntimeError, ValueError) as exc:
+        logger.warning("OAuth start unavailable for %s: %s", platform, type(exc).__name__)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"ربط {platform} غير مُهيّأ بعد على الخادم.",
+        ) from exc
+    except Exception as exc:
+        logger.error("OAuth state creation failed for %s: %s", platform, type(exc).__name__)
+        raise HTTPException(status_code=503, detail="تعذر بدء الربط حالياً.") from exc
+
+
+@app.get("/api/v1/oauth/{platform}/callback", include_in_schema=False)
+async def oauth_callback(
+    platform: str,
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
+) -> RedirectResponse:
+    """Consume a one-time OAuth state, exchange code, verify assets, encrypt and save."""
+    if platform not in {"youtube", "facebook", "instagram"}:
+        return RedirectResponse(_oauth_result_url("unsupported"), status_code=303)
+    if error or not code or not state:
+        return RedirectResponse(_oauth_result_url("cancelled"), status_code=303)
+
+    try:
+        config = load_provider_config(platform)
+        supabase = get_supabase_client()
+        digest = hash_oauth_state(state)
+        lookup = (
+            supabase.table("oauth_states")
+            .select("owner_user_id,platform,redirect_uri,expires_at,consumed_at")
+            .eq("state_hash", digest)
+            .eq("platform", platform)
+            .limit(1)
+            .execute()
+        )
+        candidates = getattr(lookup, "data", None) or []
+        if len(candidates) != 1:
+            return RedirectResponse(_oauth_result_url("invalid_state"), status_code=303)
+        candidate = candidates[0]
+        if candidate.get("consumed_at") is not None:
+            return RedirectResponse(_oauth_result_url("invalid_state"), status_code=303)
+        owner_id = str(candidate.get("owner_user_id") or "")
+        consumed = consume_oauth_state(
+            supabase,
+            state=state,
+            owner_user_id=owner_id,
+            platform=platform,
+            redirect_uri=config.redirect_uri,
+        )
+        if not consumed:
+            return RedirectResponse(_oauth_result_url("invalid_state"), status_code=303)
+
+        token_data = await exchange_authorization_code(config, code=code)
+        vault = TokenVault()
+        expires_at = (
+            datetime.now(timezone.utc) + timedelta(seconds=token_data["expires_in"])
+            if token_data.get("expires_in") else None
+        )
+        scope_text = token_data.get("scope") or ""
+        scopes = [item for item in scope_text.replace(",", " ").split() if item]
+
+        rows: list[dict[str, Any]] = []
+        if platform == "youtube":
+            verified = await verify_youtube_identity(token_data["access_token"])
+            if verified["status"] != "connected" or not verified["accounts"]:
+                return RedirectResponse(_oauth_result_url("no_assets"), status_code=303)
+            for account in verified["accounts"]:
+                rows.append({
+                    "owner_user_id": owner_id,
+                    "platform": "youtube",
+                    "external_account_id": account["external_account_id"],
+                    "account_name": account["account_name"],
+                    "connection_status": "connected",
+                    "access_token_ciphertext": vault.encrypt(token_data["access_token"]),
+                    "refresh_token_ciphertext": vault.encrypt(token_data["refresh_token"]) if token_data.get("refresh_token") else None,
+                    "token_expires_at": expires_at.isoformat() if expires_at else None,
+                    "granted_scopes": scopes,
+                    "metadata": {},
+                    "last_verified_at": datetime.now(timezone.utc).isoformat(),
+                    "last_error_code": None,
+                })
+        else:
+            graph_version = config.graph_version or ""
+            verified = await verify_meta_assets(token_data["access_token"], graph_version)
+            if verified["status"] != "connected":
+                return RedirectResponse(_oauth_result_url("no_assets"), status_code=303)
+            page_tokens: dict[str, str] = {}
+            for page in verified["facebook_pages"]:
+                page_token = page.get("_page_access_token") or token_data["access_token"]
+                page_tokens[page["external_account_id"]] = page_token
+                rows.append({
+                    "owner_user_id": owner_id,
+                    "platform": "facebook",
+                    "external_account_id": page["external_account_id"],
+                    "account_name": page["account_name"],
+                    "connection_status": "connected",
+                    "access_token_ciphertext": vault.encrypt(page_token),
+                    "refresh_token_ciphertext": None,
+                    "token_expires_at": expires_at.isoformat() if expires_at else None,
+                    "granted_scopes": scopes,
+                    "metadata": {"tasks": page.get("tasks", [])},
+                    "last_verified_at": datetime.now(timezone.utc).isoformat(),
+                    "last_error_code": None,
+                })
+            if platform == "instagram":
+                for account in verified["instagram_accounts"]:
+                    page_token = page_tokens.get(account.get("facebook_page_id"), token_data["access_token"])
+                    rows.append({
+                        "owner_user_id": owner_id,
+                        "platform": "instagram",
+                        "external_account_id": account["external_account_id"],
+                        "account_name": account["account_name"],
+                        "connection_status": "connected",
+                        "access_token_ciphertext": vault.encrypt(page_token),
+                        "refresh_token_ciphertext": None,
+                        "token_expires_at": expires_at.isoformat() if expires_at else None,
+                        "granted_scopes": scopes,
+                        "metadata": {"facebook_page_id": account.get("facebook_page_id")},
+                        "last_verified_at": datetime.now(timezone.utc).isoformat(),
+                        "last_error_code": None,
+                    })
+                if not any(row["platform"] == "instagram" for row in rows):
+                    return RedirectResponse(_oauth_result_url("no_instagram"), status_code=303)
+
+        if rows:
+            supabase.table("platform_connections").upsert(
+                rows,
+                on_conflict="owner_user_id,platform,external_account_id",
+            ).execute()
+        return RedirectResponse(_oauth_result_url("success"), status_code=303)
+    except HTTPException:
+        return RedirectResponse(_oauth_result_url("server_error"), status_code=303)
+    except Exception as exc:
+        logger.error("OAuth callback failed for %s: %s", platform, type(exc).__name__)
+        return RedirectResponse(_oauth_result_url("server_error"), status_code=303)
