@@ -144,6 +144,26 @@ async def exchange_authorization_code(
             raise RuntimeError("The provider returned an invalid token response.") from exc
         if not isinstance(payload, dict) or not payload.get("access_token"):
             raise RuntimeError("The provider token response is incomplete.")
+        # Exchange Meta's short-lived user token for a long-lived token when supported.
+        # If the extension endpoint is unavailable, retain the valid short-lived token
+        # and its expiry rather than failing an otherwise successful authorization.
+        if config.platform in {"facebook", "instagram"} and config.graph_version:
+            try:
+                extended = await http.get(
+                    endpoint,
+                    params={
+                        "grant_type": "fb_exchange_token",
+                        "client_id": config.client_id,
+                        "client_secret": config.client_secret,
+                        "fb_exchange_token": str(payload["access_token"]),
+                    },
+                )
+                if extended.status_code < 400:
+                    extended_payload = extended.json()
+                    if isinstance(extended_payload, dict) and extended_payload.get("access_token"):
+                        payload = extended_payload
+            except (httpx.HTTPError, ValueError):
+                pass
         # Whitelist only expected credential metadata; callers encrypt token values.
         return {
             "access_token": str(payload["access_token"]),
