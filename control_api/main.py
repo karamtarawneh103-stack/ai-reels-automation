@@ -8,14 +8,16 @@ import logging
 import os
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from supabase import Client, create_client
 
 logger = logging.getLogger(__name__)
+bearer_scheme = HTTPBearer(auto_error=False)
 
 app = FastAPI(
     title="HT STUDIO CONTROL API",
-    version="0.2.1",
+    version="0.2.0",
     description=(
         "Authenticated, owner-scoped account status for YouTube, "
         "Facebook Pages, and Instagram. No publishing actions are exposed."
@@ -44,19 +46,19 @@ def get_supabase_client() -> Client:
         ) from exc
 
 
-def get_current_user(request: Request) -> Any:
-    """Validate the caller's bearer token with Supabase Auth."""
-    authorization = request.headers.get("Authorization", "")
-    scheme, _, token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not token.strip():
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    supabase: Client = Depends(get_supabase_client),
+) -> Any:
+    """Validate the caller's access token with Supabase Auth."""
+    if credentials is None or credentials.scheme.lower() != "bearer":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="A valid bearer token is required.",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    supabase = get_supabase_client()
     try:
-        result = supabase.auth.get_user(token.strip())
+        result = supabase.auth.get_user(credentials.credentials)
         user = getattr(result, "user", None)
         if user is None or not getattr(user, "id", None):
             raise ValueError("Supabase Auth returned no user")
