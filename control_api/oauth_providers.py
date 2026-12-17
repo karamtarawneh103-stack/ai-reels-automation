@@ -51,7 +51,8 @@ def load_provider_config(platform: str, environ: dict[str, str] | None = None) -
 
     client_id = env.get(f"{prefix}_OAUTH_CLIENT_ID", "").strip()
     client_secret = env.get(f"{prefix}_OAUTH_CLIENT_SECRET", "").strip()
-    redirect_uri = env.get(f"{prefix}_OAUTH_REDIRECT_URI", "").strip()
+    redirect_name = f"{prefix}_{platform.upper()}_OAUTH_REDIRECT_URI" if prefix == "META" else f"{prefix}_OAUTH_REDIRECT_URI"
+    redirect_uri = env.get(redirect_name, "").strip() or (env.get("META_OAUTH_REDIRECT_URI", "").strip() if prefix == "META" else "")
     if not client_id or not client_secret or not redirect_uri:
         raise RuntimeError(f"{prefix.title()} OAuth is not configured.")
     try:
