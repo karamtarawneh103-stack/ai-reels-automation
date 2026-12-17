@@ -12,6 +12,7 @@ from pathlib import Path
 
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi import Depends, FastAPI, HTTPException, Request, status
+import httpx
 from supabase import Client, create_client
 
 from .oauth_providers import build_authorization_url, exchange_authorization_code, load_provider_config
@@ -159,7 +160,7 @@ async def get_youtube_channel(
             raise HTTPException(status_code=404, detail="لا يوجد اتصال YouTube محفوظ لهذا المستخدم.")
         connection = rows[0]
         access_token = TokenVault().decrypt(connection["access_token_ciphertext"])
-        async with __import__("httpx").AsyncClient(timeout=20.0) as http:
+        async with httpx.AsyncClient(timeout=20.0) as http:
             response = await http.get(
                 "https://youtube.googleapis.com/youtube/v3/channels",
                 params={"part": "snippet,statistics", "mine": "true", "maxResults": 50},
@@ -199,7 +200,7 @@ async def get_youtube_channel(
 async def list_platform_content(
     context: tuple[Any, Client] = Depends(get_authenticated_context),
 ) -> dict[str, Any]:
-    """Aggregate real, read-only recent content from the user's connected accounts."""
+    """Aggregate real, read-only recent content from connected YouTube, Facebook and Instagram accounts."""
     user, supabase = context
     try:
         result = (
@@ -207,7 +208,7 @@ async def list_platform_content(
             .select("id,platform,external_account_id,account_name,access_token_ciphertext,connection_status")
             .eq("owner_user_id", user.id)
             .eq("connection_status", "connected")
-            .in_("platform", ["facebook", "instagram"])
+            .in_("platform", ["youtube", "facebook", "instagram"])
             .order("created_at", desc=True)
             .execute()
         )
@@ -218,41 +219,97 @@ async def list_platform_content(
 
     vault = TokenVault()
     graph_version = os.getenv("META_GRAPH_VERSION", "").strip()
-    if not graph_version:
-        raise HTTPException(status_code=503, detail="Meta Graph API version is not configured.")
-
     items: list[dict[str, Any]] = []
     sources: list[dict[str, Any]] = []
-    async with __import__("httpx").AsyncClient(timeout=20.0) as http:
+    async with httpx.AsyncClient(timeout=20.0) as http:
         for connection in connections:
             platform = str(connection.get("platform") or "")
             account_id = str(connection.get("external_account_id") or "")
             account_name = str(connection.get("account_name") or account_id)
+            source = {"platform": platform, "account_id": account_id, "account_name": account_name}
             try:
                 token = vault.decrypt(str(connection.get("access_token_ciphertext") or ""))
+                if platform == "youtube":
+                    # Use the channel's uploads playlist; this requires only youtube.readonly.
+                    channel_response = await http.get(
+                        "https://youtube.googleapis.com/youtube/v3/channels",
+                        params={"part": "contentDetails", "id": account_id, "maxResults": 1},
+                        headers={"Authorization": f"Bearer {token}"},
+                    )
+                    if channel_response.status_code >= 400:
+                        state = "reauthorization_required" if channel_response.status_code == 401 else (
+                            "permission_missing" if channel_response.status_code == 403 else "provider_error"
+                        )
+                        sources.append({**source, "status": state})
+                        continue
+                    channel_rows = (channel_response.json() or {}).get("items", [])
+                    uploads_id = (((channel_rows[0] if channel_rows else {}).get("contentDetails") or {})
+                                  .get("relatedPlaylists") or {}).get("uploads")
+                    if not uploads_id:
+                        sources.append({**source, "status": "unavailable", "reason": "uploads_playlist_unavailable"})
+                        continue
+                    response = await http.get(
+                        "https://youtube.googleapis.com/youtube/v3/playlistItems",
+                        params={"part": "snippet,contentDetails", "playlistId": uploads_id, "maxResults": 25},
+                        headers={"Authorization": f"Bearer {token}"},
+                    )
+                    if response.status_code >= 400:
+                        state = "reauthorization_required" if response.status_code == 401 else (
+                            "permission_missing" if response.status_code == 403 else "provider_error"
+                        )
+                        sources.append({**source, "status": state})
+                        continue
+                    rows = (response.json() or {}).get("items", [])
+                    count = 0
+                    for entry in rows if isinstance(rows, list) else []:
+                        snippet = entry.get("snippet") or {}
+                        details = entry.get("contentDetails") or {}
+                        resource = snippet.get("resourceId") or {}
+                        video_id = str(resource.get("videoId") or details.get("videoId") or "")
+                        if not video_id:
+                            continue
+                        items.append({
+                            "id": video_id, "platform": "youtube", "account_id": account_id,
+                            "account_name": account_name, "text": snippet.get("title"),
+                            "description": snippet.get("description"),
+                            "created_at": details.get("videoPublishedAt") or snippet.get("publishedAt"),
+                            "permalink": f"https://www.youtube.com/watch?v={video_id}",
+                            "media_type": "video",
+                            "media_url": ((snippet.get("thumbnails") or {}).get("high") or
+                                          (snippet.get("thumbnails") or {}).get("medium") or {}).get("url"),
+                        })
+                        count += 1
+                    sources.append({**source, "status": "available", "items_returned": count})
+                    continue
+
+                if platform not in {"facebook", "instagram"}:
+                    continue
+                if not graph_version:
+                    sources.append({**source, "status": "unavailable", "reason": "meta_graph_version_not_configured"})
+                    continue
                 if platform == "facebook":
                     response = await http.get(
                         f"https://graph.facebook.com/{graph_version}/{account_id}/posts",
                         params={"fields": "id,message,created_time,permalink_url,attachments{media,type}", "limit": 25},
                         headers={"Authorization": f"Bearer {token}"},
                     )
-                elif platform == "instagram":
+                else:
                     response = await http.get(
                         f"https://graph.facebook.com/{graph_version}/{account_id}/media",
                         params={"fields": "id,caption,media_type,media_url,permalink,timestamp,thumbnail_url,like_count,comments_count", "limit": 25},
                         headers={"Authorization": f"Bearer {token}"},
                     )
-                else:
-                    continue
 
                 if response.status_code >= 400:
-                    state = "permission_missing" if response.status_code == 403 else (
-                        "reauthorization_required" if response.status_code == 401 else "provider_error"
+                    try:
+                        error_data = response.json().get("error", {})
+                    except ValueError:
+                        error_data = {}
+                    error_code = error_data.get("code") if isinstance(error_data, dict) else None
+                    state = "reauthorization_required" if response.status_code == 401 or error_code == 190 else (
+                        "permission_missing" if response.status_code == 403 or error_code in (10, 200) else "provider_error"
                     )
-                    sources.append({
-                        "platform": platform, "account_id": account_id,
-                        "account_name": account_name, "status": state,
-                    })
+                    sources.append({**source, "status": state})
                     continue
 
                 payload = response.json()
@@ -261,42 +318,28 @@ async def list_platform_content(
                 for entry in rows if isinstance(rows, list) else []:
                     if not isinstance(entry, dict) or not entry.get("id"):
                         continue
+                    attachments = (entry.get("attachments") or {}).get("data") or []
+                    attachment = attachments[0] if attachments else {}
+                    media_obj = attachment.get("media") or {}
+                    media_url = entry.get("media_url") or entry.get("thumbnail_url") or media_obj.get("image", {}).get("src")
                     items.append({
-                        "id": str(entry["id"]),
-                        "platform": platform,
-                        "account_id": account_id,
+                        "id": str(entry["id"]), "platform": platform, "account_id": account_id,
                         "account_name": account_name,
                         "text": entry.get("message") if platform == "facebook" else entry.get("caption"),
                         "created_at": entry.get("created_time") if platform == "facebook" else entry.get("timestamp"),
                         "permalink": entry.get("permalink_url") if platform == "facebook" else entry.get("permalink"),
-                        "media_type": entry.get("media_type") if platform == "instagram" else None,
-                        "media_url": entry.get("media_url") or entry.get("thumbnail_url"),
-                        "like_count": entry.get("like_count"),
+                        "media_type": entry.get("media_type") if platform == "instagram" else attachment.get("type"),
+                        "media_url": media_url, "like_count": entry.get("like_count"),
                         "comments_count": entry.get("comments_count"),
                     })
                     count += 1
-                sources.append({
-                    "platform": platform, "account_id": account_id,
-                    "account_name": account_name, "status": "available",
-                    "items_returned": count,
-                })
+                sources.append({**source, "status": "available", "items_returned": count})
             except Exception as exc:
-                logger.warning(
-                    "Content fetch failed for %s account %s: %s",
-                    platform, account_id, type(exc).__name__,
-                )
-                sources.append({
-                    "platform": platform, "account_id": account_id,
-                    "account_name": account_name, "status": "unavailable",
-                })
+                logger.warning("Content fetch failed for %s account %s: %s", platform, account_id, type(exc).__name__)
+                sources.append({**source, "status": "unavailable"})
 
     items.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
-    return {
-        "items": items,
-        "count": len(items),
-        "sources": sources,
-        "read_only": True,
-    }
+    return {"items": items, "count": len(items), "sources": sources, "read_only": True}
 
 
 def _oauth_result_url(result: str) -> str:
