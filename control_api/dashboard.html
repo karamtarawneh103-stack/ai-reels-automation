@@ -14,9 +14,9 @@ button{border:0;border-radius:10px;padding:11px 16px;font-weight:700;cursor:poin
 </style></head>
 <body><main class="wrap">
 <header class="top"><div class="brand"><div class="mark">HT</div><div><h1>HT STUDIO</h1><p>منصة الإدارة والتحكم بالمحتوى</p></div></div><div class="pill">لوحة تحكم موحّدة · إصدار أولي</div></header>
-<section id="login" class="card login"><h2>تسجيل الدخول إلى لوحة التحكم</h2><p class="sub">استخدم بيانات مشروع Supabase وحسابك المسجّل. لا تُحفظ كلمة المرور أو مفاتيح الدخول في المتصفح.</p>
-<div class="fields"><label>رابط مشروع Supabase<input id="supabaseUrl" type="url" placeholder="https://your-project.supabase.co" autocomplete="url"></label><label>مفتاح Supabase anon / publishable<input id="anonKey" type="password" placeholder="المفتاح العام للمشروع" autocomplete="off"></label><label>البريد الإلكتروني<input id="email" type="email" autocomplete="username"></label><label>كلمة المرور<input id="password" type="password" autocomplete="current-password"></label></div>
-<div id="loginError" class="alert" role="alert"></div><button id="loginBtn">دخول آمن</button><p class="notice">يُستخدم مفتاح anon العام لتسجيل الدخول فقط، ثم تُرسل جلسة المستخدم إلى API للتحقق من الهوية وعرض اتصالات حسابه حصراً.</p></section>
+<section id="login" class="card login"><h2>تسجيل الدخول إلى لوحة التحكم</h2><p class="sub">أدخل بريدك وكلمة المرور أول مرة. إعدادات المشروع ثابتة، وتُحفَظ جلسة الدخول تلقائياً على هذا المتصفح حتى تسجيل الخروج أو انتهاء صلاحيتها.</p>
+<div class="fields"><label>البريد الإلكتروني<input id="email" type="email" autocomplete="username"></label><label>كلمة المرور<input id="password" type="password" autocomplete="current-password"></label></div>
+<div id="loginError" class="alert" role="alert"></div><button id="loginBtn">دخول آمن</button><p class="notice">تُستخدم جلسة Supabase المحفوظة لتجديد الدخول تلقائياً، ثم تُرسل إلى الخادم للتحقق من الهوية وعرض اتصالات حسابك فقط.</p></section>
 <section id="dashboard" class="hidden">
 <div class="section-head"><div><h2>مركز التحكم</h2><p class="sub">إدارة الحسابات والقنوات المرتبطة من مكان واحد.</p></div><div class="row"><span id="userLabel" class="muted"></span><button class="secondary" id="refreshBtn">تحديث البيانات</button><button class="secondary" id="logoutBtn">تسجيل الخروج</button></div></div>
 <div class="grid">
@@ -29,32 +29,22 @@ button{border:0;border-radius:10px;padding:11px 16px;font-weight:700;cursor:poin
 <div id="dataError" class="alert" role="alert"></div>
 </section>
 <div class="footer">HT STUDIO · لا يتم النشر أو تعديل الحسابات من هذه الواجهة في هذه المرحلة.</div></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
 (()=>{'use strict';
-let accessToken=null, projectUrl='', anonKey='';
+const SUPABASE_URL='https://tegpimletlqpubxkzqap.supabase.co';
+const SUPABASE_ANON_KEY='sb_publishable_APrHmvHOJBMnpX9ADpWSqw_mP8lYnda';
+const client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
 const $=id=>document.getElementById(id);
 const platformNames={youtube:'YouTube',facebook:'Facebook Page',instagram:'Instagram Professional'};
 function alertBox(id,msg){const el=$(id);el.textContent=msg;el.style.display='block'}
 function clearAlert(id){$(id).style.display='none'}
-function cleanUrl(v){return v.trim().replace(/\/$/,'')}
-async function login(){
-clearAlert('loginError');projectUrl=cleanUrl($('supabaseUrl').value);anonKey=$('anonKey').value.trim();
-const email=$('email').value.trim(),password=$('password').value;
-if(!/^https:\/\//.test(projectUrl)||!anonKey||!email||!password){alertBox('loginError','أكمل رابط المشروع والمفتاح العام والبريد وكلمة المرور.');return}
-$('loginBtn').disabled=true;
-try{const r=await fetch(projectUrl+'/auth/v1/token?grant_type=password',{method:'POST',headers:{'Content-Type':'application/json','apikey':anonKey},body:JSON.stringify({email,password})});const data=await r.json();if(!r.ok||!data.access_token)throw new Error(data.msg||data.message||'تعذر تسجيل الدخول. تحقق من البيانات.');accessToken=data.access_token;$('password').value='';$('userLabel').textContent=email;$('login').classList.add('hidden');$('dashboard').classList.remove('hidden');await loadConnections()}
-catch(e){alertBox('loginError',e.message||'حدث خطأ أثناء تسجيل الدخول.')}
-finally{$('loginBtn').disabled=false}
-}
-async function loadConnections(){
-clearAlert('dataError');$('connectionList').innerHTML='<div class="empty">جارٍ تحميل الاتصالات...</div>';
-try{const r=await fetch('/api/v1/connections',{headers:{Authorization:'Bearer '+accessToken}});const data=await r.json();if(!r.ok)throw new Error(data.detail||'تعذر تحميل الاتصالات.');const rows=Array.isArray(data.connections)?data.connections:[];for(const p of Object.keys(platformNames)){const row=rows.find(x=>x.platform===p);$(p+'Status').textContent=row?'متصل':'غير مربوط';$(p+'Status').classList.toggle('ok',!!row);$(p+'Meta').textContent=row?(row.account_name||row.external_account_id||'تم التحقق من الاتصال'):'لا يوجد اتصال محفوظ'}
-if(!rows.length){$('connectionList').innerHTML='<div class="empty">لا توجد اتصالات مسجلة لهذا المستخدم حتى الآن.</div>';return}
-$('connectionList').innerHTML=rows.map(row=>'<div class="connection"><div><strong>'+escapeHtml(platformNames[row.platform]||row.platform)+'</strong><div class="muted">'+escapeHtml(row.account_name||row.external_account_id||'حساب متصل')+'</div></div><span class="status '+(row.connection_status==='connected'?'ok':'')+'">'+escapeHtml(row.connection_status||'unknown')+'</span></div>').join('');
-}catch(e){$('connectionList').innerHTML='<div class="empty">لم نتمكن من جلب الاتصالات.</div>';alertBox('dataError',e.message||'تعذر تحميل البيانات.')}
-}
+function showDashboard(session){$('password').value='';$('userLabel').textContent=session.user.email||'حسابك';$('login').classList.add('hidden');$('dashboard').classList.remove('hidden');loadConnections(session.access_token)}
+async function login(){clearAlert('loginError');const email=$('email').value.trim(),password=$('password').value;if(!email||!password){alertBox('loginError','أدخل البريد الإلكتروني وكلمة المرور.');return}$('loginBtn').disabled=true;try{const {data,error}=await client.auth.signInWithPassword({email,password});if(error)throw error;if(!data.session)throw new Error('لم يتم إنشاء جلسة دخول.');showDashboard(data.session)}catch(e){alertBox('loginError',e.message||'حدث خطأ أثناء تسجيل الدخول.')}finally{$('loginBtn').disabled=false}}
+async function loadConnections(token){clearAlert('dataError');$('connectionList').innerHTML='<div class="empty">جارٍ تحميل الاتصالات...</div>';try{if(!token){const {data,error}=await client.auth.getSession();if(error)throw error;token=data.session?.access_token}if(!token)throw new Error('انتهت جلسة الدخول. سجّل الدخول مجدداً.');const r=await fetch('/api/v1/connections',{headers:{Authorization:'Bearer '+token}});const data=await r.json();if(!r.ok)throw new Error(data.detail||'تعذر تحميل الاتصالات.');const rows=Array.isArray(data.connections)?data.connections:[];for(const p of Object.keys(platformNames)){const row=rows.find(x=>x.platform===p);$(p+'Status').textContent=row?'متصل':'غير مربوط';$(p+'Status').classList.toggle('ok',!!row);$(p+'Meta').textContent=row?(row.account_name||row.external_account_id||'تم التحقق من الاتصال'):'لا يوجد اتصال محفوظ'}if(!rows.length){$('connectionList').innerHTML='<div class="empty">لا توجد اتصالات مسجلة لهذا المستخدم حتى الآن.</div>';return}$('connectionList').innerHTML=rows.map(row=>'<div class="connection"><div><strong>'+escapeHtml(platformNames[row.platform]||row.platform)+'</strong><div class="muted">'+escapeHtml(row.account_name||row.external_account_id||'حساب متصل')+'</div></div><span class="status '+(row.connection_status==='connected'?'ok':'')+'">'+escapeHtml(row.connection_status||'unknown')+'</span></div>').join('')}catch(e){$('connectionList').innerHTML='<div class="empty">لم نتمكن من جلب الاتصالات.</div>';alertBox('dataError',e.message||'تعذر تحميل البيانات.')}}
 function escapeHtml(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function logout(){accessToken=null;projectUrl='';anonKey='';$('dashboard').classList.add('hidden');$('login').classList.remove('hidden');$('anonKey').value='';$('password').value='';$('email').value='';$('supabaseUrl').value='';}
-$('loginBtn').addEventListener('click',login);$('password').addEventListener('keydown',e=>{if(e.key==='Enter')login()});$('refreshBtn').addEventListener('click',loadConnections);$('logoutBtn').addEventListener('click',logout);
+async function logout(){await client.auth.signOut();$('dashboard').classList.add('hidden');$('login').classList.remove('hidden');$('email').value='';$('password').value='';clearAlert('loginError')}
+$('loginBtn').addEventListener('click',login);$('password').addEventListener('keydown',e=>{if(e.key==='Enter')login()});$('refreshBtn').addEventListener('click',()=>loadConnections());$('logoutBtn').addEventListener('click',logout);
+(async()=>{try{const {data,error}=await client.auth.getSession();if(error)throw error;if(data.session)showDashboard(data.session)}catch(e){alertBox('loginError','تعذر استعادة جلسة الدخول. سجّل الدخول مجدداً.')}})();
 })();
 </script></body></html>
