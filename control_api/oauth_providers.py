@@ -61,14 +61,14 @@ def load_provider_config(platform: str, environ: dict[str, str] | None = None) -
         raise ValueError("Unsupported OAuth platform.")
 
     if platform in {"facebook", "instagram"}:
-        if not graph_version or not __import__("re").fullmatch(r"v\\d+\\.\\d+", graph_version):
+        if not graph_version or not __import__("re").fullmatch(r"v\d+\.\d+", graph_version):
             raise RuntimeError("Meta OAuth API version is not configured.")
 
     client_id = env.get(client_id_name, "").strip()
     client_secret = env.get(client_secret_name, "").strip()
     redirect_uri = env.get(redirect_name, "").strip()
     if not client_id or not client_secret or not redirect_uri:
-        raise RuntimeError(f"{prefix.title()} OAuth is not configured.")
+        raise RuntimeError(f"{platform.title()} OAuth is not configured.")
     try:
         validate_redirect_uri(redirect_uri)
     except ValueError as exc:
