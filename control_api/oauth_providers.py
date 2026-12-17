@@ -40,20 +40,33 @@ def load_provider_config(platform: str, environ: dict[str, str] | None = None) -
     """Load only server-side provider settings; fail closed if incomplete."""
     env = os.environ if environ is None else environ
     if platform == "youtube":
-        prefix = "GOOGLE"
+        client_id_name = "GOOGLE_OAUTH_CLIENT_ID"
+        client_secret_name = "GOOGLE_OAUTH_CLIENT_SECRET"
+        redirect_name = "GOOGLE_OAUTH_REDIRECT_URI"
         graph_version = None
-    elif platform in {"facebook", "instagram"}:
-        prefix = "META"
+    elif platform == "facebook":
+        # Facebook Pages use the dedicated Nashmi Online Publisher app.
+        # Never fall back to the Instagram app credentials.
+        client_id_name = "META_FACEBOOK_OAUTH_CLIENT_ID"
+        client_secret_name = "META_FACEBOOK_OAUTH_CLIENT_SECRET"
+        redirect_name = "META_FACEBOOK_OAUTH_REDIRECT_URI"
         graph_version = env.get("META_GRAPH_VERSION", "").strip()
-        if not graph_version or not __import__("re").fullmatch(r"v\d+\.\d+", graph_version):
-            raise RuntimeError("Meta OAuth API version is not configured.")
+    elif platform == "instagram":
+        # Instagram remains on the existing AI Reels Publisher app.
+        client_id_name = "META_OAUTH_CLIENT_ID"
+        client_secret_name = "META_OAUTH_CLIENT_SECRET"
+        redirect_name = "META_INSTAGRAM_OAUTH_REDIRECT_URI"
+        graph_version = env.get("META_GRAPH_VERSION", "").strip()
     else:
         raise ValueError("Unsupported OAuth platform.")
 
-    client_id = env.get(f"{prefix}_OAUTH_CLIENT_ID", "").strip()
-    client_secret = env.get(f"{prefix}_OAUTH_CLIENT_SECRET", "").strip()
-    redirect_name = f"{prefix}_{platform.upper()}_OAUTH_REDIRECT_URI" if prefix == "META" else f"{prefix}_OAUTH_REDIRECT_URI"
-    redirect_uri = env.get(redirect_name, "").strip() or (env.get("META_OAUTH_REDIRECT_URI", "").strip() if prefix == "META" else "")
+    if platform in {"facebook", "instagram"}:
+        if not graph_version or not __import__("re").fullmatch(r"v\\d+\\.\\d+", graph_version):
+            raise RuntimeError("Meta OAuth API version is not configured.")
+
+    client_id = env.get(client_id_name, "").strip()
+    client_secret = env.get(client_secret_name, "").strip()
+    redirect_uri = env.get(redirect_name, "").strip()
     if not client_id or not client_secret or not redirect_uri:
         raise RuntimeError(f"{prefix.title()} OAuth is not configured.")
     try:
