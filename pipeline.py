@@ -91,26 +91,23 @@ def raise_graph_error(
 # Content selection
 # ---------------------------------------------------------
 
-def fetch_content_history(
-    supabase: Client,
-    target_job_id: str | None = None,
-) -> list:
-    """Fetch one explicitly requested job or the newest footage-based jobs first."""
-    query = supabase.table("content_history").select(
-        "id,job_id,category,topic,angle,script_text,ig_caption,"
-        "final_video_url,created_at"
-    )
-    if target_job_id:
-        result = query.eq("job_id", target_job_id).limit(1).execute()
-    else:
-        query = query.like(
-            "angle",
-            "Modern Standard Arabic spoken educational Reel; footage_source=%; version=5",
+def fetch_content_history(supabase: Client) -> list:
+    """
+    Read content from the actual content_history schema.
+
+    No status column is assumed in content_history.
+    """
+
+    result = (
+        supabase.table("content_history")
+        .select(
+            "id,job_id,category,topic,script_text,ig_caption,"
+            "final_video_url,created_at"
         )
-        requested_category = os.getenv("PUBLISH_CATEGORY", "").strip()
-        if requested_category:
-            query = query.eq("category", requested_category)
-        result = query.order("created_at", desc=True).limit(100).execute()
+        .order("created_at", desc=False)
+        .execute()
+    )
+
     return result.data or []
 
 
@@ -257,9 +254,13 @@ def select_and_claim_content(
     target_job_id: str | None = None,
 ) -> tuple[dict, dict] | None:
 
-    items = fetch_content_history(supabase, target_job_id=target_job_id)
+    items = fetch_content_history(supabase)
 
     if target_job_id:
+        items = [
+            item for item in items
+            if item.get("job_id") == target_job_id
+        ]
         if not items:
             raise RuntimeError(
                 "Requested test job_id was not found in content_history."
@@ -340,9 +341,11 @@ def resolve_video_url(record: dict) -> str:
         record.get("final_video_url") or ""
     ).strip()
 
-    if not video_url.startswith("https://"):
+    if not video_url.startswith(
+        ("https://", "http://")
+    ):
         raise ValueError(
-            "final_video_url must contain a public or signed HTTPS URL."
+            "final_video_url must contain a public or signed HTTP URL."
         )
 
     return video_url
@@ -657,7 +660,7 @@ def run_pipeline() -> None:
 
     # 3. Select and atomically claim content
 
-    target_job_id = os.getenv("TARGET_JOB_ID", "").strip() or None
+    target_job_id = os.getenv("TEST_REEL_JOB_ID", "").strip() or None
 
     selected = select_and_claim_content(
         supabase,
@@ -673,10 +676,6 @@ def run_pipeline() -> None:
         logger.info(
             "NO_CONTENT: no claimable Instagram publications found."
         )
-        output_file = os.getenv("GITHUB_OUTPUT")
-        if output_file:
-            with open(output_file, "a", encoding="utf-8") as handle:
-                handle.write("publish_status=no_content\n")
         return
 
     item, publication = selected
@@ -762,7 +761,6 @@ def run_pipeline() -> None:
         output_file = os.getenv("GITHUB_OUTPUT")
         if output_file:
             with open(output_file, "a", encoding="utf-8") as handle:
-                handle.write("publish_status=success\n")
                 handle.write(f"instagram_media_id={published_media_id}\n")
                 if permalink:
                     handle.write(f"instagram_post_url={permalink}\n")

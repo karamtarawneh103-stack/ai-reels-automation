@@ -1,7 +1,20 @@
 name: Auto Publish AI Reels
 
 "on":
+  schedule:
+    - cron: "0 6,12,18 * * *"
   workflow_dispatch:
+    inputs:
+      generate_test_reel:
+        description: "Generate and publish one technical test Reel"
+        required: true
+        type: boolean
+        default: false
+      generate_ai_reel:
+        description: "Generate one Arabic AI Reel and publish it"
+        required: true
+        type: boolean
+        default: false
 
 concurrency:
   group: instagram-reels-publisher
@@ -10,7 +23,7 @@ concurrency:
 jobs:
   publish-reels:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 20
     env:
       EMAIL_TO: aa104@yahoo.com
       SMTP_HOST: ${{ secrets.SMTP_HOST }}
@@ -30,6 +43,7 @@ jobs:
           cache-dependency-path: requirements.txt
 
       - name: Install FFmpeg
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.generate_test_reel || inputs.generate_ai_reel))
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg fonts-dejavu-core
@@ -39,11 +53,38 @@ jobs:
           python -m pip install -r requirements.txt
 
       - name: Validate Python syntax
-        run: python -m py_compile ai_content_generator.py pipeline.py youtube_publisher.py recovery_manager.py email_notifier.py
+        run: python -m py_compile ai_content_generator.py pipeline.py email_notifier.py
+
+      - name: Generate and upload test Reel
+        id: generate
+        if: github.event_name == 'workflow_dispatch' && inputs.generate_test_reel
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+        run: |
+          python video_generator.py
+
+      - name: Generate a new AI Reel
+        id: generate_ai
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.generate_ai_reel)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          GEMINI_MODEL: gemini-3.8-flash
+          ARABIC_TTS_VOICE: ar-SA-HamedNeural
+        run: python ai_content_generator.py
+
+      - name: Email video-created notification
+        if: steps.generate_ai.outcome == 'success'
+        continue-on-error: true
+        env:
+          JOB_ID: ${{ steps.generate_ai.outputs.job_id }}
+          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python email_notifier.py created
 
       - name: Run Instagram Publishing Pipeline
-        id: publish_instagram
-        continue-on-error: true
+        id: publish
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
@@ -52,47 +93,33 @@ jobs:
           INSTAGRAM_APP_ID: ${{ secrets.INSTAGRAM_APP_ID }}
           INSTAGRAM_APP_SECRET: ${{ secrets.INSTAGRAM_APP_SECRET }}
           TOKEN_ENCRYPTION_KEY: ${{ secrets.TOKEN_ENCRYPTION_KEY }}
-          PUBLISH_CATEGORY: ${{ github.event.schedule == '0 6 * * *' && 'technical' || (github.event.schedule == '0 12 * * *' && 'services_ad' || (github.event.schedule == '0 18 * * *' && 'ai_tools' || '') ) }}
+          TEST_REEL_JOB_ID: ${{ steps.generate_ai.outputs.job_id || steps.generate.outputs.job_id }}
         run: |
           python -c "import os; print('TOKEN_ENCRYPTION_KEY available:', bool(os.getenv('TOKEN_ENCRYPTION_KEY')))"
           python pipeline.py
 
-      - name: Publish YouTube Short
-        id: publish_youtube
-        continue-on-error: true
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
-          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
-          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
-          PUBLISH_CATEGORY: ${{ github.event.schedule == '0 6 * * *' && 'technical' || (github.event.schedule == '0 12 * * *' && 'services_ad' || (github.event.schedule == '0 18 * * *' && 'ai_tools' || '') ) }}
-        run: python youtube_publisher.py
-
       - name: Email publication result
-        if: always()
+        if: always() && steps.generate_ai.outcome == 'success'
         continue-on-error: true
         env:
-          PUBLISH_OUTCOME: ${{ steps.publish_instagram.outputs.publish_status || steps.publish_instagram.outcome }}
-          INSTAGRAM_POST_URL: ${{ steps.publish_instagram.outputs.instagram_post_url }}
-          YOUTUBE_POST_URL: ${{ steps.publish_youtube.outputs.youtube_post_url }}
+          JOB_ID: ${{ steps.generate_ai.outputs.job_id }}
+          PUBLISH_OUTCOME: ${{ steps.publish.outcome }}
+          INSTAGRAM_POST_URL: ${{ steps.publish.outputs.instagram_post_url }}
           GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: python email_notifier.py "${PUBLISH_OUTCOME}"
 
-      - name: Email workflow setup failure
-        if: failure() && steps.publish_instagram.outcome != 'failure' && steps.publish_youtube.outcome != 'failure'
+      - name: Email video-generation failure
+        if: always() && steps.generate_ai.outcome == 'failure'
         continue-on-error: true
         env:
+          JOB_ID: ${{ steps.generate_ai.outputs.job_id }}
+          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python email_notifier.py generation_failed
+
+      - name: Email workflow setup failure
+        if: always() && failure() && steps.generate_ai.outcome != 'failure' && steps.publish.outcome != 'failure'
+        continue-on-error: true
+        env:
+          JOB_ID: ${{ steps.generate_ai.outputs.job_id }}
           GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: python email_notifier.py failure
-
-      - name: Fail the workflow when a platform publishing operation fails
-        if: always()
-        env:
-          INSTAGRAM_OUTCOME: ${{ steps.publish_instagram.outcome }}
-          YOUTUBE_OUTCOME: ${{ steps.publish_youtube.outcome }}
-        run: |
-          if [ "$INSTAGRAM_OUTCOME" = "failure" ] || [ "$YOUTUBE_OUTCOME" = "failure" ]; then
-            echo "::error::At least one platform publishing operation failed. Review its step logs."
-            exit 1
-          fi
