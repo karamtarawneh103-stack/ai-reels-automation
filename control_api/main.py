@@ -601,6 +601,8 @@ async def oauth_callback(
                 if item.get("status") == "granted" and item.get("permission")
             )
             for page in verified["facebook_pages"]:
+                if str(page.get("external_account_id") or "") != "1626432154290530":
+                    continue
                 page_token_ciphertext = page.get("_page_access_token_ciphertext") or vault.encrypt(token_data["access_token"])
                 rows.append({
                     "owner_user_id": owner_id,
