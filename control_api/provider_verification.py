@@ -213,7 +213,7 @@ async def verify_instagram_unified_assets(
     """
     if not isinstance(access_token, str) or not access_token.strip():
         raise ValueError("A non-empty access token is required.")
-    if not re.fullmatch(r"v\\d+\\.\\d+", graph_version or ""):
+    if not re.fullmatch(r"v[0-9]+[.][0-9]+", graph_version or ""):
         raise ValueError("A valid Meta Graph API version is required.")
 
     async def request(http: httpx.AsyncClient) -> dict[str, Any]:
