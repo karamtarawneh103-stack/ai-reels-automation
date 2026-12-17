@@ -131,6 +131,8 @@ async def verify_meta_assets(
                     str(task) for task in (page.get("tasks") or [])
                     if isinstance(task, str)
                 ],
+                # Internal-only credential for server-side encryption; never returned by an API.
+                "_page_access_token": str(page.get("access_token") or access_token.strip()),
             })
             instagram = page.get("instagram_business_account")
             if isinstance(instagram, dict) and instagram.get("id"):
