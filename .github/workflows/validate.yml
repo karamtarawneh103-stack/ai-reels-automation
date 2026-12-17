@@ -57,7 +57,8 @@ jobs:
             video_generation_manager.py \
             control_api/main.py \
             control_api/token_vault.py \
-            control_api/provider_verification.py
+            control_api/provider_verification.py \
+            control_api/oauth_state.py
 
       - name: Run automated tests
         run: python -m unittest discover -s tests -v
