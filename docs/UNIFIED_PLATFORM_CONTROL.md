@@ -57,13 +57,14 @@ Next:
 1. Implement read-only verification of Facebook Page identity and Instagram Professional account identity.
 2. Verify granted scopes independently for each asset.
 3. Store only encrypted credentials and non-secret account metadata.
+4. The read-only adapter in `control_api/provider_verification.py` uses `/me/accounts` and `/me/permissions` to discover Pages, linked Instagram Professional accounts, and granted permissions. It does not return Page access tokens.
 4. Report missing permissions or app-review requirements; never attempt to bypass them.
 
 An Instagram token does not automatically prove that Facebook Page permissions are granted.
 
 ### Google: YouTube
 
-Use the existing YouTube OAuth configuration. Verify authorized channel identity and read-only scopes first. Request upload/publishing scopes only in the explicitly approved publishing phase. Encrypt refresh tokens at rest and never place them in frontend code or logs.
+Use the existing YouTube OAuth configuration. The read-only adapter calls `channels.list` with `mine=true` to verify the authenticated channel. This requires an OAuth scope accepted by that endpoint; no upload scope is requested by this check. Request upload/publishing scopes only in the explicitly approved publishing phase. Encrypt refresh tokens at rest and never place them in frontend code or logs.
 
 ## Implementation order
 
