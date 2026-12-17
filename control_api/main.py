@@ -8,16 +8,14 @@ import logging
 import os
 from typing import Any
 
-from fastapi import Depends, FastAPI, HTTPException, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi import Depends, FastAPI, HTTPException, Request, status
 from supabase import Client, create_client
 
 logger = logging.getLogger(__name__)
-bearer_scheme = HTTPBearer(auto_error=False)
 
 app = FastAPI(
     title="HT STUDIO CONTROL API",
-    version="0.2.0",
+    version="0.2.2",
     description=(
         "Authenticated, owner-scoped account status for YouTube, "
         "Facebook Pages, and Instagram. No publishing actions are exposed."
@@ -46,25 +44,24 @@ def get_supabase_client() -> Client:
         ) from exc
 
 
-def get_current_user(
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-    supabase: Client = Depends(get_supabase_client),
-) -> Any:
-    """Validate the caller's access token with Supabase Auth."""
-    if credentials is None or credentials.scheme.lower() != "bearer":
+def get_authenticated_context(request: Request) -> tuple[Any, Client]:
+    """Authenticate first, then return the user and server-side DB client."""
+    authorization = request.headers.get("Authorization", "")
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="A valid bearer token is required.",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+    supabase = get_supabase_client()
     try:
-        result = supabase.auth.get_user(credentials.credentials)
+        result = supabase.auth.get_user(token.strip())
         user = getattr(result, "user", None)
         if user is None or not getattr(user, "id", None):
             raise ValueError("Supabase Auth returned no user")
-        return user
-    except HTTPException:
-        raise
+        return user, supabase
     except Exception as exc:
         logger.info("Supabase access-token validation failed: %s", type(exc).__name__)
         raise HTTPException(
@@ -86,13 +83,13 @@ async def health() -> dict[str, str]:
 
 @app.get("/api/v1/connections", tags=["connections"])
 async def list_connections(
-    user: Any = Depends(get_current_user),
-    supabase: Client = Depends(get_supabase_client),
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
 ) -> dict[str, Any]:
     """List only the authenticated user's platform connections.
 
     Token ciphertext and arbitrary metadata are intentionally excluded.
     """
+    user, supabase = context
     try:
         result = (
             supabase.table("platform_connections")

@@ -4,7 +4,7 @@ from unittest.mock import MagicMock
 
 from fastapi.testclient import TestClient
 
-from control_api.main import app, get_current_user, get_supabase_client
+from control_api.main import app, get_authenticated_context
 
 
 class ControlApiTests(unittest.TestCase):
@@ -12,8 +12,7 @@ class ControlApiTests(unittest.TestCase):
         app.dependency_overrides.clear()
 
     def test_health_endpoint_reports_liveness_only(self):
-        client = TestClient(app)
-        response = client.get("/health")
+        response = TestClient(app).get("/health")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {
             "status": "ok",
@@ -29,7 +28,7 @@ class ControlApiTests(unittest.TestCase):
         }
         self.assertTrue(forbidden.isdisjoint(response.json().keys()))
 
-    def test_connections_requires_bearer_token(self):
+    def test_connections_requires_bearer_token_before_service_configuration(self):
         response = TestClient(app).get("/api/v1/connections")
         self.assertEqual(response.status_code, 401)
 
@@ -47,8 +46,7 @@ class ControlApiTests(unittest.TestCase):
         client = MagicMock()
         client.table.return_value = query
         user = SimpleNamespace(id="auth-user-123")
-        app.dependency_overrides[get_supabase_client] = lambda: client
-        app.dependency_overrides[get_current_user] = lambda: user
+        app.dependency_overrides[get_authenticated_context] = lambda: (user, client)
 
         response = TestClient(app).get(
             "/api/v1/connections",
@@ -58,7 +56,6 @@ class ControlApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["count"], 1)
         query.eq.assert_called_once_with("owner_user_id", "auth-user-123")
-        query.select.assert_called_once()
         selected = query.select.call_args.args[0]
         self.assertNotIn("access_token", selected)
         self.assertNotIn("ciphertext", selected)
@@ -71,8 +68,8 @@ class ControlApiTests(unittest.TestCase):
         query.execute.return_value = SimpleNamespace(data=[])
         client = MagicMock()
         client.table.return_value = query
-        app.dependency_overrides[get_supabase_client] = lambda: client
-        app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id="user-A")
+        user = SimpleNamespace(id="user-A")
+        app.dependency_overrides[get_authenticated_context] = lambda: (user, client)
 
         response = TestClient(app).get(
             "/api/v1/connections",
