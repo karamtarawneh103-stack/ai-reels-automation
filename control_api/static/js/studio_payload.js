@@ -1,0 +1,5 @@
+﻿(()=>{'use strict';
+function normalize(payload){const raw=payload&&typeof payload==='object'?payload:{},source=raw.media&&typeof raw.media==='object'?raw.media:{},media={media_type:source.media_type||'none',has_public_url:!!source.has_public_url};for(const key of ['mime_type','size_mb','duration_sec','aspect_ratio','item_count'])if(source[key]!==null&&source[key]!==undefined&&source[key]!=='')media[key]=source[key];return {master_text:typeof raw.master_text==='string'?raw.master_text:'',target_platforms:Array.isArray(raw.target_platforms)?[...raw.target_platforms]:[],scheduled_for:raw.scheduled_for||null,media,variants:raw.variants&&typeof raw.variants==='object'?raw.variants:{}}}
+function fingerprint(payload,assetUrl){const raw=JSON.stringify({payload:normalize(payload),asset_url:typeof assetUrl==='string'?(assetUrl.trim()||null):null});let a=2166136261,b=0x9e3779b9;for(let i=0;i<raw.length;i++){const code=raw.charCodeAt(i);a=Math.imul(a^code,16777619);b=Math.imul(b^code,2246822519)}return (a>>>0).toString(16).padStart(8,'0')+(b>>>0).toString(16).padStart(8,'0')}
+window.HTStudioPayload={normalize,fingerprint};
+})();

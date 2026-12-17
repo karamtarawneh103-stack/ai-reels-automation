@@ -11,6 +11,7 @@ from typing import Any
 from pathlib import Path
 
 from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 import httpx
 from supabase import Client, create_client
@@ -19,6 +20,9 @@ from .oauth_providers import build_authorization_url, exchange_authorization_cod
 from .oauth_state import consume_oauth_state, hash_oauth_state, issue_oauth_state
 from .provider_verification import verify_instagram_unified_assets, verify_meta_assets, verify_youtube_identity
 from .token_vault import TokenVault
+from .preflight import build_platform_capabilities, evaluate_studio_preflight
+from .studio_models import StudioPostPayload
+from .studio_simulation import build_studio_simulation
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +36,9 @@ app = FastAPI(
     docs_url="/api/docs",
     redoc_url=None,
 )
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
 def get_supabase_client() -> Client:
@@ -435,6 +442,64 @@ async def list_platform_content(
     items.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
     return {"items": items, "count": len(items), "sources": sources, "read_only": True}
 
+
+
+async def _load_studio_connections(supabase: Client, owner_user_id: str) -> list[dict[str, Any]]:
+    """Read only safe connection metadata for studio readiness; never select token fields."""
+    result = (
+        supabase.table("platform_connections")
+        .select("platform,external_account_id,account_name,connection_status,granted_scopes,token_expires_at,created_at")
+        .eq("owner_user_id", owner_user_id)
+        .in_("platform", ["youtube", "facebook", "instagram"])
+        .order("created_at", desc=True)
+        .execute()
+    )
+    rows = getattr(result, "data", None) or []
+    return [row for row in rows if isinstance(row, dict)]
+
+
+@app.get("/api/v1/studio/capabilities", tags=["studio"])
+async def studio_capabilities(
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """Return platform limits and owner-scoped connection readiness without secrets."""
+    user, supabase = context
+    try:
+        connections = await _load_studio_connections(supabase, str(user.id))
+        return build_platform_capabilities(connections)
+    except Exception as exc:
+        logger.error("Studio capabilities lookup failed for user %s: %s", user.id, type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Unable to load studio capabilities.") from exc
+
+
+@app.post("/api/v1/studio/preflight", tags=["studio"])
+async def studio_preflight(
+    payload: StudioPostPayload,
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """Validate content and actual owner-scoped scopes; never writes or publishes."""
+    user, supabase = context
+    try:
+        connections = await _load_studio_connections(supabase, str(user.id))
+        return evaluate_studio_preflight(payload, connections).model_dump(mode="json")
+    except Exception as exc:
+        logger.error("Studio preflight failed for user %s: %s", user.id, type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Unable to complete studio preflight.") from exc
+
+
+@app.post("/api/v1/studio/dry-run", tags=["studio"])
+async def studio_dry_run(
+    payload: StudioPostPayload,
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """Run an isolated, deterministic simulation; no platform calls or database writes."""
+    user, supabase = context
+    try:
+        connections = await _load_studio_connections(supabase, str(user.id))
+        return build_studio_simulation(payload, connections).model_dump(mode="json")
+    except Exception as exc:
+        logger.error("Studio dry-run simulation failed for user %s: %s", user.id, type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Unable to complete studio simulation.") from exc
 
 def _oauth_result_url(result: str) -> str:
     return f"/?oauth={result}"
