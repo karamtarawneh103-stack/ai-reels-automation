@@ -194,6 +194,111 @@ async def get_youtube_channel(
         raise HTTPException(status_code=503, detail="تعذر تحميل بيانات قناة YouTube حالياً.") from exc
 
 
+
+@app.get("/api/v1/content", tags=["content"])
+async def list_platform_content(
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """Aggregate real, read-only recent content from the user's connected accounts."""
+    user, supabase = context
+    try:
+        result = (
+            supabase.table("platform_connections")
+            .select("id,platform,external_account_id,account_name,access_token_ciphertext,connection_status")
+            .eq("owner_user_id", user.id)
+            .eq("connection_status", "connected")
+            .in_("platform", ["facebook", "instagram"])
+            .order("created_at", desc=True)
+            .execute()
+        )
+        connections = getattr(result, "data", None) or []
+    except Exception as exc:
+        logger.error("Content connection lookup failed for user %s: %s", user.id, type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Unable to load connected content sources.") from exc
+
+    vault = TokenVault()
+    graph_version = os.getenv("META_GRAPH_VERSION", "").strip()
+    if not graph_version:
+        raise HTTPException(status_code=503, detail="Meta Graph API version is not configured.")
+
+    items: list[dict[str, Any]] = []
+    sources: list[dict[str, Any]] = []
+    async with __import__("httpx").AsyncClient(timeout=20.0) as http:
+        for connection in connections:
+            platform = str(connection.get("platform") or "")
+            account_id = str(connection.get("external_account_id") or "")
+            account_name = str(connection.get("account_name") or account_id)
+            try:
+                token = vault.decrypt(str(connection.get("access_token_ciphertext") or ""))
+                if platform == "facebook":
+                    response = await http.get(
+                        f"https://graph.facebook.com/{graph_version}/{account_id}/posts",
+                        params={"fields": "id,message,created_time,permalink_url,attachments{media,type}", "limit": 25},
+                        headers={"Authorization": f"Bearer {token}"},
+                    )
+                elif platform == "instagram":
+                    response = await http.get(
+                        f"https://graph.facebook.com/{graph_version}/{account_id}/media",
+                        params={"fields": "id,caption,media_type,media_url,permalink,timestamp,thumbnail_url,like_count,comments_count", "limit": 25},
+                        headers={"Authorization": f"Bearer {token}"},
+                    )
+                else:
+                    continue
+
+                if response.status_code >= 400:
+                    state = "permission_missing" if response.status_code == 403 else (
+                        "reauthorization_required" if response.status_code == 401 else "provider_error"
+                    )
+                    sources.append({
+                        "platform": platform, "account_id": account_id,
+                        "account_name": account_name, "status": state,
+                    })
+                    continue
+
+                payload = response.json()
+                rows = payload.get("data", []) if isinstance(payload, dict) else []
+                count = 0
+                for entry in rows if isinstance(rows, list) else []:
+                    if not isinstance(entry, dict) or not entry.get("id"):
+                        continue
+                    items.append({
+                        "id": str(entry["id"]),
+                        "platform": platform,
+                        "account_id": account_id,
+                        "account_name": account_name,
+                        "text": entry.get("message") if platform == "facebook" else entry.get("caption"),
+                        "created_at": entry.get("created_time") if platform == "facebook" else entry.get("timestamp"),
+                        "permalink": entry.get("permalink_url") if platform == "facebook" else entry.get("permalink"),
+                        "media_type": entry.get("media_type") if platform == "instagram" else None,
+                        "media_url": entry.get("media_url") or entry.get("thumbnail_url"),
+                        "like_count": entry.get("like_count"),
+                        "comments_count": entry.get("comments_count"),
+                    })
+                    count += 1
+                sources.append({
+                    "platform": platform, "account_id": account_id,
+                    "account_name": account_name, "status": "available",
+                    "items_returned": count,
+                })
+            except Exception as exc:
+                logger.warning(
+                    "Content fetch failed for %s account %s: %s",
+                    platform, account_id, type(exc).__name__,
+                )
+                sources.append({
+                    "platform": platform, "account_id": account_id,
+                    "account_name": account_name, "status": "unavailable",
+                })
+
+    items.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
+    return {
+        "items": items,
+        "count": len(items),
+        "sources": sources,
+        "read_only": True,
+    }
+
+
 def _oauth_result_url(result: str) -> str:
     return f"/?oauth={result}"
 
