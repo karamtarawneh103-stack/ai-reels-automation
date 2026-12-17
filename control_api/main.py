@@ -123,7 +123,8 @@ async def list_connections(
             .execute()
         )
         rows = getattr(result, "data", None) or []
-        return {"connections": rows, "count": len(rows)}
+        visible_rows = [row for row in rows if row.get("platform") != "facebook" or row.get("external_account_id") == "1626432154290530"]
+        return {"connections": visible_rows, "count": len(visible_rows)}
     except Exception as exc:
         logger.error(
             "Owner-scoped connection lookup failed for user %s: %s",
@@ -136,6 +137,93 @@ async def list_connections(
         ) from exc
 
 
+
+
+@app.delete("/api/v1/connections/{connection_id}", tags=["connections"])
+async def disconnect_connection(
+    connection_id: str,
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """Disconnect only the authenticated user's selected connection; retain an audit row."""
+    user, supabase = context
+    try:
+        result = (
+            supabase.table("platform_connections")
+            .update({
+                "connection_status": "revoked",
+                "access_token_ciphertext": None,
+                "refresh_token_ciphertext": None,
+                "last_error_code": "user_disconnected",
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            })
+            .eq("id", connection_id)
+            .eq("owner_user_id", user.id)
+            .eq("connection_status", "connected")
+            .execute()
+        )
+        rows = getattr(result, "data", None) or []
+        if not rows:
+            raise HTTPException(status_code=404, detail="الاتصال غير موجود أو سبق إلغاء ربطه.")
+        return {"success": True, "connection_id": connection_id, "status": "revoked"}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error("Connection disconnect failed for user %s: %s", user.id, type(exc).__name__)
+        raise HTTPException(status_code=503, detail="تعذر إلغاء الربط حالياً.") from exc
+
+
+@app.get("/api/v1/platform-stats", tags=["statistics"])
+async def get_platform_stats(
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """Fetch only provider-exposed, real account counters; missing permissions stay explicit."""
+    user, supabase = context
+    try:
+        result = (
+            supabase.table("platform_connections")
+            .select("id,platform,external_account_id,account_name,access_token_ciphertext")
+            .eq("owner_user_id", user.id)
+            .eq("connection_status", "connected")
+            .in_("platform", ["facebook", "instagram"])
+            .execute()
+        )
+        connections = getattr(result, "data", None) or []
+    except Exception as exc:
+        logger.error("Platform stats connection lookup failed for user %s: %s", user.id, type(exc).__name__)
+        raise HTTPException(status_code=503, detail="تعذر تحميل الاتصالات.") from exc
+
+    version = os.getenv("META_GRAPH_VERSION", "").strip()
+    stats: dict[str, Any] = {}
+    async with httpx.AsyncClient(timeout=20.0) as http:
+        for connection in connections:
+            platform = connection.get("platform")
+            account_id = str(connection.get("external_account_id") or "")
+            if platform == "facebook" and account_id != "1626432154290530":
+                continue
+            try:
+                token = TokenVault().decrypt(str(connection.get("access_token_ciphertext") or ""))
+                fields = "name,fan_count,followers_count" if platform == "facebook" else "username,followers_count,follows_count,media_count"
+                response = await http.get(
+                    f"https://graph.facebook.com/{version}/{account_id}",
+                    params={"fields": fields},
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                if response.status_code >= 400:
+                    state = "reauthorization_required" if response.status_code in (401, 403) else "provider_error"
+                    stats[platform] = {"status": state}
+                    continue
+                payload = response.json()
+                stats[platform] = {
+                    "status": "available",
+                    "name": payload.get("name") or payload.get("username") or connection.get("account_name"),
+                    "followers": payload.get("followers_count") if payload.get("followers_count") is not None else payload.get("fan_count"),
+                    "following": payload.get("follows_count"),
+                    "media_count": payload.get("media_count"),
+                }
+            except Exception as exc:
+                logger.warning("Platform stats fetch failed for %s: %s", platform, type(exc).__name__)
+                stats[platform] = {"status": "unavailable"}
+    return {"stats": stats, "read_only": True}
 
 
 @app.get("/api/v1/youtube/channel", tags=["youtube"])
@@ -283,6 +371,8 @@ async def list_platform_content(
                     continue
 
                 if platform not in {"facebook", "instagram"}:
+                    continue
+                if platform == "facebook" and account_id != "1626432154290530":
                     continue
                 if not graph_version:
                     sources.append({**source, "status": "unavailable", "reason": "meta_graph_version_not_configured"})
