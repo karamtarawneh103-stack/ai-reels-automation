@@ -202,7 +202,7 @@ async def get_platform_stats(
                 continue
             try:
                 token = TokenVault().decrypt(str(connection.get("access_token_ciphertext") or ""))
-                fields = "name,fan_count,followers_count" if platform == "facebook" else "username,followers_count,follows_count,media_count"
+                fields = "name,fan_count,followers_count,picture{url}" if platform == "facebook" else "username,followers_count,follows_count,media_count,profile_picture_url"
                 response = await http.get(
                     f"https://graph.facebook.com/{version}/{account_id}",
                     params={"fields": fields},
@@ -219,6 +219,7 @@ async def get_platform_stats(
                     "followers": payload.get("followers_count") if payload.get("followers_count") is not None else payload.get("fan_count"),
                     "following": payload.get("follows_count"),
                     "media_count": payload.get("media_count"),
+                    "profile_image_url": ((payload.get("picture") or {}).get("data") or {}).get("url") if platform == "facebook" else payload.get("profile_picture_url"),
                 }
             except Exception as exc:
                 logger.warning("Platform stats fetch failed for %s: %s", platform, type(exc).__name__)
@@ -271,6 +272,7 @@ async def get_youtube_channel(
             "id": str(item.get("id") or ""),
             "title": str(snippet.get("title") or connection.get("account_name") or ""),
             "thumbnail_url": ((snippet.get("thumbnails") or {}).get("high") or {}).get("url"),
+            "profile_image_url": ((snippet.get("thumbnails") or {}).get("high") or {}).get("url"),
             "subscriber_count": stats.get("subscriberCount"),
             "video_count": stats.get("videoCount"),
             "view_count": stats.get("viewCount"),
