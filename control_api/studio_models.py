@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from enum import Enum
 from typing import Literal, Optional
+import uuid
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -39,6 +40,7 @@ class MediaSpec(BaseModel):
     duration_sec: Optional[float] = Field(default=None, gt=0)
     aspect_ratio: Optional[float] = Field(default=None, gt=0)
     has_public_url: bool = False
+    asset_id: Optional[uuid.UUID] = None
     item_count: Optional[int] = Field(default=None, ge=1, le=100)
 
 

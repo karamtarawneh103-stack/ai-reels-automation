@@ -13,6 +13,31 @@ class ControlApiTests(unittest.TestCase):
     def tearDown(self):
         app.dependency_overrides.clear()
 
+    def test_preflight_preserves_media_validation_http_error(self):
+        from control_api.main import studio_preflight
+        user = SimpleNamespace(id="user-A")
+        client = MagicMock()
+        payload = MagicMock()
+        error = HTTPException(status_code=422, detail="invalid media")
+        app.dependency_overrides[get_authenticated_context] = lambda: (user, client)
+        with patch("control_api.main._validate_studio_media_asset", new_callable=AsyncMock, side_effect=error):
+            with self.assertRaises(HTTPException) as raised:
+                import asyncio
+                asyncio.run(studio_preflight(payload, (user, client)))
+        self.assertEqual(raised.exception.status_code, 422)
+
+    def test_dry_run_preserves_media_validation_http_error(self):
+        from control_api.main import studio_dry_run
+        user = SimpleNamespace(id="user-A")
+        client = MagicMock()
+        payload = MagicMock()
+        error = HTTPException(status_code=422, detail="invalid media")
+        with patch("control_api.main._validate_studio_media_asset", new_callable=AsyncMock, side_effect=error):
+            with self.assertRaises(HTTPException) as raised:
+                import asyncio
+                asyncio.run(studio_dry_run(payload, (user, client)))
+        self.assertEqual(raised.exception.status_code, 422)
+
     def test_health_endpoint_reports_liveness_only(self):
         response = TestClient(app).get("/health")
         self.assertEqual(response.status_code, 200)

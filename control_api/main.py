@@ -13,7 +13,7 @@ from pathlib import Path
 
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 import httpx
 from supabase import Client, create_client
 
@@ -24,6 +24,12 @@ from .token_vault import TokenVault
 from .preflight import build_platform_capabilities, evaluate_studio_preflight
 from .studio_models import StudioPostPayload
 from .studio_simulation import build_studio_simulation
+from .studio_media import (
+    StudioMediaUploadRequest,
+    classify_storage_remove_result,
+    has_valid_media_signature,
+    is_storage_remove_not_found_exception,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -497,6 +503,22 @@ async def _load_studio_connections(supabase: Client, owner_user_id: str) -> list
     return [row for row in rows if isinstance(row, dict)]
 
 
+async def _validate_studio_media_asset(supabase: Client, owner_user_id: str, payload: StudioPostPayload) -> None:
+    """Ensure a referenced media asset is ready and belongs to this authenticated owner."""
+    if payload.media.asset_id is None:
+        return
+    result = (
+        supabase.table("studio_media_assets")
+        .select("id")
+        .eq("id", str(payload.media.asset_id))
+        .eq("owner_user_id", owner_user_id)
+        .eq("status", "ready")
+        .limit(1)
+        .execute()
+    )
+    if not (getattr(result, "data", None) or []):
+        raise HTTPException(status_code=422, detail="ملف الوسائط المحدد غير موجود أو لم يكتمل رفعه.")
+
 @app.get("/api/v1/studio/capabilities", tags=["studio"])
 async def studio_capabilities(
     context: tuple[Any, Client] = Depends(get_authenticated_context),
@@ -519,8 +541,11 @@ async def studio_preflight(
     """Validate content and actual owner-scoped scopes; never writes or publishes."""
     user, supabase = context
     try:
+        await _validate_studio_media_asset(supabase, str(user.id), payload)
         connections = await _load_studio_connections(supabase, str(user.id))
         return evaluate_studio_preflight(payload, connections).model_dump(mode="json")
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.error("Studio preflight failed: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="Unable to complete studio preflight.") from exc
@@ -534,11 +559,361 @@ async def studio_dry_run(
     """Run an isolated, deterministic simulation; no platform calls or database writes."""
     user, supabase = context
     try:
+        await _validate_studio_media_asset(supabase, str(user.id), payload)
         connections = await _load_studio_connections(supabase, str(user.id))
         return build_studio_simulation(payload, connections).model_dump(mode="json")
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.error("Studio dry-run simulation failed: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="Unable to complete studio simulation.") from exc
+
+
+
+def _cleanup_stale_studio_media_assets(supabase: Client, owner_id: str, now_dt: datetime) -> None:
+    """Best-effort owner-scoped cleanup with atomic claims for expired pending rows."""
+    now = now_dt.isoformat()
+    cleanup_windows = (
+        ("upload_pending", "created_at", 2),
+        ("failed", "updated_at", 24),
+    )
+    for stale_status, age_column, stale_age in cleanup_windows:
+        try:
+            stale = (
+                supabase.table("studio_media_assets")
+                .select("id,storage_path,status")
+                .eq("owner_user_id", owner_id)
+                .eq("status", stale_status)
+                .lt(age_column, (now_dt - timedelta(hours=stale_age)).isoformat())
+                .limit(100)
+                .execute()
+            )
+            for stale_asset in (getattr(stale, "data", None) or []):
+                # Claim expired pending rows before touching Storage. This closes
+                # the TOCTOU race with complete(), which only transitions pending
+                # rows to ready. A failed row cannot be promoted by complete().
+                if stale_status == "upload_pending":
+                    try:
+                        claimed = (
+                            supabase.table("studio_media_assets")
+                            .update({"status": "failed", "updated_at": now})
+                            .eq("id", stale_asset["id"])
+                            .eq("owner_user_id", owner_id)
+                            .eq("status", "upload_pending")
+                            .select("id")
+                            .execute()
+                        )
+                    except Exception as claim_exc:
+                        logger.error("Stale media cleanup claim failed: %s", type(claim_exc).__name__)
+                        continue
+                    if len(getattr(claimed, "data", None) or []) != 1:
+                        # A concurrent completion won the state transition; do
+                        # not delete the object.
+                        continue
+                    delete_from_status = "failed"
+                else:
+                    delete_from_status = "failed"
+
+                try:
+                    removed = supabase.storage.from_("studio-media").remove([stale_asset["storage_path"]])
+                    remove_state = classify_storage_remove_result(removed, stale_asset["storage_path"])
+                except Exception as cleanup_exc:
+                    if is_storage_remove_not_found_exception(cleanup_exc):
+                        remove_state = "not_found_idempotent"
+                    else:
+                        logger.error("Stale media object cleanup failed: %s", type(cleanup_exc).__name__)
+                        continue
+                if remove_state not in {"removed", "not_found_idempotent"}:
+                    logger.error("Stale media object cleanup returned an unrecognized failure.")
+                    continue
+                try:
+                    retired = (
+                        supabase.table("studio_media_assets")
+                        .update({"status": "deleted", "updated_at": now})
+                        .eq("id", stale_asset["id"])
+                        .eq("owner_user_id", owner_id)
+                        .eq("status", delete_from_status)
+                        .select("id")
+                        .execute()
+                    )
+                    # Zero affected rows means another request changed the state;
+                    # never overwrite that newer state.
+                    if len(getattr(retired, "data", None) or []) > 1:
+                        logger.error("Stale media cleanup updated an unexpected number of rows.")
+                except Exception as state_exc:
+                    # Keep the failed row. Its updated_at controls the 24-hour
+                    # retry window, and a later remove() 404/empty response is safe.
+                    logger.error("Stale media state cleanup failed: %s", type(state_exc).__name__)
+        except Exception as cleanup_exc:
+            logger.error("Stale media cleanup scan failed: %s", type(cleanup_exc).__name__)
+
+
+@app.post("/api/v1/studio/media/upload-url", tags=["studio-media"])
+async def create_studio_media_upload_url(
+    payload: StudioMediaUploadRequest,
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """Create an owner-bound signed upload URL for one private media object."""
+    user, supabase = context
+    extension = {
+        "image/jpeg": ".jpg", "image/png": ".png",
+        "video/mp4": ".mp4", "video/quicktime": ".mov",
+    }[payload.mime_type]
+    now_dt = datetime.now(timezone.utc)
+    now = now_dt.isoformat()
+    # Pending objects expire with their 2-hour signed upload window; failed
+    # rows are retained for 24 hours for diagnostics. This opportunistic cleanup
+    # is owner-scoped and does not replace a scheduled global janitor.
+    _cleanup_stale_studio_media_assets(supabase, str(user.id), now_dt)
+    try:
+        recent = (
+            supabase.table("studio_media_assets")
+            .select("id", count="exact")
+            .eq("owner_user_id", str(user.id))
+            .gte("created_at", (now_dt - timedelta(hours=1)).isoformat())
+            .execute()
+        )
+        if int(getattr(recent, "count", 0) or 0) >= 20:
+            raise HTTPException(status_code=429, detail="تجاوزت الحد المؤقت لرفع الملفات. حاول لاحقاً.")
+        pending = (
+            supabase.table("studio_media_assets")
+            .select("id", count="exact")
+            .eq("owner_user_id", str(user.id))
+            .eq("status", "upload_pending")
+            .gte("created_at", (now_dt - timedelta(hours=2)).isoformat())
+            .execute()
+        )
+        if int(getattr(pending, "count", 0) or 0) >= 5:
+            raise HTTPException(status_code=429, detail="لديك ملفات قيد الرفع بالفعل. أكملها أو انتظر انتهاء صلاحيتها.")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error("Studio media upload throttling lookup failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="تعذر التحقق من حد الرفع حالياً.") from exc
+    asset_id = str(uuid.uuid4())
+    storage_path = f"{user.id}/{asset_id}{extension}"
+    try:
+        inserted = (
+            supabase.table("studio_media_assets")
+            .insert({
+                "id": asset_id, "owner_user_id": str(user.id),
+                "storage_path": storage_path, "original_filename": payload.filename,
+                "media_type": payload.media_type, "mime_type": payload.mime_type,
+                "size_bytes": payload.size_bytes, "status": "upload_pending",
+                "created_at": now, "updated_at": now,
+            })
+            .select("id").execute()
+        )
+        if not (getattr(inserted, "data", None) or []):
+            raise RuntimeError("Media asset row was not created.")
+        signed = supabase.storage.from_("studio-media").create_signed_upload_url(storage_path)
+        token = signed.get("token")
+        if not token:
+            raise RuntimeError("Storage did not return a signed upload token.")
+        return {
+            "asset_id": asset_id, "storage_path": storage_path,
+            "upload_token": token,
+            "signed_upload_url": signed.get("signed_url") or signed.get("signedUrl"),
+            "expires_in": 7200, "max_size_bytes": 50 * 1024 * 1024,
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        try:
+            supabase.table("studio_media_assets").delete().eq("id", asset_id).eq("owner_user_id", str(user.id)).execute()
+        except Exception:
+            pass
+        logger.error("Studio media upload URL creation failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="تعذر تجهيز رفع الملف إلى مكتبة الوسائط.") from exc
+
+
+@app.post("/api/v1/studio/media/{asset_id}/complete", tags=["studio-media"])
+async def complete_studio_media_upload(
+    asset_id: str,
+    response: Response,
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """Verify object size and magic bytes before making the asset publishable."""
+    user, supabase = context
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        lookup = (
+            supabase.table("studio_media_assets")
+            .select("id,storage_path,mime_type,size_bytes,media_type,status")
+            .eq("id", asset_id).eq("owner_user_id", str(user.id)).limit(1).execute()
+        )
+        rows = getattr(lookup, "data", None) or []
+        if len(rows) != 1:
+            raise HTTPException(status_code=404, detail="ملف الوسائط غير موجود.")
+        asset = rows[0]
+        if asset.get("status") == "ready":
+            preview = supabase.storage.from_("studio-media").create_signed_url(asset["storage_path"], 600)
+            return {"asset_id": asset_id, "status": "ready", "preview_url": preview.get("signedURL") or preview.get("signedUrl")}
+        if asset.get("status") != "upload_pending":
+            raise HTTPException(status_code=409, detail="حالة الملف لا تسمح بإكمال الرفع.")
+        async def reject_uploaded_object(detail: str) -> None:
+            # Transition only the still-pending row. A zero-row result is a race:
+            # do not delete the object because another request may have made it ready.
+            try:
+                state_update = (
+                    supabase.table("studio_media_assets")
+                    .update({
+                        "status": "failed", "updated_at": datetime.now(timezone.utc).isoformat(),
+                    })
+                    .eq("id", asset_id)
+                    .eq("owner_user_id", str(user.id))
+                    .eq("status", "upload_pending")
+                    .select("id")
+                    .execute()
+                )
+            except Exception as state_exc:
+                # The database outcome is unknown. Follow the agreed fail-closed
+                # cleanup attempt, but never report success if state persistence failed.
+                try:
+                    removed = supabase.storage.from_("studio-media").remove([asset["storage_path"]])
+                    if classify_storage_remove_result(removed, asset["storage_path"]) not in {"removed", "not_found_idempotent"}:
+                        logger.error("Rejected media cleanup returned an unrecognized failure.")
+                except Exception as cleanup_exc:
+                    if not is_storage_remove_not_found_exception(cleanup_exc):
+                        logger.error("Rejected media cleanup failed: %s", type(cleanup_exc).__name__)
+                logger.error("Rejected media state update failed: %s", type(state_exc).__name__)
+                raise HTTPException(
+                    status_code=503,
+                    detail="تعذّر تثبيت حالة رفض الملف؛ لن يُعتمد الملف.",
+                ) from state_exc
+
+            affected = getattr(state_update, "data", None) or []
+            if len(affected) == 0:
+                raise HTTPException(
+                    status_code=409,
+                    detail="تغيرت حالة الملف أثناء التحقق؛ أعد تحميل قائمة الوسائط.",
+                )
+            if len(affected) != 1:
+                raise HTTPException(status_code=503, detail="تعذر تثبيت حالة الملف بأمان.")
+
+            try:
+                removed = supabase.storage.from_("studio-media").remove([asset["storage_path"]])
+                remove_state = classify_storage_remove_result(removed, asset["storage_path"])
+            except Exception as cleanup_exc:
+                remove_state = (
+                    "not_found_idempotent"
+                    if is_storage_remove_not_found_exception(cleanup_exc)
+                    else "error"
+                )
+                if remove_state == "error":
+                    logger.error("Rejected media cleanup failed: %s", type(cleanup_exc).__name__)
+            if remove_state not in {"removed", "not_found_idempotent"}:
+                logger.error("Rejected media object cleanup returned an unrecognized failure.")
+            # The row is already failed, so a storage cleanup problem is not a
+            # transient completion failure and must not invite retrying this asset.
+            raise HTTPException(status_code=422, detail=detail)
+
+        expected_media_type = "image" if str(asset.get("mime_type", "")).startswith("image/") else "video"
+        if asset.get("media_type") != expected_media_type:
+            await reject_uploaded_object("نوع الوسيط المسجل لا يتطابق مع نوع الملف.")
+
+        signed = supabase.storage.from_("studio-media").create_signed_url(asset["storage_path"], 300)
+        download_url = signed.get("signedURL") or signed.get("signedUrl")
+        if not download_url:
+            raise RuntimeError("Storage did not return a verification URL.")
+        header = b""
+        total_size = None
+        async with httpx.AsyncClient(timeout=20.0, follow_redirects=False) as http:
+            async with http.stream("GET", download_url, headers={"Range": "bytes=0-31"}) as response:
+                if response.status_code != 206:
+                    await reject_uploaded_object("تعذّر قراءة جزء آمن من الملف المرفوع للتحقق منه.")
+                content_range = response.headers.get("content-range", "")
+                # A 206 Content-Length is only the returned range length, not the full object size.
+                # Require the total from Content-Range; never infer it from Content-Length.
+                import re
+                match = re.fullmatch(r"bytes\s+0-31/(\d+)", content_range.strip(), flags=re.IGNORECASE)
+                if match:
+                    total_size = int(match.group(1))
+                async for chunk in response.aiter_bytes():
+                    header += chunk[:max(0, 32 - len(header))]
+                    if len(header) >= 32:
+                        break
+        if total_size != int(asset["size_bytes"]):
+            await reject_uploaded_object("حجم الملف الفعلي لا يطابق الحجم المعلن.")
+        if not has_valid_media_signature(str(asset["mime_type"]), header):
+            await reject_uploaded_object("محتوى الملف لا يطابق نوع الصورة أو الفيديو المعلن.")
+
+        updated = (
+            supabase.table("studio_media_assets")
+            .update({"status": "ready", "updated_at": datetime.now(timezone.utc).isoformat()})
+            .eq("id", asset_id).eq("owner_user_id", str(user.id))
+            .eq("status", "upload_pending").select("id").execute()
+        )
+        if not (getattr(updated, "data", None) or []):
+            raise HTTPException(status_code=409, detail="تعذر اعتماد الملف؛ أعد تحميل قائمة الوسائط.")
+        preview = supabase.storage.from_("studio-media").create_signed_url(asset["storage_path"], 600)
+        return {
+            "asset_id": asset_id, "status": "ready",
+            "media_type": asset["media_type"], "mime_type": asset["mime_type"],
+            "size_bytes": asset["size_bytes"],
+            "preview_url": preview.get("signedURL") or preview.get("signedUrl"),
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error("Studio media upload verification failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="تعذر التحقق من الملف المرفوع.") from exc
+
+
+@app.get("/api/v1/studio/media", tags=["studio-media"])
+async def list_studio_media(
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """List only ready media belonging to the authenticated owner."""
+    user, supabase = context
+    try:
+        result = (
+            supabase.table("studio_media_assets")
+            .select("id,original_filename,media_type,mime_type,size_bytes,status,created_at")
+            .eq("owner_user_id", str(user.id)).eq("status", "ready")
+            .order("created_at", desc=True).limit(100).execute()
+        )
+        return {"items": getattr(result, "data", None) or []}
+    except Exception as exc:
+        logger.error("Studio media list failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="تعذر تحميل مكتبة الوسائط.") from exc
+
+
+@app.get("/api/v1/studio/media/{asset_id}/download-url", tags=["studio-media"])
+async def get_studio_media_download_url(
+    asset_id: str,
+    response: Response,
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """Create a short-lived download URL for one owner-owned private asset."""
+    user, supabase = context
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        result = (
+            supabase.table("studio_media_assets")
+            .select("storage_path,mime_type,media_type,size_bytes")
+            .eq("id", asset_id).eq("owner_user_id", str(user.id))
+            .eq("status", "ready").limit(1).execute()
+        )
+        rows = getattr(result, "data", None) or []
+        if len(rows) != 1:
+            raise HTTPException(status_code=404, detail="ملف الوسائط غير موجود.")
+        asset = rows[0]
+        signed = supabase.storage.from_("studio-media").create_signed_url(asset["storage_path"], 600)
+        return {
+            "asset_id": asset_id,
+            "download_url": signed.get("signedURL") or signed.get("signedUrl"),
+            "expires_in": 600, "mime_type": asset["mime_type"],
+            "media_type": asset["media_type"], "size_bytes": asset["size_bytes"],
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error("Studio media download URL creation failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="تعذر تجهيز رابط الوسائط.") from exc
+
+
+
 
 def _oauth_result_url(result: str) -> str:
     return f"/?oauth={result}"

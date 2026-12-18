@@ -66,7 +66,7 @@ class DashboardUiTests(unittest.TestCase):
   payload=self.client.get('/static/js/studio_payload.js').text
   self.assertIn('localStorage',drafts); self.assertIn('ht_studio_drafts_v1:',drafts); self.assertIn('QuotaExceededError',drafts); self.assertIn('prototype',drafts); self.assertIn('duplicate',drafts); self.assertIn('1 MB',drafts)
   self.assertIn('/api/v1/studio/preflight',composer); self.assertIn('buildPreflightPayload',composer); self.assertIn('HTStudioPayload.normalize',composer); self.assertIn('status===401',composer); self.assertIn('النشر غير مفعّل',composer); self.assertIn('status===422',composer); self.assertIn('status===503',composer); self.assertIn('currentAccessToken(true)',composer); self.assertIn('requestEpoch',composer); self.assertIn('requestEpoch++',composer); self.assertIn("studioPreflight').disabled=false",composer); self.assertIn('ownerId!==ownerAtStart',composer); self.assertIn('initialFingerprint',composer); self.assertIn('payloadFingerprint',composer); self.assertIn('/api/v1/studio/dry-run',composer); self.assertIn('runDryRun',composer); self.assertIn('simulation_status',composer); self.assertIn('saved.asset_url===current.asset_url',composer)
-  self.assertIn('normalize',payload); self.assertIn('fingerprint',payload); self.assertIn('asset_url:typeof assetUrl',payload); self.assertIn('assetUrl.trim()',payload)
+  self.assertIn('normalize',payload); self.assertIn('fingerprint',payload); self.assertIn('asset_url:stableAssetUrl',payload); self.assertIn('assetUrl.trim()',payload); self.assertIn('/storage/v1/object/sign/',payload)
   self.assertIn('textContent',previews); self.assertNotIn('innerHTML',previews); self.assertIn('aspectRatio',previews)
   self.assertNotIn('/api/v1/publish',composer); self.assertNotIn('publishNow',html)
   self.assertIn('حفظ محلي',html); self.assertIn('لم يتم التحقق من إمكانية الوصول',composer); self.assertIn('ليست مطابقة 1:1',html); self.assertIn('لم نتحقق شبكياً',html)
@@ -99,4 +99,66 @@ class DashboardUiTests(unittest.TestCase):
   css=self.client.get('/static/css/app.css').text
   self.assertIn('.calendar-layout',css)
   self.assertIn('.approval-item',css)
+
+ def test_authentication_has_a_dedicated_single_screen_layout(self):
+  html=self.client.get('/').text
+  css=self.client.get('/static/css/app.css').text
+  js=self.client.get('/static/js/app.js').text
+  for marker in ('id="authView"','id="authLoginMount"','id="authLogo"','ABOUT HT STUDIO PRODUCT DEVELOPMENT','data-auth-slide="youtube"','data-auth-slide="facebook"','data-auth-slide="instagram"','id="forgotPassword"','id="passwordToggle"','id="logoutBtn"'):
+   self.assertIn(marker,html)
+  self.assertNotIn('أدخل بريدك وكلمة المرور أول مرة.',html)
+  self.assertIn('body:not(.authenticated) .app-shell{display:none!important}',css)
+  self.assertIn('height:100dvh',css)
+  self.assertIn('resetPasswordForEmail',js)
+  self.assertIn('updateUser({password})',js)
+  self.assertIn("document.body.classList.add('authenticated')",js)
+  self.assertIn("document.body.classList.remove('authenticated')",js)
+  self.assertIn('id="studioMediaFile"',html)
+  composer=self.client.get('/static/js/studio_composer.js').text
+  payload=self.client.get('/static/js/studio_payload.js').text
+  self.assertIn('/api/v1/studio/media/upload-url',composer)
+  self.assertIn('uploadToSignedUrl',composer)
+  self.assertIn('asset_id:currentMediaAssetId',composer)
+  self.assertIn('source.asset_id',payload)
+
+ def test_auth_carousel_uses_local_art_and_mobile_viewport_has_no_scroll(self):
+  html=self.client.get('/').text
+  css=self.client.get('/static/css/app.css').text
+  for platform in ('youtube','facebook','instagram'):
+   self.assertIn(f'/static/assets/auth-{platform}.svg',html)
+   asset=self.client.get(f'/static/assets/auth-{platform}.svg')
+   self.assertEqual(asset.status_code,200)
+   self.assertIn('image/svg+xml',asset.headers.get('content-type',''))
+  self.assertIn('data-auth-prev',html); self.assertIn('data-auth-next',html)
+  self.assertIn('.auth-slide-art img{display:block;width:100%;height:100%;object-fit:cover}',css)
+  self.assertIn('.auth-frame{height:min(660px,calc(100dvh - 44px))',css)
+  self.assertIn('.auth-view{padding:clamp(10px,2vw,22px)}',css)
+  self.assertIn('.auth-view{padding:10px;overflow:hidden}',css)
+  self.assertIn('.auth-frame{width:100%;height:calc(100dvh - 20px)',css)
+  self.assertIn('@media(prefers-reduced-motion:reduce)',css)
+  self.assertIn('body:not(.authenticated) .app-shell{display:none!important}',css)
+  self.assertIn('aria-roledescription="عارض شرائح"',html)
+  self.assertIn('aria-hidden="false"',html); self.assertIn('aria-hidden="true"',html)
+  js=self.client.get('/static/js/app.js').text
+  self.assertIn('authReducedMotion',js); self.assertIn('mouseenter',js); self.assertIn('focusin',js); self.assertIn("setAttribute('aria-current'",js); self.assertIn('MutationObserver',js)
+
+ def test_header_sidebar_logout_and_footer_finishing_pass(self):
+  html=self.client.get('/').text
+  css=self.client.get('/static/css/app.css').text
+  js=self.client.get('/static/js/app.js').text
+  self.assertIn('<span class="top-mark-frame"><img class="mark" alt="HT Studio" src="data:image/jpeg;base64,',html)
+  self.assertIn('id="logoutSidebarBtn"',html)
+  self.assertIn('id="logoutBtn"',html)
+  self.assertIn("$('logoutSidebarBtn').addEventListener('click',logout)",js)
+  self.assertIn('.top-mark-frame::after',css)
+  self.assertIn('.logo-space{display:inline-block;width:.45em',css)
+  self.assertIn('.social-links a{width:100%;min-height:42px',css)
+  self.assertIn('.contact-method{display:grid;grid-template-columns:minmax(0,1fr) auto auto',css)
+  self.assertIn('.copy-toast{position:fixed',css)
+  self.assertIn('#backToTop.near-footer{bottom:calc(var(--footer-visible-height,0px) + 18px)}',css)
+  self.assertIn('#backToTop.near-footer-hidden{display:none!important}',css)
+  self.assertIn('function syncBackToTopFooterOffset()',js)
+  self.assertIn('function showCopyToast(message)',js)
+  self.assertIn('footerObserver.observe(siteFooter)',js)
+
 if __name__ == '__main__': unittest.main()

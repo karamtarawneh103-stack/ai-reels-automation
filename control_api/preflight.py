@@ -245,8 +245,8 @@ def _validate_instagram(
         _add_check(checks, "instagram_content_required", CheckSeverity.ERROR, "variants.instagram.caption", "Instagram requires a caption or media.")
     if media_type == MediaType.NONE:
         _add_check(checks, "instagram_media_required", CheckSeverity.ERROR, "media.media_type", "Instagram feed, Reel, and carousel publishing require media.")
-    if not payload.media.has_public_url:
-        _add_check(checks, "instagram_public_media_url_required", CheckSeverity.ERROR, "media.has_public_url", "Instagram's publishing API must be able to fetch the media from a public URL.")
+    if not payload.media.has_public_url and payload.media.asset_id is None:
+        _add_check(checks, "instagram_public_media_url_required", CheckSeverity.ERROR, "media.asset_id", "ارفع الصورة أو الفيديو إلى مكتبة HT STUDIO قبل النشر.")
     if len(caption) > 2200:
         _add_check(checks, "instagram_caption_too_long", CheckSeverity.ERROR, "variants.instagram.caption", "Instagram captions may contain at most 2,200 characters.")
     if len(hashtags) > 30:

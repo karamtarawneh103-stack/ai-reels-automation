@@ -111,11 +111,29 @@ async function testBlockedSimulationRelocksPreflight() {
   assert.equal(state.preflights['draft-1'].ready, false);
 }
 
+
+function testMediaFingerprintUsesStableAssetIdentity() {
+  const sandbox = { window: {}, URL };
+  vm.runInNewContext(fs.readFileSync('control_api/static/js/studio_payload.js', 'utf8'), sandbox);
+  const payload = {
+    master_text: 'stable copy', target_platforms: ['facebook'],
+    media: { media_type: 'video', asset_id: 'asset-123', has_public_url: false },
+    variants: { facebook: { message: 'stable copy', post_type: 'video' } },
+  };
+  const first = sandbox.window.HTStudioPayload.fingerprint(payload, 'https://project.supabase.co/storage/v1/object/sign/studio-media/a.mp4?token=first');
+  const renewed = sandbox.window.HTStudioPayload.fingerprint(payload, 'https://project.supabase.co/storage/v1/object/sign/studio-media/a.mp4?token=renewed');
+  assert.equal(first, renewed, 'signed URL rotation must not change the content fingerprint');
+  const changed = JSON.parse(JSON.stringify(payload));
+  changed.media.asset_id = 'asset-456';
+  assert.notEqual(first, sandbox.window.HTStudioPayload.fingerprint(changed, 'https://project.supabase.co/storage/v1/object/sign/studio-media/a.mp4?token=third'));
+}
+
 (async () => {
   await testInflightLockAndOwnerSwitch();
   await testFingerprintChangeDuringRequest();
   await testSuccessfulSimulationTransition();
   await testNetworkFailureLeavesApprovalRetryable();
   await testBlockedSimulationRelocksPreflight();
+  testMediaFingerprintUsesStableAssetIdentity();
   process.stdout.write('STUDIO_WORKFLOW_RUNTIME_RACE_AND_RETRY_TESTS_OK\n');
 })().catch(error => { process.stderr.write(String(error.stack || error)); process.exitCode = 1; });

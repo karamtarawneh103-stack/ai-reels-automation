@@ -3,13 +3,49 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#101827"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet"><title>HT STUDIO | لوحة التحكم</title>
-<link rel="stylesheet" href="/static/css/app.css?v=20"></head>
+<link rel="stylesheet" href="/static/css/app.css?v=26"></head>
 <body>
 <div class="opening-screen" id="openingScreen" aria-label="HT STUDIO">
   <div class="opening-text">إبداعنا يبدأ<br>حيث تنتهي الواقعية</div>
   <div class="opening-credit">فريق عمل منصة سهل</div>
   <div class="opening-studio-credit">HT STUDIO DESIGN</div>
 </div>
+<section id="authView" class="auth-view" aria-label="تسجيل الدخول إلى HT STUDIO">
+  <div class="auth-backdrop" aria-hidden="true"><span class="auth-orbit orbit-one"></span><span class="auth-orbit orbit-two"></span></div>
+  <div class="auth-frame">
+    <section class="auth-showcase" role="region" aria-roledescription="عارض شرائح" aria-label="منصات HT STUDIO">
+      <div class="auth-showcase-top"><span class="auth-kicker">HT STUDIO · OPERATIONS STUDIO</span><span class="auth-live"><i></i> مساحة إبداع موحّدة</span></div>
+      <div class="auth-slide active" data-auth-slide="youtube" aria-hidden="false">
+        <div class="auth-slide-art"><img src="/static/assets/auth-youtube.svg" alt="" aria-hidden="true" fetchpriority="high"></div>
+        <div class="auth-platform-icon youtube-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31 31 0 0 0 0 12a31 31 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31 31 0 0 0 24 12a31 31 0 0 0-.5-5.8ZM9.6 15.6V8.4L15.8 12l-6.2 3.6Z"/></svg></div>
+        <span class="auth-slide-label">VIDEO · CHANNELS · GROWTH</span><h2>YouTube</h2><p>إدارة القنوات ومحتوى الفيديو من مساحة تشغيل واحدة.</p>
+      </div>
+      <div class="auth-slide" data-auth-slide="facebook" aria-hidden="true">
+        <div class="auth-slide-art"><img src="/static/assets/auth-facebook.svg" alt="" aria-hidden="true" loading="lazy"></div>
+        <div class="auth-platform-icon facebook-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M13.5 21v-8.2h2.8l.4-3.2h-3.2v-2c0-.9.3-1.6 1.6-1.6h1.7V3.1c-.3 0-1.3-.1-2.5-.1-2.5 0-4.2 1.5-4.2 4.3v2.3H7.3v3.2h2.8V21h3.4Z"/></svg></div>
+        <span class="auth-slide-label">PAGES · COMMUNITY · PUBLISHING</span><h2>Facebook</h2><p>متابعة الصفحات وتنظيم المحتوى والتواصل مع الجمهور.</p>
+      </div>
+      <div class="auth-slide" data-auth-slide="instagram" aria-hidden="true">
+        <div class="auth-slide-art"><img src="/static/assets/auth-instagram.svg" alt="" aria-hidden="true" loading="lazy"></div>
+        <div class="auth-platform-icon instagram-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4.1" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="17.6" cy="6.7" r="1.2" fill="currentColor"/></svg></div>
+        <span class="auth-slide-label">REELS · STORIES · VISUAL CONTENT</span><h2>Instagram</h2><p>تنسيق المحتوى المرئي وإدارة الحسابات الاحترافية.</p>
+      </div>
+      <div class="auth-slide-controls" aria-label="التنقل بين المنصات">
+        <button type="button" class="auth-slide-arrow" data-auth-prev aria-label="الشريحة السابقة">‹</button><button type="button" class="active" data-auth-go="youtube" aria-label="YouTube"></button><button type="button" data-auth-go="facebook" aria-label="Facebook"></button><button type="button" data-auth-go="instagram" aria-label="Instagram"></button><button type="button" class="auth-slide-arrow" data-auth-next aria-label="الشريحة التالية">›</button>
+      </div>
+      <div class="auth-about"><span>ABOUT HT STUDIO PRODUCT DEVELOPMENT</span><p>منصة موحّدة لإدارة المحتوى والعمليات الرقمية عبر منصات التواصل.</p></div>
+    </section>
+    <section class="auth-login-panel">
+      <div class="auth-brand"><img id="authLogo" alt="HT STUDIO"><div><strong>HT STUDIO</strong><span>OPERATIONS STUDIO</span></div></div>
+      <div id="authLoginMount"></div>
+      <div id="authRecovery" class="auth-recovery hidden">
+        <h2>تعيين كلمة مرور جديدة</h2><label for="newPassword">كلمة المرور الجديدة</label><input id="newPassword" type="password" autocomplete="new-password" minlength="8">
+        <button id="saveNewPassword" type="button">حفظ كلمة المرور</button><p id="recoveryMessage" role="status"></p>
+      </div>
+      <div class="auth-footnote">SECURE ACCESS · HT STUDIO</div>
+    </section>
+  </div>
+</section>
 <div class="app-shell"><aside class="app-sidebar" aria-label="Main navigation">
 <a class="sidebar-brand" href="#dashboard"><img class="sidebar-mark" alt="HT STUDIO" src="data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA4KCw0LCQ4NDA0QDw4RFiQXFhQUFiwgIRokNC43NjMuMjI6QVNGOj1OPjIySGJJTlZYXV5dOEVmbWVabFNbXVn/2wBDAQ8QEBYTFioXFypZOzI7WVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVn/wAARCABAAEADASIAAhEBAxEB/8QAGwAAAgMBAQEAAAAAAAAAAAAABgcDBAUAAQL/xAAzEAABAwIEAwUIAgMBAAAAAAABAgMEABEFEiExBhNBUWFxgcEUIiMyYpGh0UKxFVKS4f/EABcBAQEBAQAAAAAAAAAAAAAAAAACBAH/xAAdEQEAAQUAAwAAAAAAAAAAAAAAEQECAwQSExQh/9oADAMBAAIRAxEAPwBk1k45j8LA2AqSsqdWPhso1Wv9DvruIsaawPDFSVgLdUcjTd/nV+uppOzpr86W5Ikul15w3Us/0OwUG/ivG2KzVKSy6ITXRDOqvNR9KHXpLz6ip51x1R3LjhV61DXUEzMl5hQUy440obFtwp9aIsK42xWEtKXnRNa6oe0V5KHreheuoHXgePwscYKoyyl1A+IyvRaP2O+takPBmvwZTciM6WnmzdKx/R7R3U4uHcZaxzDEyUAIdScjrd/kV+uooF5x3iapuPOMpVdqIOUkfVuo+nlQvcVNKdU/IceUbqcWpZPiTRRhacP9g4b9rD3NMtwI5QRY/ET899bbfmgEMw7R969Om9FjmJyWcIxkNuITyJqWmvhoOVClLuBpUXDwjtTZAw1MmUSwBmytofbObUtpUSFab9aAXuO0fevaPnGJ7bM9OGFh+X7a3zFBptIyloZgoHQa2vbrWBLTB/z84RcnsoeGXJtbrl7r3tUX3c0lo1sHnyUxzEsCijgTE1QsfbZUr4UscpQ+rdJ9POs3GExgpz2XOWc3uFwAKt5VnxXVMSG3kmym1pWD4EUsv7pLu1r+vfxM/JdKaUxIcZULKbWpBHgTVyKvCkRmzIbcXI/mCTl3VtY3vbLWtx3hioWPuPJTZqWOak/VsoevnWBGlKayoPKCP9lNBZHfVsy025hSYiCppS37LzBRVvY5djbewqwDw+E2VzVnMSSAsGxOlumg0P4qu5JQFJUJMdZQCUlMa2ttiLbanzr5DyAG0ofjWSn3s0fsHh725t4UEoOC89VwrlcvQAL+bN01+bL2+7fuqdR4fzOWDuXN7uULvlt399VVy2wCUPs6i1jEA/8AKLsB4d5kdvEZMBqWl0Z2Gl2QlAJJBKet+l9gRQCcxeCqiuCJzDK0ykXyHUX0Jvtff9VQitF+Q2ykXU4tKAPEimsqPGxBqRHXg0FzklKFICk+6TvqBpp2VhYXwqqBxdDUsBEbIqQ2hSsxCk2GS/WxUDfsoCziLBmscwxUZZCHUnO05b5FfroaTs6E/BluR5LRaebNlJP9jtFPesrHMAhY4wEyUFLqB8N5Gi0fsd1AlK6ijFeCcVhKUploTWui2dFeaT6UOvRnmFFLzTjShuHGymggULpIG5FO3ChHxHA4DqCeWWUEZTa1gLj7i1JlmM8+oJZbcdUdg22VH+qPeDonEmGtqT7KgQjdXKkuZFZvpsDa/fpQFUfB223pS1E2eWFaKN/P818ywDjeGMt6qaDrqtbkJy5dfEqH2r0zMUcGVvC0tLP83pCco/5uT+KsQIRjFx55znynrcx21ttkgdEjoPE7mg//2Q=="><span><strong>HT STUDIO</strong><small>OPERATIONS STUDIO</small></span></a>
 <div class="sidebar-label">مساحة العمل</div><nav class="sidebar-nav">
@@ -18,15 +54,25 @@
 <a href="#studio"><span>✎</span>استوديو المحتوى</a>
 <a href="#calendar"><span>▦</span>التقويم والجدولة</a>
 <a href="#queue"><span>⇄</span>الطابور والسجل</a>
-<a href="#accounts"><span>◎</span>الحسابات والاتصالات</a></nav>
+<a href="#accounts"><span>◎</span>الحسابات والاتصالات</a><button class="sidebar-logout" id="logoutSidebarBtn" type="button" aria-label="تسجيل الخروج" title="تسجيل الخروج"><span aria-hidden="true">↪</span><span class="sidebar-logout-label">تسجيل الخروج</span></button></nav>
 <div class="sidebar-label sidebar-secondary-label">المنصة</div>
 <nav class="sidebar-nav secondary-nav"><a href="#about"><span>ⓘ</span>عن المنصة</a><a href="#contact"><span>✉</span>التواصل</a></nav>
 <div class="sidebar-foot"><span class="live-dot"></span>مساحة تشغيل موحّدة</div></aside><div class="app-main"><main class="wrap">
-<header class="top"><div class="brand"><img class="mark" alt="HT Studio" src="data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA4KCw0LCQ4NDA0QDw4RFiQXFhQUFiwgIRokNC43NjMuMjI6QVNGOj1OPjIySGJJTlZYXV5dOEVmbWVabFNbXVn/2wBDAQ8QEBYTFioXFypZOzI7WVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVn/wAARCABAAEADASIAAhEBAxEB/8QAGwAAAgMBAQEAAAAAAAAAAAAABgcDBAUAAQL/xAAzEAABAwIEAwUIAgMBAAAAAAABAgMEABEFEiExBhNBUWFxgcEUIiMyYpGh0UKxFVKS4f/EABcBAQEBAQAAAAAAAAAAAAAAAAACBAH/xAAdEQEAAQUAAwAAAAAAAAAAAAAAEQECAwQSExQh/9oADAMBAAIRAxEAPwBk1k45j8LA2AqSsqdWPhso1Wv9DvruIsaawPDFSVgLdUcjTd/nV+uppOzpr86W5Ikul15w3Us/0OwUG/ivG2KzVKSy6ITXRDOqvNR9KHXpLz6ip51x1R3LjhV61DXUEzMl5hQUy440obFtwp9aIsK42xWEtKXnRNa6oe0V5KHreheuoHXgePwscYKoyyl1A+IyvRaP2O+takPBmvwZTciM6WnmzdKx/R7R3U4uHcZaxzDEyUAIdScjrd/kV+uooF5x3iapuPOMpVdqIOUkfVuo+nlQvcVNKdU/IceUbqcWpZPiTRRhacP9g4b9rD3NMtwI5QRY/ET899bbfmgEMw7R969Om9FjmJyWcIxkNuITyJqWmvhoOVClLuBpUXDwjtTZAw1MmUSwBmytofbObUtpUSFab9aAXuO0fevaPnGJ7bM9OGFh+X7a3zFBptIyloZgoHQa2vbrWBLTB/z84RcnsoeGXJtbrl7r3tUX3c0lo1sHnyUxzEsCijgTE1QsfbZUr4UscpQ+rdJ9POs3GExgpz2XOWc3uFwAKt5VnxXVMSG3kmym1pWD4EUsv7pLu1r+vfxM/JdKaUxIcZULKbWpBHgTVyKvCkRmzIbcXI/mCTl3VtY3vbLWtx3hioWPuPJTZqWOak/VsoevnWBGlKayoPKCP9lNBZHfVsy025hSYiCppS37LzBRVvY5djbewqwDw+E2VzVnMSSAsGxOlumg0P4qu5JQFJUJMdZQCUlMa2ttiLbanzr5DyAG0ofjWSn3s0fsHh725t4UEoOC89VwrlcvQAL+bN01+bL2+7fuqdR4fzOWDuXN7uULvlt399VVy2wCUPs6i1jEA/8AKLsB4d5kdvEZMBqWl0Z2Gl2QlAJJBKet+l9gRQCcxeCqiuCJzDK0ykXyHUX0Jvtff9VQitF+Q2ykXU4tKAPEimsqPGxBqRHXg0FzklKFICk+6TvqBpp2VhYXwqqBxdDUsBEbIqQ2hSsxCk2GS/WxUDfsoCziLBmscwxUZZCHUnO05b5FfroaTs6E/BluR5LRaebNlJP9jtFPesrHMAhY4wEyUFLqB8N5Gi0fsd1AlK6ijFeCcVhKUploTWui2dFeaT6UOvRnmFFLzTjShuHGymggULpIG5FO3ChHxHA4DqCeWWUEZTa1gLj7i1JlmM8+oJZbcdUdg22VH+qPeDonEmGtqT7KgQjdXKkuZFZvpsDa/fpQFUfB223pS1E2eWFaKN/P818ywDjeGMt6qaDrqtbkJy5dfEqH2r0zMUcGVvC0tLP83pCco/5uT+KsQIRjFx55znynrcx21ttkgdEjoPE7mg//2Q=="><div><h1>HT STUDIO</h1><p>مركز العمليات والاستوديو متعدد المنصات</p></div></div><div class="pill">HT STUDIO</div></header>
+<header class="top"><div class="brand"><span class="top-mark-frame"><img class="mark" alt="HT Studio" src="data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA4KCw0LCQ4NDA0QDw4RFiQXFhQUFiwgIRokNC43NjMuMjI6QVNGOj1OPjIySGJJTlZYXV5dOEVmbWVabFNbXVn/2wBDAQ8QEBYTFioXFypZOzI7WVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVn/wAARCABAAEADASIAAhEBAxEB/8QAGwAAAgMBAQEAAAAAAAAAAAAABgcDBAUAAQL/xAAzEAABAwIEAwUIAgMBAAAAAAABAgMEABEFEiExBhNBUWFxgcEUIiMyYpGh0UKxFVKS4f/EABcBAQEBAQAAAAAAAAAAAAAAAAACBAH/xAAdEQEAAQUAAwAAAAAAAAAAAAAAEQECAwQSExQh/9oADAMBAAIRAxEAPwBk1k45j8LA2AqSsqdWPhso1Wv9DvruIsaawPDFSVgLdUcjTd/nV+uppOzpr86W5Ikul15w3Us/0OwUG/ivG2KzVKSy6ITXRDOqvNR9KHXpLz6ip51x1R3LjhV61DXUEzMl5hQUy440obFtwp9aIsK42xWEtKXnRNa6oe0V5KHreheuoHXgePwscYKoyyl1A+IyvRaP2O+takPBmvwZTciM6WnmzdKx/R7R3U4uHcZaxzDEyUAIdScjrd/kV+uooF5x3iapuPOMpVdqIOUkfVuo+nlQvcVNKdU/IceUbqcWpZPiTRRhacP9g4b9rD3NMtwI5QRY/ET899bbfmgEMw7R969Om9FjmJyWcIxkNuITyJqWmvhoOVClLuBpUXDwjtTZAw1MmUSwBmytofbObUtpUSFab9aAXuO0fevaPnGJ7bM9OGFh+X7a3zFBptIyloZgoHQa2vbrWBLTB/z84RcnsoeGXJtbrl7r3tUX3c0lo1sHnyUxzEsCijgTE1QsfbZUr4UscpQ+rdJ9POs3GExgpz2XOWc3uFwAKt5VnxXVMSG3kmym1pWD4EUsv7pLu1r+vfxM/JdKaUxIcZULKbWpBHgTVyKvCkRmzIbcXI/mCTl3VtY3vbLWtx3hioWPuPJTZqWOak/VsoevnWBGlKayoPKCP9lNBZHfVsy025hSYiCppS37LzBRVvY5djbewqwDw+E2VzVnMSSAsGxOlumg0P4qu5JQFJUJMdZQCUlMa2ttiLbanzr5DyAG0ofjWSn3s0fsHh725t4UEoOC89VwrlcvQAL+bN01+bL2+7fuqdR4fzOWDuXN7uULvlt399VVy2wCUPs6i1jEA/8AKLsB4d5kdvEZMBqWl0Z2Gl2QlAJJBKet+l9gRQCcxeCqiuCJzDK0ykXyHUX0Jvtff9VQitF+Q2ykXU4tKAPEimsqPGxBqRHXg0FzklKFICk+6TvqBpp2VhYXwqqBxdDUsBEbIqQ2hSsxCk2GS/WxUDfsoCziLBmscwxUZZCHUnO05b5FfroaTs6E/BluR5LRaebNlJP9jtFPesrHMAhY4wEyUFLqB8N5Gi0fsd1AlK6ijFeCcVhKUploTWui2dFeaT6UOvRnmFFLzTjShuHGymggULpIG5FO3ChHxHA4DqCeWWUEZTa1gLj7i1JlmM8+oJZbcdUdg22VH+qPeDonEmGtqT7KgQjdXKkuZFZvpsDa/fpQFUfB223pS1E2eWFaKN/P818ywDjeGMt6qaDrqtbkJy5dfEqH2r0zMUcGVvC0tLP83pCco/5uT+KsQIRjFx55znynrcx21ttkgdEjoPE7mg//2Q=="></span><div><h1>HT STUDIO</h1><p>مركز العمليات والاستوديو متعدد المنصات</p></div></div><div class="pill">HT STUDIO</div></header>
 
-<section id="login" class="card login"><h2>تسجيل الدخول إلى لوحة التحكم</h2><p class="sub">أدخل بريدك وكلمة المرور أول مرة. إعدادات المشروع ثابتة، وتُحفَظ جلسة الدخول تلقائياً على هذا المتصفح حتى تسجيل الخروج أو انتهاء صلاحيتها.</p>
-<div class="fields"><label>البريد الإلكتروني<input id="email" type="email" autocomplete="username"></label><label>كلمة المرور<input id="password" type="password" autocomplete="current-password"></label></div>
-<div id="loginError" class="alert" role="alert"></div><button id="loginBtn">دخول آمن</button><p class="notice">تُستخدم جلسة Supabase المحفوظة لتجديد الدخول تلقائياً، ثم تُرسل إلى الخادم للتحقق من الهوية وعرض اتصالات حسابك فقط.</p></section>
+<section id="login" class="card login">
+  <h2>مرحباً بعودتك</h2>
+  <p class="auth-login-caption">سجّل الدخول للمتابعة إلى مساحة HT STUDIO.</p>
+  <div class="fields">
+    <label for="email">البريد الإلكتروني<input id="email" type="email" autocomplete="username" placeholder="name@example.com"></label>
+    <label for="password">كلمة المرور
+      <span class="auth-password-wrap"><input id="password" type="password" autocomplete="current-password" placeholder="أدخل كلمة المرور"><button id="passwordToggle" class="auth-password-toggle" type="button" aria-label="إظهار كلمة المرور" aria-pressed="false">إظهار</button></span>
+    </label>
+  </div>
+  <div class="auth-login-options"><button id="forgotPassword" type="button" class="auth-text-button">نسيت كلمة المرور؟</button><span>دخول آمن ومشفّر</span></div>
+  <div id="loginError" class="alert" role="alert"></div>
+  <button id="loginBtn" class="auth-submit" type="button">تسجيل الدخول <span aria-hidden="true">←</span></button>
+</section>
 <section id="dashboard" class="hidden">
 <div class="section-head"><div><h2>مركز التحكم</h2><p class="sub">إدارة الحسابات والقنوات المرتبطة من مكان واحد.</p></div><div class="row"><span id="userLabel" class="muted"></span><button class="secondary" id="refreshBtn">تحديث البيانات</button><button class="secondary" id="logoutBtn">تسجيل الخروج</button></div></div>
 <div class="grid">
@@ -67,9 +113,9 @@
         <label class="studio-field">Caption<textarea id="studioInstagramCaption" rows="4" maxlength="2200"></textarea></label><label class="studio-field">نوع المنشور<select id="studioInstagramType"><option value="feed">Feed</option><option value="reel">Reel</option><option value="carousel">Carousel</option></select></label><label class="studio-field">Hashtags إضافية (افصل بينها بفواصل)<input id="studioInstagramTags"></label><label class="studio-check"><input id="studioInstagramCover" type="checkbox"> يتضمن غلافاً مخصصاً</label>
       </div></details>
     </div>
-    <div class="studio-media-panel"><div class="eyebrow">MEDIA METADATA</div><h3>بيانات الوسائط</h3><p class="sub">لا يتم رفع ملفات أو نشرها هنا. أدخل بيانات الوسيط ورابطاً عاماً آمناً عند توفره.</p><div class="studio-fields">
+    <div class="studio-media-panel"><div class="eyebrow">MEDIA LIBRARY</div><h3>رفع الصور والفيديوهات</h3><p class="sub">ارفع ملفاً واحداً حتى 50 MB. يُخزّن في مكتبة خاصة ولا يصبح رابطاً عاماً.</p><div class="studio-upload-row"><label class="studio-field">اختر صورة أو فيديو<input id="studioMediaFile" type="file" accept="image/jpeg,image/png,video/mp4,video/quicktime"></label><button id="studioMediaUpload" type="button" class="secondary">رفع إلى المكتبة</button></div><div id="studioMediaPreview" class="studio-media-preview" aria-live="polite"></div><div class="studio-fields">
       <label class="studio-field">نوع الوسيط<select id="studioMediaType"><option value="none">بدون وسيط</option><option value="image">صورة</option><option value="video">فيديو</option><option value="carousel">مجموعة صور</option></select></label><label class="studio-field">رابط الوسيط العام HTTPS<input id="studioMediaUrl" type="url" placeholder="https://"></label><label class="studio-field">MIME Type<input id="studioMediaMime" placeholder="image/jpeg أو video/mp4"></label><label class="studio-field">الحجم MB<input id="studioMediaSize" type="number" min="0" step="0.1"></label><label class="studio-field">المدة بالثواني<input id="studioMediaDuration" type="number" min="0.1" step="0.1"></label><label class="studio-field">نسبة العرض إلى الارتفاع<input id="studioMediaAspect" type="number" min="0.1" step="0.01"></label><label class="studio-field">عدد عناصر Carousel<input id="studioMediaItems" type="number" min="2" max="10" step="1"></label>
-    </div><p class="studio-local-note">حالة الوسيط: <strong id="studioMediaState">لم يُحدّد وسيط</strong> · لن يتم تخزين ملفات الوسائط داخل المسودة.</p></div>
+    </div><p class="studio-local-note">حالة الوسيط: <strong id="studioMediaState">لم يُحدّد وسيط</strong> · تحفظ المسودة معرّف الملف فقط.</p></div>
     <div class="studio-actions"><button id="studioNewDraft" class="secondary" type="button">مسودة جديدة</button><button id="studioSaveDraft" type="button">حفظ محلي</button><button id="studioDeleteDraft" class="danger" type="button" disabled>حذف المسودة</button><button id="studioPreflight" class="secondary" type="button">فحص المتطلبات</button><button id="studioExportDrafts" class="secondary" type="button">تصدير JSON</button><label class="studio-import-button">استيراد JSON<input id="studioImportDrafts" type="file" accept="application/json,.json" hidden></label></div><div id="studioPreflightResult" class="studio-preflight-result" aria-live="polite"></div>
   </div>
   <aside class="studio-side">
@@ -131,5 +177,5 @@
 </footer>
 <button id="backToTop" aria-label="العودة إلى أعلى الصفحة" title="العودة إلى الأعلى">↑</button></main></div></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="/static/js/studio_drafts.js?v=5"></script><script src="/static/js/studio_previews.js?v=5"></script><script src="/static/js/studio_payload.js?v=4"></script><script src="/static/js/studio_composer.js?v=18"></script><script src="/static/js/studio_workflow.js?v=14"></script><script src="/static/js/app.js?v=10"></script>
+<script src="/static/js/studio_drafts.js?v=5"></script><script src="/static/js/studio_previews.js?v=5"></script><script src="/static/js/studio_payload.js?v=6"></script><script src="/static/js/studio_composer.js?v=20"></script><script src="/static/js/studio_workflow.js?v=14"></script><script src="/static/js/app.js?v=14"></script>
 </body></html>
