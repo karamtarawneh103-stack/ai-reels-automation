@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import os
 import unittest
 from datetime import datetime, timezone
+from unittest.mock import patch
 
 from control_api.studio_models import PreflightReport, StudioPostPayload
-from control_api.studio_repository import SupabaseStudioRepository
+from control_api.studio_repository import (
+    ContentHistoryOwnerScopeError,
+    SupabaseStudioRepository,
+)
 
 
 class Result:
@@ -30,12 +35,18 @@ class FakeQuery:
         self.ops.append(("order", key, desc))
         return self
 
+    def in_(self, key, values):
+        self.ops.append(("in", key, tuple(values)))
+        return self
+
     def limit(self, value):
         self.ops.append(("limit", value))
         return self
 
     def execute(self):
         self.client.queries.append((self.table_name, self.ops))
+        if self.table_name in self.client.query_errors:
+            raise self.client.query_errors[self.table_name]
         return Result(self.client.query_data.get(self.table_name, []))
 
 
@@ -55,6 +66,7 @@ class FakeClient:
         self.queries = []
         self.rpcs = []
         self.query_data = {}
+        self.query_errors = {}
         self.rpc_data = {}
 
     def table(self, name):
@@ -91,6 +103,61 @@ class StudioRepositoryTests(unittest.TestCase):
         self.client = FakeClient()
         self.repo = SupabaseStudioRepository(self.client)
 
+    def test_list_content_history_is_owner_scoped_and_bounded(self):
+        owner = "00000000-0000-4000-8000-000000000001"
+        self.client.query_data["content_history"] = [{
+            "id": "history-1", "topic": "Topic", "script_hash": "abc",
+        }]
+        result = self.repo.list_content_history(owner, 900)
+        self.assertEqual(result[0]["id"], "history-1")
+        table, ops = self.client.queries[-1]
+        self.assertEqual(table, "content_history")
+        self.assertIn(("eq", "owner_user_id", owner), ops)
+        self.assertIn(("order", "created_at", True), ops)
+        self.assertIn(("limit", 500), ops)
+        self.assertIn((
+            "select",
+            "id,job_id,category,topic,angle,script_text,script_hash,ig_caption,yt_title,yt_description,final_video_url,created_at",
+        ), ops)
+
+    def test_missing_owner_user_id_column_fails_permanently_without_fallback(self):
+        class MissingOwnerColumnError(Exception):
+            code = "42703"
+
+        owner = "00000000-0000-4000-8000-000000000001"
+        self.client.query_errors["content_history"] = MissingOwnerColumnError(
+            "column content_history.owner_user_id does not exist"
+        )
+        with self.assertRaises(ContentHistoryOwnerScopeError) as caught:
+            self.repo.list_content_history(owner)
+        self.assertEqual(caught.exception.error_code, "content_history_owner_scope_unavailable")
+        self.assertFalse(caught.exception.retryable)
+        table, ops = self.client.queries[-1]
+        self.assertEqual(table, "content_history")
+        self.assertIn(("eq", "owner_user_id", owner), ops)
+        self.assertEqual(len(self.client.queries), 1)
+
+    def test_list_schedules_is_owner_scoped_and_returns_owner_for_worker_gate(self):
+        owner = "00000000-0000-4000-8000-000000000001"
+        self.client.query_data["studio_automation_schedules"] = [{
+            "id": "schedule-1",
+            "owner_user_id": owner,
+            "target_key": "facebook_news_generate",
+            "enabled": False,
+            "execution_mode": "dry_run",
+            "require_approval": True,
+            "timezone": "Asia/Amman",
+            "schedule_slots": [],
+        }]
+        result = self.repo.list_schedules(owner)
+        self.assertEqual(result[0]["owner_user_id"], owner)
+        _, ops = self.client.queries[-1]
+        self.assertIn(("eq", "owner_user_id", owner), ops)
+        self.assertIn((
+            "select",
+            "id,owner_user_id,target_key,enabled,execution_mode,require_approval,timezone,schedule_slots,next_run_at,last_run_at,last_run_status,last_error_code,last_job_id,updated_at",
+        ), ops)
+
     def test_list_drafts_is_owner_scoped_and_excludes_archived(self):
         self.client.query_data["studio_drafts"] = [{"id": "draft-1"}]
         result = self.repo.list_drafts("owner-1")
@@ -113,6 +180,46 @@ class StudioRepositoryTests(unittest.TestCase):
         self.assertEqual(args["p_owner_user_id"], "owner-1")
         self.assertRegex(args["p_payload_fingerprint"], r"^[0-9a-f]{64}$")
         self.assertIsNone(args["p_media_asset_id"])
+
+    def test_get_approval_is_owner_scoped(self):
+        self.client.query_data["studio_approvals"] = [{"id": "approval-1", "status": "pending"}]
+        result = self.repo.get_approval("owner-1", "approval-1")
+        self.assertEqual(result["id"], "approval-1")
+        _, ops = self.client.queries[-1]
+        self.assertIn(("eq", "owner_user_id", "owner-1"), ops)
+        self.assertIn(("eq", "id", "approval-1"), ops)
+
+    def test_enqueue_scheduled_job_uses_single_owner_scoped_rpc(self):
+        self.client.rpc_data["enqueue_scheduled_studio_job"] = {
+            "status": "approved_jobs_ready",
+            "job_ids": ["job-1", "job-2"],
+        }
+        result = self.repo.enqueue_scheduled_job(
+            "schedule-1",
+            "2026-12-19",
+            "09:00",
+            datetime(2026, 12, 19, 6, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(result["status"], "approved_jobs_ready")
+        name, args = self.client.rpcs[-1]
+        self.assertEqual(name, "enqueue_scheduled_studio_job")
+        self.assertEqual(args["p_schedule_id"], "schedule-1")
+        self.assertEqual(args["p_run_date"], "2026-12-19")
+        self.assertEqual(args["p_local_time"], "09:00")
+        self.assertEqual(args["p_scheduled_for"], "2026-12-19T06:00:00+00:00")
+
+    def test_meta_credentials_query_is_owner_scoped_and_only_meta(self):
+        self.client.query_data["platform_connections"] = [{
+            "platform": "facebook",
+            "connection_status": "connected",
+            "access_token_ciphertext": "ciphertext-only",
+        }]
+        result = self.repo.list_meta_credentials("owner-1", ("facebook", "instagram"))
+        self.assertEqual(result[0]["access_token_ciphertext"], "ciphertext-only")
+        _, ops = self.client.queries[-1]
+        self.assertIn(("eq", "owner_user_id", "owner-1"), ops)
+        self.assertIn(("eq", "connection_status", "connected"), ops)
+        self.assertIn(("in", "platform", ("facebook", "instagram")), ops)
 
     def test_create_approval_binds_owner_draft_and_preflight_key(self):
         payload = sample_payload()
@@ -141,6 +248,17 @@ class StudioRepositoryTests(unittest.TestCase):
         name, args = self.client.rpcs[-1]
         self.assertEqual(name, "decide_studio_approval")
         self.assertIsNone(args["p_preflight_checked_at"])
+
+    def test_finish_publish_job_accepts_permanent_dry_run_failure(self):
+        self.client.rpc_data["finish_studio_publish_job"] = {"value": True}
+        self.assertTrue(self.repo.finish_publish_job(
+            "owner-1", "job-1", 1, "failed_permanent",
+            error_code="gemini_http_429",
+        ))
+        name, args = self.client.rpcs[-1]
+        self.assertEqual(name, "finish_studio_publish_job")
+        self.assertEqual(args["p_status"], "failed_permanent")
+        self.assertEqual(args["p_error_code"], "gemini_http_429")
 
     def test_publish_job_limit_is_bounded(self):
         self.client.query_data["studio_publish_jobs"] = []
