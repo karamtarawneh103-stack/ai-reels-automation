@@ -191,6 +191,8 @@ class DashboardUiTests(unittest.TestCase):
   self.assertIn('.auth-frame{height:min(660px,calc(100dvh - 44px))',css)
   self.assertIn('.auth-view{padding:clamp(10px,2vw,22px)}',css)
   self.assertIn('.auth-view{padding:10px;overflow:hidden}',css)
+  self.assertIn('.auth-slide-label{display:block;font-size:8px;line-height:1.4;margin:0 0 6px}',css)
+  self.assertIn('.auth-slide h2{display:block;margin:0 0 8px;font-size:clamp(28px,3vw,42px)}',css)
   self.assertIn('.auth-frame{width:100%;height:calc(100dvh - 20px)',css)
   self.assertIn('@media(prefers-reduced-motion:reduce)',css)
   self.assertIn('body:not(.authenticated) .app-shell{display:none!important}',css)

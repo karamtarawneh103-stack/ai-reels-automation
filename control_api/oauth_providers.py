@@ -21,7 +21,7 @@ META_DIALOG_URL = "https://www.facebook.com/{version}/dialog/oauth"
 
 PROVIDER_SCOPES = {
     "youtube": ("https://www.googleapis.com/auth/youtube.readonly",),
-    "facebook": ("pages_show_list", "pages_read_engagement"),
+    "facebook": ("pages_show_list", "pages_read_engagement", "pages_manage_posts", "pages_manage_engagement"),
     "instagram": ("pages_show_list", "pages_read_engagement", "instagram_basic"),
 }
 

@@ -52,15 +52,15 @@ class OAuthProviderTests(unittest.TestCase):
         self.assertEqual(params["redirect_uri"], [config.redirect_uri])
         self.assertEqual(params["scope"], ["https://www.googleapis.com/auth/youtube.readonly"])
 
-    def test_meta_authorization_url_uses_read_scopes(self):
+    def test_meta_authorization_url_requests_required_publish_scopes(self):
         config = OAuthProviderConfig(
             "facebook", "client", "secret",
             "https://studio.example.com/oauth/meta/callback", "v27.0",
         )
         parsed = urlparse(build_authorization_url(config, state="s" * 43))
         params = parse_qs(parsed.query)
-        self.assertIn("pages_show_list", params["scope"][0])
-        self.assertNotIn("publish", params["scope"][0])
+        self.assertEqual(set(params["scope"][0].split(",")), {"pages_show_list", "pages_read_engagement", "pages_manage_posts", "pages_manage_engagement"})
+        self.assertIn("pages_manage_posts", params["scope"][0])
 
     def test_instagram_unified_login_uses_meta_configuration_id(self):
         config = OAuthProviderConfig(

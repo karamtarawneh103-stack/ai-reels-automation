@@ -15,8 +15,8 @@ YOUTUBE_CHANNELS_URL = "https://youtube.googleapis.com/youtube/v3/channels"
 META_GRAPH_BASE = "https://graph.facebook.com"
 
 META_REQUIRED_PERMISSIONS = {
-    "facebook": frozenset({"pages_show_list", "pages_read_engagement"}),
-    "instagram": frozenset({"pages_show_list", "pages_read_engagement", "instagram_basic"}),
+    "facebook": frozenset({"pages_show_list", "pages_read_engagement", "pages_manage_posts", "pages_manage_engagement"}),
+    "instagram": frozenset({"instagram_basic", "instagram_content_publish"}),
 }
 
 

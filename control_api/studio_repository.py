@@ -422,7 +422,7 @@ class SupabaseStudioRepository:
         bounded = max(1, min(int(limit), 500))
         result = (
             self._client.table("studio_publish_jobs")
-            .select("id,owner_user_id,group_id,platform,target_key,status,attempts,scheduled_for,created_at,updated_at,completed_at,error_code,platform_post_url,execution_mode,draft_id,approval_id")
+            .select("id,owner_user_id,group_id,platform,target_key,status,attempts,max_attempts,scheduled_for,created_at,updated_at,completed_at,error_code,platform_post_url,execution_mode,draft_id,approval_id,locked_until,publish_started_at")
             .eq("owner_user_id", owner_user_id)
             .order("created_at", desc=True)
             .limit(bounded)

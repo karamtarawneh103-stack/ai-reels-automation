@@ -1547,8 +1547,13 @@ async def oauth_callback(
                 for item in permissions
                 if item.get("status") == "granted"
             }
-            if "instagram_basic" not in granted:
-                logger.warning("Meta Unified Login missing instagram_basic read permission")
+            from .provider_verification import missing_meta_permissions
+            missing_permissions = missing_meta_permissions(permissions, "instagram")
+            if missing_permissions:
+                logger.warning(
+                    "Meta Unified Login missing required publish permissions for instagram: %s",
+                    ",".join(missing_permissions),
+                )
                 return RedirectResponse(_oauth_result_url("missing_permissions"), status_code=303)
             scopes = sorted(item for item in granted if item)
             for account in verified["instagram_accounts"]:

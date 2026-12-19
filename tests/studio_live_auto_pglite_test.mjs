@@ -7,7 +7,7 @@ const db = new PGlite();
 const { readFile } = await import("node:fs/promises");
 const migrationPaths = [
   new URL("../supabase/migrations/20261219000100_studio_durable_workflow.sql", import.meta.url),
-  new URL("../supabase/migrations/20261219000200_studio_live_auto_approval.sql", import.meta.url),
+  new URL("../supabase/migrations/20261219142655_studio_live_auto_approval.sql", import.meta.url),
 ];
 
 await db.exec(`
@@ -365,5 +365,21 @@ if (
   throw new Error("Automatic approval function ownership or grants are unsafe.");
 }
 
-console.log("PASS: manual DRY_RUN cancellation, live manual completion, auto_approved audit, mixed-mode rejection, and security grants.");
+await db.exec(
+  "CREATE OR REPLACE FUNCTION public.claim_studio_publish_job(p_lock_seconds integer DEFAULT 900) " +
+  "RETURNS integer LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $$ SELECT 1 $$;"
+);
+const cleanupMigration = await readFile(
+  new URL("../supabase/migrations/20261219180000_drop_legacy_claim_studio_publish_job.sql", import.meta.url),
+  "utf8",
+);
+await db.exec(cleanupMigration);
+const legacyClaimCheck = await db.query(
+  "SELECT to_regprocedure('public.claim_studio_publish_job(integer)')::text AS legacy_signature, " +
+  "to_regprocedure('public.claim_studio_publish_job(uuid,uuid)')::text AS scoped_signature",
+);
+if (legacyClaimCheck.rows[0].legacy_signature !== null || !legacyClaimCheck.rows[0].scoped_signature) {
+  throw new Error("Legacy global claim overload was not removed or owner-scoped claim overload changed.");
+}
+console.log("PASS: manual DRY_RUN cancellation, live manual completion, auto_approved audit, mixed-mode rejection, security grants, and legacy claim cleanup.");
 await db.close();

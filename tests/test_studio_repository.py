@@ -261,10 +261,13 @@ class StudioRepositoryTests(unittest.TestCase):
         self.assertEqual(args["p_error_code"], "gemini_http_429")
 
     def test_publish_job_limit_is_bounded_and_owner_is_selected(self):
-        self.client.query_data["studio_publish_jobs"] = []
-        self.repo.list_publish_jobs("owner-1", 5000)
+        self.client.query_data["studio_publish_jobs"] = [{"id": "job-1", "max_attempts": 5, "locked_until": "2026-12-19T18:00:00+00:00", "publish_started_at": None}]
+        rows = self.repo.list_publish_jobs("owner-1", 5000)
+        self.assertEqual(rows[0]["max_attempts"], 5)
+        self.assertEqual(rows[0]["locked_until"], "2026-12-19T18:00:00+00:00")
+        self.assertIsNone(rows[0]["publish_started_at"])
         _, ops = self.client.queries[-1]
-        self.assertIn(("select", "id,owner_user_id,group_id,platform,target_key,status,attempts,scheduled_for,created_at,updated_at,completed_at,error_code,platform_post_url,execution_mode,draft_id,approval_id"), ops)
+        self.assertIn(("select", "id,owner_user_id,group_id,platform,target_key,status,attempts,max_attempts,scheduled_for,created_at,updated_at,completed_at,error_code,platform_post_url,execution_mode,draft_id,approval_id,locked_until,publish_started_at"), ops)
         self.assertIn(("eq", "owner_user_id", "owner-1"), ops)
         self.assertIn(("limit", 500), ops)
 
