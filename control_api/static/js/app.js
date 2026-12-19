@@ -260,5 +260,3 @@ document.querySelectorAll('[data-copy]').forEach(button=>button.addEventListener
 window.addEventListener('load',()=>{const screen=$('openingScreen');if(screen)setTimeout(()=>screen.remove(),3400)},{once:true});
 
 })();
-
-[Shellway operation op_mxukqapf36b2274f: completed · sha256 a179f24c3d4141d5… · WebSocket]
