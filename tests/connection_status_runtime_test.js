@@ -16,6 +16,12 @@ assert.equal(context.storedConnectionState(row({connection_status:'revoked'})),'
 assert.equal(context.storedConnectionState(row({connection_status:'reauthorization_required'})),'needs_reconnect');
 assert.equal(context.storedConnectionState(row()),'verified');
 assert.equal(context.storedConnectionState(row({last_verified_at:stale})),'stale');
+assert.equal(context.storedConnectionState(row({token_expires_at:new Date(now-20_000).toISOString()})),'needs_reconnect','expired tokens must require reconnect even when stored status says connected');
+const metaStart=app.indexOf('function connectionMetaText(');
+const metaEnd=app.indexOf('function setPlatformConnectionState(',metaStart);
+assert.ok(metaStart>=0&&metaEnd>metaStart,'connection metadata text must exist');
+vm.runInContext(app.slice(metaStart,metaEnd),context,{filename:'connection-meta-text.js'});
+assert.match(context.connectionMetaText(row({last_verified_at:stale}),'stale'),/15/,'stale metadata must explain the 15-minute verification age');
 assert.equal(context.storedConnectionState(row({last_error_code:'provider_permission_denied'})),'permission_missing');
 assert.equal(context.storedConnectionState(row({last_error_code:'asset_not_found'})),'asset_unavailable');
 assert.equal(context.storedConnectionState(row({token_expires_at:new Date(now+20_000).toISOString()})),'needs_reconnect');
