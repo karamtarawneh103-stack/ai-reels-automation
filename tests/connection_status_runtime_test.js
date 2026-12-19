@@ -52,4 +52,4 @@ for(const state of ['verified','pending']){
 }
 console.log('HT_STUDIO_CONNECTION_STATE_AND_RECONNECT_UI_RUNTIME_TESTS_OK');
 
-[Shellway operation op_mxukpm8e1a86d273: completed · sha256 fa8e5223c15d802f… · WebSocket]
+[Shellway operation op_mxukqer40d4017cf: completed · sha256 fa8e5223c15d802f… · WebSocket]
