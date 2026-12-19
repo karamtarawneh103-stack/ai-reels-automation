@@ -48,6 +48,8 @@ class WorkerRepository(Protocol):
         status: str,
         *,
         error_code: str | None = None,
+        platform_media_id: str | None = None,
+        platform_post_url: str | None = None,
     ) -> bool: ...
 
 
@@ -96,6 +98,7 @@ def _due_schedules(
     local_time: str,
     weekday: int,
     target_key: str | None = None,
+    execution_mode: str = "dry_run",
 ) -> dict[str, dict]:
     # Return only this owner's enabled DRY_RUN schedules due in a stored slot.
     if not owner_user_id or not isinstance(schedule_rows, Sequence):
@@ -109,11 +112,19 @@ def _due_schedules(
             continue
         if target_key is not None and target != target_key:
             continue
+        row_mode = row.get("execution_mode")
+        mode_matches = (
+            row_mode in {"dry_run", "live"}
+            if execution_mode == "scheduled"
+            else row_mode == execution_mode
+        )
         if (
             row.get("enabled") is not True
-            or row.get("execution_mode") != "dry_run"
+            or not mode_matches
             or row.get("require_approval") is not True
             or row.get("timezone") != "Asia/Amman"
+            or (row_mode == "live" and target not in PUBLISH_TARGETS)
+            or row.get("approval_mode", "manual") not in {"manual", "auto"}
         ):
             continue
         slots = row.get("schedule_slots")
@@ -146,6 +157,7 @@ def check_gate(
     ffprobe_available: bool | None = None,
     target_key: str | None = None,
     allow_manual_window_override: bool = False,
+    execution_mode: str = "dry_run",
 ) -> dict[str, object]:
     # The gate is driven exclusively by this owner's persisted schedule slots.
     current = now or datetime.now(AMMAN)
@@ -154,6 +166,10 @@ def check_gate(
     local = current.astimezone(AMMAN)
     if target_key is not None and target_key not in ALLOWED_TARGET_KEYS:
         raise WorkerSafetyError("unsupported_target")
+    if execution_mode not in {"dry_run", "live", "scheduled"}:
+        raise WorkerSafetyError("unsupported_execution_mode")
+    if execution_mode == "live" and target_key is not None and target_key not in PUBLISH_TARGETS:
+        raise WorkerSafetyError("live_publish_targets_only")
     if allow_manual_window_override and os.getenv("GITHUB_EVENT_NAME") != "workflow_dispatch":
         raise WorkerSafetyError("manual_override_workflow_dispatch_only")
     selected_slot = slot or local.strftime("%H:%M")
@@ -177,7 +193,8 @@ def check_gate(
     )
     due_schedules = (
         _due_schedules(
-            schedule_rows, owner_id, selected_slot, local.weekday(), target_key
+            schedule_rows, owner_id, selected_slot, local.weekday(), target_key,
+            execution_mode=execution_mode,
         )
         if within_dispatch_window else {}
     )
@@ -209,7 +226,7 @@ def check_gate(
         "ffmpeg_available": has_ffmpeg,
         "ffprobe_available": has_ffprobe,
         "automation_enabled": bool(automation_enabled),
-        "execution_mode": "dry_run",
+        "execution_mode": execution_mode,
     }
 
 
@@ -263,14 +280,24 @@ def _finish_job(
     fencing_token: int,
     status: str,
     error_code: str | None = None,
+    platform_media_id: str | None = None,
+    platform_post_url: str | None = None,
 ) -> bool:
     try:
+        finish_kwargs: dict[str, object] = {"error_code": error_code}
+        if platform_media_id is not None:
+            finish_kwargs["platform_media_id"] = platform_media_id
+        if platform_post_url is not None:
+            finish_kwargs["platform_post_url"] = platform_post_url
         return bool(repository.finish_publish_job(
-            owner_user_id, job_id, fencing_token, status, error_code=error_code
+            owner_user_id,
+            job_id,
+            fencing_token,
+            status,
+            **finish_kwargs,
         ))
     except Exception:
         return False
-
 
 def _safe_handler_summary(result: Mapping[str, Any]) -> dict[str, object]:
     summary: dict[str, object] = {}
@@ -302,8 +329,16 @@ def _safe_handler_summary(result: Mapping[str, Any]) -> dict[str, object]:
             if item:
                 safe_artifacts.append(item)
         summary["artifacts"] = safe_artifacts
+    external_request_count = result.get("external_request_count")
+    if type(external_request_count) is int and 0 <= external_request_count <= 100:
+        summary["external_request_count"] = external_request_count
+    remote_id = result.get("platform_media_id")
+    if isinstance(remote_id, str) and 0 < len(remote_id) <= 256 and re.fullmatch(r"[A-Za-z0-9_.:-]+", remote_id):
+        summary["platform_media_id"] = remote_id
+    remote_url = result.get("platform_post_url")
+    if isinstance(remote_url, str) and 0 < len(remote_url) <= 2048 and remote_url.startswith("https://"):
+        summary["platform_post_url"] = remote_url
     return summary
-
 
 def run_job(
     repository: WorkerRepository,
@@ -316,14 +351,49 @@ def run_job(
     reconcile_before_claim: bool = True,
     schedule_rows: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, object]:
-    """Claim and complete one job through repository RPCs; LIVE is impossible."""
-    if execution_mode != "dry_run":
-        raise WorkerSafetyError("live_execution_disabled")
+    """Claim and execute one owner-scoped job in DRY_RUN, LIVE, or scheduled mode."""
+    if execution_mode not in {"dry_run", "live", "scheduled"}:
+        raise WorkerSafetyError("unsupported_execution_mode")
     owner_id = validate_owner_id(owner_user_id, allowed_owner_ids)
     try:
         normalized_job_id = str(UUID(str(job_id)))
     except (ValueError, TypeError, AttributeError):
         raise WorkerSafetyError("invalid_job_id") from None
+
+    if execution_mode == "live":
+        # LIVE must be backed by the owner-scoped persisted job and its enabled
+        # LIVE schedule before reconciliation or claim can mutate job state.
+        try:
+            listed_jobs = repository.list_publish_jobs(owner_id, limit=500)
+            persisted_schedules = repository.list_schedules(owner_id)
+        except Exception:
+            raise WorkerSafetyError("live_execution_disabled") from None
+        matching_jobs = [
+            row for row in listed_jobs
+            if isinstance(row, Mapping)
+            and str(row.get("id") or row.get("job_id") or "") == normalized_job_id
+            and str(row.get("owner_user_id") or "") == owner_id
+            and row.get("execution_mode") == "live"
+        ] if isinstance(listed_jobs, list) else []
+        if len(matching_jobs) != 1 or not isinstance(persisted_schedules, list):
+            raise WorkerSafetyError("live_execution_disabled")
+        # Use the fresh owner-scoped persisted rows for downstream publisher gates;
+        # never trust caller-supplied schedule snapshots for LIVE.
+        schedule_rows = persisted_schedules
+        live_target = str(matching_jobs[0].get("target_key") or "")
+        matching_schedules = [
+            row for row in persisted_schedules
+            if isinstance(row, Mapping)
+            and str(row.get("owner_user_id") or "") == owner_id
+            and row.get("target_key") == live_target
+        ]
+        if (
+            len(matching_schedules) != 1
+            or matching_schedules[0].get("enabled") is not True
+            or matching_schedules[0].get("require_approval") is not True
+            or matching_schedules[0].get("execution_mode") != "live"
+        ):
+            raise WorkerSafetyError("live_execution_disabled")
 
     if reconcile_before_claim:
         try:
@@ -348,17 +418,47 @@ def run_job(
     if target not in SUPPORTED_TARGETS:
         finished = _finish_job(repository, owner_id, normalized_job_id, token, "failed_permanent", "unsupported_target")
         return {"status": "failed_permanent" if finished else "finish_rejected", "job_id": normalized_job_id, "error_code": "unsupported_target"}
+
     expected_platform = "facebook" if target.startswith("facebook_") else "instagram"
     if job.get("platform") != expected_platform:
         finished = _finish_job(repository, owner_id, normalized_job_id, token, "failed_permanent", "target_platform_mismatch")
         return {"status": "failed_permanent" if finished else "finish_rejected", "job_id": normalized_job_id, "error_code": "target_platform_mismatch"}
+
+    job_mode = job.get("execution_mode")
+    if job_mode not in {"dry_run", "live"}:
+        finished = _finish_job(repository, owner_id, normalized_job_id, token, "failed_permanent", "execution_mode_invalid")
+        return {"status": "failed_permanent" if finished else "finish_rejected", "job_id": normalized_job_id, "error_code": "execution_mode_invalid"}
+    if execution_mode != "scheduled" and job_mode != execution_mode:
+        finished = _finish_job(repository, owner_id, normalized_job_id, token, "failed_permanent", "execution_mode_mismatch")
+        return {"status": "failed_permanent" if finished else "finish_rejected", "job_id": normalized_job_id, "error_code": "execution_mode_mismatch"}
+    if job_mode == "live" and target not in PUBLISH_TARGETS:
+        finished = _finish_job(repository, owner_id, normalized_job_id, token, "failed_permanent", "live_publish_targets_only")
+        return {"status": "failed_permanent" if finished else "finish_rejected", "job_id": normalized_job_id, "error_code": "live_publish_targets_only"}
+
     payload = job.get("payload")
-    if not isinstance(payload, dict) or payload.get("target_key") != target or payload.get("execution_mode") != "dry_run":
+    if not isinstance(payload, dict) or payload.get("target_key") != target or payload.get("execution_mode") != job_mode:
         finished = _finish_job(repository, owner_id, normalized_job_id, token, "failed_permanent", "invalid_job_payload")
         return {"status": "failed_permanent" if finished else "finish_rejected", "job_id": normalized_job_id, "error_code": "invalid_job_payload"}
-    if job.get("execution_mode") != "dry_run":
-        finished = _finish_job(repository, owner_id, normalized_job_id, token, "failed_permanent", "execution_mode_blocked")
-        return {"status": "failed_permanent" if finished else "finish_rejected", "job_id": normalized_job_id, "error_code": "execution_mode_blocked"}
+
+    if schedule_rows is not None:
+        matching = [
+            row for row in schedule_rows
+            if isinstance(row, Mapping)
+            and str(row.get("owner_user_id") or "") == owner_id
+            and row.get("target_key") == target
+        ]
+        if len(matching) != 1:
+            finished = _finish_job(repository, owner_id, normalized_job_id, token, "failed_permanent", "schedule_binding_invalid")
+            return {"status": "failed_permanent" if finished else "finish_rejected", "job_id": normalized_job_id, "error_code": "schedule_binding_invalid"}
+        schedule = matching[0]
+        if (
+            schedule.get("enabled") is not True
+            or schedule.get("require_approval") is not True
+            or schedule.get("execution_mode") != job_mode
+            or schedule.get("approval_mode", "manual") not in {"manual", "auto"}
+        ):
+            finished = _finish_job(repository, owner_id, normalized_job_id, token, "failed_permanent", "schedule_mode_mismatch")
+            return {"status": "failed_permanent" if finished else "finish_rejected", "job_id": normalized_job_id, "error_code": "schedule_mode_mismatch"}
 
     handler = handlers.get(target)
     if handler is None:
@@ -372,67 +472,88 @@ def run_job(
     if not started:
         return {"status": "lease_lost", "job_id": normalized_job_id}
 
-    # The handler receives the post-start state, not the stale claim snapshot.
     job = dict(job)
     job["status"] = "publishing"
+    handler_job = dict(job)
+    if schedule_rows is not None:
+        handler_job["_schedule_rows"] = [dict(row) for row in schedule_rows if isinstance(row, Mapping)]
+
     try:
-        handler_job = dict(job)
-        if schedule_rows is not None:
-            handler_job["_schedule_rows"] = [
-                dict(row) for row in schedule_rows if isinstance(row, Mapping)
-            ]
         result = handler(handler_job)
-        if isinstance(result, Mapping) and result.get("status") in {"failed_retryable", "failed_permanent"}:
-            requested_status = str(result["status"])
-            error_code = result.get("error_code")
-            safe_code = (
-                error_code if isinstance(error_code, str)
-                and ERROR_CODE_PATTERN.fullmatch(error_code)
-                else "handler_failure"
-            )
-            finished = _finish_job(
-                repository, owner_id, normalized_job_id, token, requested_status, safe_code
-            )
-            return {"status": requested_status if finished else "finish_rejected", "job_id": normalized_job_id, "error_code": safe_code}
-        if not isinstance(result, Mapping) or result.get("status") != "dry_run_completed":
-            error_code = result.get("error_code") if isinstance(result, Mapping) else None
-            safe_code = (
-                error_code if isinstance(error_code, str)
-                and ERROR_CODE_PATTERN.fullmatch(error_code)
-                else "invalid_handler_result"
-            )
-            finished = _finish_job(
-                repository, owner_id, normalized_job_id, token, "failed_permanent", safe_code
-            )
-            return {"status": "failed_permanent" if finished else "finish_rejected", "job_id": normalized_job_id, "error_code": safe_code}
-        if result.get("platform_media_id") or result.get("platform_post_url"):
-            finished = _finish_job(
-                repository, owner_id, normalized_job_id, token, "failed_permanent", "remote_result_blocked"
-            )
-            return {"status": "failed_permanent" if finished else "finish_rejected", "job_id": normalized_job_id, "error_code": "remote_result_blocked"}
     except Exception as error:
         safe_code = safe_error_code(error)
-        retryable = getattr(error, "retryable", True) is not False
-        failure_status = "failed_retryable" if retryable else "failed_permanent"
-        finished = _finish_job(
-            repository, owner_id, normalized_job_id, token, failure_status, safe_code
+        uncertain = getattr(error, "uncertain", False) is True
+        retryable = getattr(error, "retryable", None)
+        if uncertain or (job_mode == "live" and retryable is None):
+            failure_status = "uncertain"
+        elif retryable is True:
+            failure_status = "failed_retryable"
+        elif retryable is False:
+            failure_status = "failed_permanent"
+        else:
+            failure_status = "failed_retryable"
+        finished = _finish_job(repository, owner_id, normalized_job_id, token, failure_status, safe_code)
+        return {
+            "status": failure_status if finished else "finish_rejected",
+            "job_id": normalized_job_id,
+            "error_code": safe_code,
+        }
+
+    if not isinstance(result, Mapping):
+        result = {"status": "failed_permanent", "error_code": "invalid_handler_result"}
+
+    requested_status = str(result.get("status") or "")
+    expected_success = "dry_run_completed" if job_mode == "dry_run" else "completed"
+    allowed_statuses = {expected_success, "failed_retryable", "failed_permanent", "uncertain"}
+    if requested_status not in allowed_statuses:
+        requested_status = "failed_permanent"
+        error_code = "invalid_handler_result"
+    else:
+        error_code_value = result.get("error_code")
+        error_code = (
+            error_code_value if isinstance(error_code_value, str)
+            and ERROR_CODE_PATTERN.fullmatch(error_code_value)
+            else None
         )
-        return {"status": failure_status if finished else "finish_rejected", "job_id": normalized_job_id, "error_code": safe_code}
+
+    platform_media_id = result.get("platform_media_id")
+    if not isinstance(platform_media_id, str):
+        platform_media_id = None
+    platform_post_url = result.get("platform_post_url")
+    if not isinstance(platform_post_url, str):
+        platform_post_url = None
+
+    if job_mode == "dry_run" and (platform_media_id or platform_post_url):
+        requested_status = "failed_permanent"
+        error_code = "remote_result_blocked"
+        platform_media_id = None
+        platform_post_url = None
+    elif requested_status == "failed_retryable" and (platform_media_id or platform_post_url):
+        requested_status = "failed_permanent"
+        error_code = "remote_result_retry_blocked"
 
     finished = _finish_job(
-        repository, owner_id, normalized_job_id, token, "dry_run_completed"
+        repository,
+        owner_id,
+        normalized_job_id,
+        token,
+        requested_status,
+        error_code,
+        platform_media_id,
+        platform_post_url,
     )
     response: dict[str, object] = {
-        "status": "dry_run_completed" if finished else "finish_rejected",
+        "status": requested_status if finished else "finish_rejected",
         "job_id": normalized_job_id,
         "target_key": target,
     }
-    if finished and isinstance(result, Mapping):
+    if error_code:
+        response["error_code"] = error_code
+    if finished:
         handler_summary = _safe_handler_summary(result)
         if handler_summary:
             response["handler_result"] = handler_summary
     return response
-
 
 def run_slot(
     repository: WorkerRepository,
@@ -452,8 +573,12 @@ def run_slot(
     allow_manual_window_override: bool = False,
 ) -> list[dict[str, object]]:
     # Enqueue only targets whose owner-scoped persisted slots are due.
-    if execution_mode != "dry_run":
-        raise WorkerSafetyError("live_execution_disabled")
+    if execution_mode not in {"dry_run", "live", "scheduled"}:
+        raise WorkerSafetyError("unsupported_execution_mode")
+    if execution_mode == "live" and target_key is not None and target_key not in PUBLISH_TARGETS:
+        raise WorkerSafetyError("live_publish_targets_only")
+    if allow_manual_window_override and execution_mode != "dry_run":
+        raise WorkerSafetyError("manual_live_override_not_supported")
     if not handlers:
         return [{"status": "no_op", "reason": "handlers_not_implemented"}]
 
@@ -506,6 +631,7 @@ def run_slot(
             ffprobe_available=ffprobe_available,
             target_key=target_key,
             allow_manual_window_override=allow_manual_window_override,
+            execution_mode=execution_mode,
         )
     except WorkerSafetyError as error:
         return [{"status": "failed", "error_code": error.error_code}]
@@ -531,7 +657,12 @@ def run_slot(
 
     try:
         schedules_by_target = _due_schedules(
-            schedule_rows, owner_id, slot, day.weekday(), target_key
+            schedule_rows,
+            owner_id,
+            slot,
+            day.weekday(),
+            target_key,
+            execution_mode=execution_mode,
         )
     except WorkerSafetyError as error:
         return [{"status": "failed", "error_code": error.error_code}]
@@ -588,7 +719,7 @@ def run_slot(
                     owner_id,
                     str(job_id),
                     handlers,
-                    execution_mode="dry_run",
+                    execution_mode=execution_mode,
                     allowed_owner_ids=(owner_id,),
                     reconcile_before_claim=False,
                     schedule_rows=schedule_rows,
@@ -610,6 +741,7 @@ def _candidate_due_slots(
     target_key: str | None,
     allow_manual_window_override: bool,
     publish_only: bool = False,
+    execution_mode: str = "dry_run",
 ) -> list[str]:
     local = now.astimezone(AMMAN)
     slots: set[str] = set()
@@ -623,11 +755,19 @@ def _candidate_due_slots(
             continue
         if publish_only and target not in PUBLISH_TARGETS:
             continue
+        row_mode = row.get("execution_mode")
+        mode_matches = (
+            row_mode in {"dry_run", "live"}
+            if execution_mode == "scheduled"
+            else row_mode == execution_mode
+        )
         if (
             row.get("enabled") is not True
-            or row.get("execution_mode") != "dry_run"
+            or not mode_matches
             or row.get("require_approval") is not True
             or row.get("timezone") != "Asia/Amman"
+            or (row_mode == "live" and target not in PUBLISH_TARGETS)
+            or row.get("approval_mode", "manual") not in {"manual", "auto"}
         ):
             continue
         raw_slots = row.get("schedule_slots")
@@ -670,7 +810,14 @@ def check_due_gate(
     now: datetime | None = None,
     ffmpeg_available: bool | None = None,
     ffprobe_available: bool | None = None,
+    execution_mode: str = "dry_run",
 ) -> dict[str, object]:
+    if execution_mode not in {"dry_run", "live", "scheduled"}:
+        raise WorkerSafetyError("unsupported_execution_mode")
+    if execution_mode == "live" and target_key != "all_due" and target_key not in PUBLISH_TARGETS:
+        raise WorkerSafetyError("live_publish_targets_only")
+    if allow_manual_window_override and execution_mode != "dry_run":
+        raise WorkerSafetyError("manual_live_override_not_supported")
     if target_key != "all_due" and target_key not in ALLOWED_TARGET_KEYS:
         raise WorkerSafetyError("unsupported_target")
     if allow_manual_window_override and os.getenv("GITHUB_EVENT_NAME") != "workflow_dispatch":
@@ -696,6 +843,7 @@ def check_due_gate(
         target_filter,
         allow_manual_window_override,
         publish_only=allow_manual_window_override,
+        execution_mode=execution_mode,
     )
     due_targets: set[str] = set()
     selected_slots: list[str] = []
@@ -711,6 +859,7 @@ def check_due_gate(
             ffprobe_available=ffprobe_available,
             target_key=target_filter,
             allow_manual_window_override=allow_manual_window_override,
+            execution_mode=execution_mode,
         )
         gate_targets = {
             str(item) for item in gate["due_targets"]
@@ -746,7 +895,7 @@ def check_due_gate(
         "ffmpeg_available": has_ffmpeg,
         "ffprobe_available": has_ffprobe,
         "allow_manual_window_override": bool(allow_manual_window_override),
-        "execution_mode": "dry_run",
+        "execution_mode": execution_mode,
     }
 
 
@@ -930,7 +1079,12 @@ def run_due_targets(
     allowed_owner_ids: Sequence[str] | None = None,
     now: datetime | None = None,
     gate: Mapping[str, object] | None = None,
+    execution_mode: str = "dry_run",
 ) -> list[dict[str, object]]:
+    if execution_mode not in {"dry_run", "live", "scheduled"}:
+        raise WorkerSafetyError("unsupported_execution_mode")
+    if allow_manual_window_override and execution_mode != "dry_run":
+        raise WorkerSafetyError("manual_live_override_not_supported")
     current = now or datetime.now(AMMAN)
     selected_gate = gate or check_due_gate(
         repository,
@@ -939,6 +1093,7 @@ def run_due_targets(
         allow_manual_window_override=allow_manual_window_override,
         allowed_owner_ids=allowed_owner_ids,
         now=current,
+        execution_mode=execution_mode,
     )
     if not selected_gate.get("needs_run"):
         return [{"status": "no_op", "reason": "no_due_schedule"}]
@@ -973,7 +1128,7 @@ def run_due_targets(
             local.date(),
             scheduled,
             handlers,
-            execution_mode="dry_run",
+            execution_mode=execution_mode,
             allowed_owner_ids=(owner_id,),
             automation_enabled=True,
             now=current,
@@ -1039,11 +1194,18 @@ def main(
     ] | None = None,
     now: datetime | None = None,
 ) -> int:
-    parser = argparse.ArgumentParser(description="HT STUDIO manual DRY_RUN worker")
+    parser = argparse.ArgumentParser(description="HT STUDIO scheduled and controlled publish worker")
     action = parser.add_mutually_exclusive_group()
+    action.add_argument("--check-env", action="store_true")
     action.add_argument("--check-gate", action="store_true")
     action.add_argument("--run", action="store_true")
-    parser.add_argument("--mode", "--execution-mode", dest="mode", default="dry_run")
+    parser.add_argument(
+        "--mode",
+        "--execution-mode",
+        dest="mode",
+        choices=("dry_run", "live", "scheduled"),
+        default="dry_run",
+    )
     parser.add_argument(
         "--target-key",
         choices=("all_due", *sorted(ALLOWED_TARGET_KEYS)),
@@ -1053,8 +1215,15 @@ def main(
     parser.add_argument("--allow-manual-window-override", action="store_true")
     args = parser.parse_args(argv)
 
-    if args.mode != "dry_run":
-        _json_output({"status": "blocked", "error_code": "live_execution_disabled"})
+    event_name = os.getenv("GITHUB_EVENT_NAME", "")
+    if args.mode == "scheduled" and event_name != "schedule":
+        _json_output({"status": "blocked", "error_code": "scheduled_mode_requires_schedule_event"})
+        return 2
+    if args.mode == "live" and event_name != "workflow_dispatch":
+        _json_output({"status": "blocked", "error_code": "live_mode_requires_manual_dispatch"})
+        return 2
+    if args.mode == "dry_run" and event_name == "schedule":
+        _json_output({"status": "blocked", "error_code": "schedule_event_requires_scheduled_mode"})
         return 2
     if (
         args.allow_manual_window_override
@@ -1065,16 +1234,21 @@ def main(
             "error_code": "manual_override_workflow_dispatch_only",
         })
         return 2
+    if args.check_env:
+        from workers.readiness import check_environment
+        readiness = check_environment()
+        _json_output(readiness)
+        return 0 if readiness["ok"] else 2
     if not args.check_gate and not args.run:
         _json_output({
             "status": "no_op",
-            "execution_mode": "dry_run",
+            "execution_mode": args.mode,
             "reason": "workflow_dispatch_check_or_run_required",
         })
         return 0
     # Backward-compatible, read-only diagnostic path; the workflow uses the owner-scoped gate below.
     if args.check_gate and args.slot and args.target_key == "all_due":
-        _json_output(check_gate(slot=args.slot, automation_enabled=False))
+        _json_output(check_gate(slot=args.slot, automation_enabled=False, execution_mode=args.mode))
         return 0
 
     try:
@@ -1094,6 +1268,7 @@ def main(
                 allow_manual_window_override=args.allow_manual_window_override,
                 allowed_owner_ids=owner_ids,
                 now=current,
+                execution_mode=args.mode,
             )))
         due_targets = sorted({
             target
@@ -1116,7 +1291,7 @@ def main(
             "needs_run": any(gate["needs_run"] for _owner_id, gate in owner_gates),
             "needs_ffmpeg": any(gate["needs_ffmpeg"] for _owner_id, gate in owner_gates),
             "allow_manual_window_override": bool(args.allow_manual_window_override),
-            "execution_mode": "dry_run",
+            "execution_mode": args.mode,
             "per_owner": [{
                 "needs_run": bool(gate["needs_run"]),
                 "needs_ffmpeg": bool(gate["needs_ffmpeg"]),
@@ -1161,6 +1336,7 @@ def main(
                 allowed_owner_ids=owner_ids,
                 now=current,
                 gate=gate,
+                execution_mode=args.mode,
             )
             all_results.extend(results)
             owner_results.append({
@@ -1169,7 +1345,7 @@ def main(
             })
         failed = any(
             item.get("status") in {
-                "failed", "failed_retryable", "failed_permanent", "blocked",
+                "failed", "failed_retryable", "failed_permanent", "uncertain", "blocked",
                 "rejected", "lease_lost", "finish_rejected",
             }
             for item in all_results
@@ -1183,7 +1359,7 @@ def main(
         )
         _json_output({
             "status": "failed" if failed else "no_op" if all_noop else "completed",
-            "execution_mode": "dry_run",
+            "execution_mode": args.mode,
             "target_key": args.target_key,
             "owner_count": len(owner_ids),
             "results_by_owner": owner_results,

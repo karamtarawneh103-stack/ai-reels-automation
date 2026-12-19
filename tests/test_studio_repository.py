@@ -155,7 +155,7 @@ class StudioRepositoryTests(unittest.TestCase):
         self.assertIn(("eq", "owner_user_id", owner), ops)
         self.assertIn((
             "select",
-            "id,owner_user_id,target_key,enabled,execution_mode,require_approval,timezone,schedule_slots,next_run_at,last_run_at,last_run_status,last_error_code,last_job_id,updated_at",
+            "id,owner_user_id,target_key,enabled,execution_mode,approval_mode,require_approval,timezone,schedule_slots,next_run_at,last_run_at,last_run_status,last_error_code,last_job_id,updated_at",
         ), ops)
 
     def test_list_drafts_is_owner_scoped_and_excludes_archived(self):
@@ -242,11 +242,11 @@ class StudioRepositoryTests(unittest.TestCase):
         self.assertEqual(args["p_target_platforms"], ["facebook", "instagram"])
 
     def test_rejection_does_not_require_a_preflight_timestamp(self):
-        self.client.rpc_data["decide_studio_approval"] = {"status": "rejected"}
+        self.client.rpc_data["decide_studio_approval_with_schedule_mode"] = {"status": "rejected"}
         result = self.repo.decide_approval("owner-1", "approval-1", "rejected", None, "Not ready")
         self.assertEqual(result["status"], "rejected")
         name, args = self.client.rpcs[-1]
-        self.assertEqual(name, "decide_studio_approval")
+        self.assertEqual(name, "decide_studio_approval_with_schedule_mode")
         self.assertIsNone(args["p_preflight_checked_at"])
 
     def test_finish_publish_job_accepts_permanent_dry_run_failure(self):
@@ -260,10 +260,12 @@ class StudioRepositoryTests(unittest.TestCase):
         self.assertEqual(args["p_status"], "failed_permanent")
         self.assertEqual(args["p_error_code"], "gemini_http_429")
 
-    def test_publish_job_limit_is_bounded(self):
+    def test_publish_job_limit_is_bounded_and_owner_is_selected(self):
         self.client.query_data["studio_publish_jobs"] = []
         self.repo.list_publish_jobs("owner-1", 5000)
         _, ops = self.client.queries[-1]
+        self.assertIn(("select", "id,owner_user_id,group_id,platform,target_key,status,attempts,scheduled_for,created_at,updated_at,completed_at,error_code,platform_post_url,execution_mode,draft_id,approval_id"), ops)
+        self.assertIn(("eq", "owner_user_id", "owner-1"), ops)
         self.assertIn(("limit", 500), ops)
 
     def test_schedule_save_uses_single_atomic_rpc(self):

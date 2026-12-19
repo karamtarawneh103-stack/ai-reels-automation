@@ -270,7 +270,8 @@ class StudioAutomationScheduleUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     enabled: bool = False
-    execution_mode: Literal["dry_run"] = "dry_run"
+    execution_mode: Literal["dry_run", "live"] = "dry_run"
+    approval_mode: Literal["manual", "auto"] = "manual"
     require_approval: bool = True
     timezone: Literal["Asia/Amman"] = "Asia/Amman"
     schedule_slots: list[StudioScheduleSlot] = Field(default_factory=list, max_length=32)

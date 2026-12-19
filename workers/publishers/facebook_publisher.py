@@ -8,9 +8,16 @@ from .common import (
     EXPECTED_FACEBOOK_PAGE_ID,
     NoNetworkGraphApiClient,
     PublisherError,
+    classify_graph_error,
     validate_publish_snapshot,
 )
-_REQUIRED_SCOPES = frozenset({"pages_manage_posts", "pages_manage_engagement"})
+
+_REQUIRED_SCOPES = frozenset({
+    "pages_manage_posts",
+    "pages_manage_engagement",
+    "pages_read_engagement",
+    "pages_show_list",
+})
 
 
 class FacebookPublisher:
@@ -20,16 +27,22 @@ class FacebookPublisher:
         *,
         graph_client: Any | None = None,
         execution_mode: str = "dry_run",
+        media_loader: Callable[[str, str], Mapping[str, object]] | None = None,
     ) -> None:
         self._credential_provider = credential_provider
-        self._graph_client = graph_client if graph_client is not None else NoNetworkGraphApiClient()
-        if getattr(self._graph_client, "mock_only", False) is not True:
-            raise PublisherError("mock_graph_client_required")
         self._execution_mode = execution_mode
+        self._media_loader = media_loader
+        self._graph_client = graph_client if graph_client is not None else NoNetworkGraphApiClient()
+        if execution_mode == "dry_run" and getattr(self._graph_client, "mock_only", False) is not True:
+            raise PublisherError("mock_graph_client_required")
+        if execution_mode == "live" and getattr(self._graph_client, "mock_only", True) is not False:
+            raise PublisherError("live_graph_client_required")
+        if execution_mode not in {"dry_run", "live"}:
+            raise PublisherError("publish_execution_mode_invalid")
 
     def handle(self, job: Mapping[str, Any], owner_user_id: str) -> dict[str, object]:
-        if self._execution_mode != "dry_run" or job.get("execution_mode") != "dry_run":
-            raise PublisherError("live_execution_disabled")
+        if self._execution_mode != job.get("execution_mode"):
+            raise PublisherError("publish_execution_mode_mismatch")
         snapshot = validate_publish_snapshot(job, owner_user_id, "facebook")
         variant = snapshot["variant"]
         post_type = str(variant.get("post_type") or "").lower()
@@ -65,13 +78,12 @@ class FacebookPublisher:
 
         media = snapshot["media"]
         if post_type in {"photo", "video"}:
-            if not snapshot["media_asset_id"] or media.get("has_public_url") is not True:
-                raise PublisherError("facebook_media_unavailable")
             expected_media_type = "image" if post_type == "photo" else "video"
-            expected_mime_prefix = "image/" if post_type == "photo" else "video/"
+            expected_mime = {"image/jpeg", "image/png"} if post_type == "photo" else {"video/mp4", "video/quicktime"}
             if (
-                media.get("media_type") != expected_media_type
-                or not str(media.get("mime_type") or "").startswith(expected_mime_prefix)
+                not snapshot["media_asset_id"]
+                or media.get("media_type") != expected_media_type
+                or media.get("mime_type") not in expected_mime
             ):
                 raise PublisherError("facebook_media_type_mismatch")
 
@@ -80,7 +92,12 @@ class FacebookPublisher:
             raise PublisherError("facebook_credential_invalid")
         if credential.external_account_id != EXPECTED_FACEBOOK_PAGE_ID:
             raise PublisherError("facebook_page_mismatch")
-        if not credential.access_token or not _REQUIRED_SCOPES.issubset(credential.granted_scopes):
+        required_scopes = (
+            _REQUIRED_SCOPES
+            if self._execution_mode == "live"
+            else frozenset({"pages_manage_posts", "pages_manage_engagement"})
+        )
+        if not credential.access_token or not required_scopes.issubset(credential.granted_scopes):
             raise PublisherError("facebook_publish_permission_missing")
 
         plan = {
@@ -95,15 +112,124 @@ class FacebookPublisher:
             "first_comment_char_count": len(first_comment) if isinstance(first_comment, str) else 0,
             "verify_after_publish": True,
             "external_request_count": 0,
-            "execution_mode": "dry_run",
+            "execution_mode": self._execution_mode,
             "approval_id": snapshot["approval_id"],
             "payload_fingerprint": snapshot["payload_fingerprint"],
         }
-        # The injected Graph client is deliberately not called in DRY_RUN.
+        if self._execution_mode == "dry_run":
+            return {
+                "status": "dry_run_completed",
+                "platform": "facebook",
+                "target_key": "facebook_news_publish",
+                "plan": plan,
+                "external_request_count": 0,
+            }
+
+        params: dict[str, object] = {"published": "true"}
+        if post_type == "text":
+            params["message"] = message
+            if link_url:
+                params["link"] = str(link_url)
+            edge = f"/{EXPECTED_FACEBOOK_PAGE_ID}/feed"
+            create_request = lambda: self._graph_client.request("POST", edge, params)
+        else:
+            if self._media_loader is None:
+                raise PublisherError("facebook_media_loader_unavailable")
+            media_item = self._media_loader(owner_user_id, str(snapshot["media_asset_id"]))
+            content = media_item.get("content")
+            filename = media_item.get("filename")
+            mime_type = media_item.get("mime_type")
+            if (
+                not isinstance(content, bytes)
+                or not isinstance(filename, str)
+                or not isinstance(mime_type, str)
+                or mime_type not in expected_mime
+            ):
+                raise PublisherError("facebook_media_download_invalid")
+            params["message" if post_type == "photo" else "description"] = message
+            edge = f"/{EXPECTED_FACEBOOK_PAGE_ID}/{'photos' if post_type == 'photo' else 'videos'}"
+            upload = getattr(self._graph_client, "upload_file", None)
+            if not callable(upload):
+                raise PublisherError("facebook_media_upload_unavailable")
+            create_request = lambda: upload(
+                edge,
+                params,
+                file_field="source",
+                filename=filename,
+                content=content,
+                mime_type=mime_type,
+            )
+
+        try:
+            created = create_request()
+        except PublisherError as error:
+            if error.error_code == "meta_publish_result_unknown":
+                return {
+                    "status": "uncertain",
+                    "platform": "facebook",
+                    "error_code": "facebook_publish_result_unknown",
+                }
+            status, code = classify_graph_error(error)
+            return {"status": status, "platform": "facebook", "error_code": code}
+        except Exception as error:
+            status, code = classify_graph_error(error)
+            if status == "failed_retryable":
+                return {
+                    "status": "uncertain",
+                    "platform": "facebook",
+                    "error_code": "facebook_publish_result_unknown",
+                }
+            return {"status": status, "platform": "facebook", "error_code": code}
+
+        post_id = created.get("id") if isinstance(created, Mapping) else None
+        if not isinstance(post_id, str) or not post_id.strip() or len(post_id) > 256:
+            return {
+                "status": "uncertain",
+                "platform": "facebook",
+                "error_code": "facebook_publish_id_missing",
+            }
+
+        try:
+            if first_comment:
+                self._graph_client.request(
+                    "POST",
+                    f"/{post_id}/comments",
+                    {"message": str(first_comment)},
+                )
+            readback = self._graph_client.request(
+                "GET",
+                f"/{post_id}",
+                {"fields": "id,permalink_url,from"},
+            )
+            if (
+                not isinstance(readback, Mapping)
+                or str(readback.get("id") or "") != post_id
+                or (
+                    isinstance(readback.get("from"), Mapping)
+                    and str(readback["from"].get("id") or "") != EXPECTED_FACEBOOK_PAGE_ID
+                )
+            ):
+                raise PublisherError("facebook_post_readback_mismatch")
+        except Exception:
+            return {
+                "status": "failed_permanent",
+                "platform": "facebook",
+                "platform_media_id": post_id,
+                "error_code": "facebook_post_created_followup_failed",
+            }
+
+        permalink = readback.get("permalink_url")
+        safe_permalink = None
+        if isinstance(permalink, str):
+            parsed = urlsplit(permalink)
+            if parsed.scheme == "https" and parsed.netloc and not parsed.username and not parsed.password:
+                safe_permalink = permalink[:2048]
         return {
-            "status": "dry_run_completed",
+            "status": "completed",
             "platform": "facebook",
             "target_key": "facebook_news_publish",
+            "platform_media_id": post_id,
+            "platform_post_url": safe_permalink,
             "plan": plan,
-            "external_request_count": 0,
+            "external_request_count": 2 + (1 if first_comment else 0),
         }

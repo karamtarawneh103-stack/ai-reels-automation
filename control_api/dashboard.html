@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#101827"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet"><title>HT STUDIO | لوحة التحكم</title>
-<link rel="stylesheet" href="/static/css/app.css?v=40"></head>
+<link rel="stylesheet" href="/static/css/app.css?v=41"></head>
 <body>
 <div class="opening-screen" id="openingScreen" aria-label="HT STUDIO">
   <div class="opening-text">إبداعنا يبدأ<br>حيث تنتهي الواقعية</div>
@@ -151,7 +151,7 @@
     <aside class="card calendar-upcoming"><div class="eyebrow">UPCOMING SCHEDULE</div><h3>المواعيد القادمة</h3><div id="calendarUpcoming"><div class="empty">لا توجد مسودات مجدولة.</div></div></aside>
   </div>
   <section class="card automation-schedules-card"><div class="studio-card-head"><div><div class="eyebrow">AUTOMATION / CONTROL PLANE</div><h3>حالة برامج النشر التلقائي</h3><p class="sub">Facebook News Generator/Publisher | Instagram Reels Generator/Publisher</p></div><button id="workflowRefresh" class="secondary" type="button">تحديث الحالة</button></div><div id="automationScheduleList"><div class="empty">جارٍ تحميل حالة الجداول من الخادم…</div></div><div class="automation-job-heading"><h4>آخر المهام والنتائج</h4><span class="muted">آخر 20 مهمة</span></div><div id="publishJobList"><div class="empty">لا توجد مهام محفوظة.</div></div></section>
-  <p class="workflow-disclaimer">المسودات والموافقات وسجل المهام محفوظة في Supabase. الجداول لا تنفذ نشراً حياً في هذه المرحلة؛ وضع التنفيذ الحالي DRY_RUN فقط حتى اكتمال ربط العامل واختبار تطبيقي Facebook وInstagram واعتماد التفعيل النهائي.</p>
+  <p class="workflow-disclaimer">المسودات والموافقات وسجل المهام محفوظة في Supabase. يعمل DRY_RUN كمحاكاة بلا نشر خارجي، ولا يبدأ LIVE إلا عند تفعيل جدول النشر الحي صراحةً، وتسجيل الموافقة المطلوبة، ونجاح جميع فحوص الحساب والوسائط والصلاحيات.</p>
 </section>
 <section id="queue" class="workspace-section hidden">
   <div class="section-head"><div><div class="eyebrow">OPERATIONS / APPROVALS</div><h2>الموافقات والطابور</h2><p class="sub">بوابة موافقة صريحة قبل أي محاكاة؛ لا توجد عملية نشر حي.</p></div><span class="phase-chip">موافقة صريحة · Dry Run فقط</span></div>
@@ -199,5 +199,5 @@
 </footer>
 <button id="backToTop" aria-label="العودة إلى أعلى الصفحة" title="العودة إلى الأعلى">↑</button></main></div></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="/static/js/studio_drafts.js?v=7"></script><script src="/static/js/studio_previews.js?v=5"></script><script src="/static/js/studio_payload.js?v=6"></script><script src="/static/js/studio_composer.js?v=25"></script><script src="/static/js/studio_workflow.js?v=16"></script><script src="/static/js/app.js?v=25"></script>
+<script src="/static/js/studio_drafts.js?v=7"></script><script src="/static/js/studio_previews.js?v=5"></script><script src="/static/js/studio_payload.js?v=6"></script><script src="/static/js/studio_composer.js?v=25"></script><script src="/static/js/studio_workflow.js?v=18"></script><script src="/static/js/app.js?v=25"></script>
 </body></html>

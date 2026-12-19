@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import os
 import re
 from datetime import datetime, timezone
 from typing import Any, Mapping, Protocol
 from uuid import UUID
+
+import requests
 
 from control_api.studio_models import StudioPostPayload
 
@@ -18,22 +21,36 @@ EXPECTED_FACEBOOK_PAGE_ID = "1626432154290530"
 
 
 class PublisherError(RuntimeError):
-    def __init__(self, error_code: str, *, retryable: bool = False) -> None:
+    def __init__(
+        self, error_code: str, *, retryable: bool = False, uncertain: bool = False
+    ) -> None:
         safe_code = error_code if isinstance(error_code, str) and _ERROR_CODE.fullmatch(error_code) else "publisher_error"
         self.error_code = safe_code
         self.retryable = bool(retryable)
+        self.uncertain = bool(uncertain)
         super().__init__(safe_code)
 
 
 class GraphApiError(PublisherError):
-    def __init__(self, status_code: int) -> None:
+    def __init__(self, status_code: int, *, operation: str = "GET") -> None:
         self.status_code = int(status_code)
-        if 400 <= self.status_code < 500:
+        method = str(operation).upper()
+        if self.status_code == 429:
+            super().__init__("meta_rate_limited", retryable=False, uncertain=method == "POST")
+        elif 400 <= self.status_code < 500:
             super().__init__(f"meta_http_{self.status_code}", retryable=False)
         elif 500 <= self.status_code < 600:
-            super().__init__(f"meta_http_{self.status_code}", retryable=True)
+            super().__init__(
+                f"meta_http_{self.status_code}",
+                retryable=method == "GET",
+                uncertain=method == "POST",
+            )
         else:
-            super().__init__("meta_http_error", retryable=False)
+            super().__init__(
+                "meta_network_error",
+                retryable=method == "GET",
+                uncertain=method == "POST",
+            )
 
 
 class GraphApiClient(Protocol):
@@ -78,6 +95,81 @@ def _same_instant(left: object, right: object) -> bool:
         return False
 
 
+class LiveGraphApiClient:
+    """Explicit, authenticated Meta Graph client; never used by DRY_RUN."""
+
+    mock_only = False
+
+    def __init__(
+        self,
+        *,
+        graph_version: str | None = None,
+        session: Any | None = None,
+        timeout: tuple[float, float] = (5.0, 25.0),
+    ) -> None:
+        version = (graph_version or os.getenv("META_GRAPH_VERSION", "")).strip()
+        if not re.fullmatch(r"v\d+\.\d+", version):
+            raise PublisherError("meta_graph_version_missing")
+        if (
+            not isinstance(timeout, tuple)
+            or len(timeout) != 2
+            or any(type(item) not in (int, float) or item <= 0 for item in timeout)
+        ):
+            raise PublisherError("graph_timeout_invalid")
+        self._base_url = f"https://graph.facebook.com/{version}"
+        self._session = session or requests.Session()
+        self._timeout = timeout
+
+    def request(
+        self,
+        method: str,
+        path: str,
+        params: Mapping[str, object],
+        *,
+        access_token: str,
+    ) -> Mapping[str, object]:
+        verb = str(method).upper()
+        if verb not in {"GET", "POST"}:
+            raise PublisherError("graph_method_not_allowed")
+        if (
+            not isinstance(path, str)
+            or not re.fullmatch(r"/[A-Za-z0-9_./-]{1,512}", path)
+            or ".." in path.split("/")
+        ):
+            raise PublisherError("graph_path_invalid")
+        if not isinstance(access_token, str) or not access_token.strip():
+            raise PublisherError("meta_access_token_missing")
+        safe_params = _safe_graph_params(params)
+        headers = {
+            "Authorization": f"Bearer {access_token.strip()}",
+            "Accept": "application/json",
+        }
+        url = f"{self._base_url}{path}"
+        try:
+            response = self._session.request(
+                verb,
+                url,
+                params=safe_params if verb == "GET" else None,
+                data=safe_params if verb == "POST" else None,
+                headers=headers,
+                timeout=self._timeout,
+                allow_redirects=False,
+            )
+        except requests.RequestException:
+            raise GraphApiError(0, operation=verb) from None
+        if response.status_code >= 400:
+            raise GraphApiError(response.status_code, operation=verb)
+        try:
+            body = response.json()
+        except ValueError:
+            raise GraphApiError(502, operation=verb) from None
+        if not isinstance(body, Mapping):
+            raise GraphApiError(502, operation=verb)
+        if body.get("error") is not None:
+            raise PublisherError("meta_graph_api_error", retryable=False)
+        return dict(body)
+
+
 def validate_publish_snapshot(
     job: Mapping[str, Any],
     owner_user_id: str,
@@ -98,8 +190,9 @@ def validate_publish_snapshot(
     expected_target = _TARGET_BY_PLATFORM[platform]
     if job.get("target_key") != expected_target or job.get("platform") != platform:
         raise PublisherError("publish_target_mismatch")
-    if job.get("execution_mode") != "dry_run":
-        raise PublisherError("live_execution_disabled")
+    execution_mode = job.get("execution_mode")
+    if execution_mode not in {"dry_run", "live"}:
+        raise PublisherError("publish_execution_mode_invalid")
 
     payload = job.get("payload")
     if not isinstance(payload, dict):
@@ -108,8 +201,28 @@ def validate_publish_snapshot(
         raise PublisherError("publish_snapshot_version_invalid")
     if payload.get("snapshot_source") != "studio_approval":
         raise PublisherError("publish_snapshot_source_invalid")
-    if payload.get("execution_mode") != "dry_run":
-        raise PublisherError("live_execution_disabled")
+    if payload.get("execution_mode") != execution_mode:
+        raise PublisherError("publish_execution_mode_mismatch")
+    if execution_mode == "live":
+        schedule_rows = job.get("_schedule_rows")
+        schedule = next(
+            (
+                row for row in schedule_rows
+                if isinstance(row, Mapping)
+                and row.get("owner_user_id") == owner
+                and row.get("target_key") == expected_target
+            ),
+            None,
+        ) if isinstance(schedule_rows, (list, tuple)) else None
+        if (
+            not schedule
+            or schedule.get("enabled") is not True
+            or schedule.get("execution_mode") != "live"
+            or schedule.get("require_approval") is not True
+            or schedule.get("timezone") != "Asia/Amman"
+            or schedule.get("approval_mode", "manual") not in {"manual", "auto"}
+        ):
+            raise PublisherError("live_schedule_gate_failed")
     if payload.get("platform") != platform or payload.get("target_key") != expected_target:
         raise PublisherError("publish_snapshot_target_mismatch")
 
@@ -186,6 +299,8 @@ def validate_publish_snapshot(
 
 def classify_graph_error(error: BaseException) -> tuple[str, str]:
     if isinstance(error, PublisherError):
+        if error.uncertain:
+            return "uncertain", error.error_code
         return (
             "failed_retryable" if error.retryable else "failed_permanent",
             error.error_code,

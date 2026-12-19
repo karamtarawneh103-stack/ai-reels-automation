@@ -14,9 +14,20 @@ class StudioRequestModelTests(unittest.TestCase):
         self.assertTrue(model.require_approval)
         self.assertEqual(model.timezone, "Asia/Amman")
 
-    def test_live_execution_mode_is_rejected_by_request_model(self):
+    def test_live_execution_mode_and_auto_approval_are_supported_explicitly(self):
+        model = StudioAutomationScheduleUpdate.model_validate({
+            "execution_mode": "live",
+            "approval_mode": "auto",
+        })
+        self.assertEqual(model.execution_mode, "live")
+        self.assertEqual(model.approval_mode, "auto")
+        self.assertTrue(model.require_approval)
+
+    def test_approval_mode_defaults_to_manual_and_rejects_unknown_values(self):
+        model = StudioAutomationScheduleUpdate()
+        self.assertEqual(model.approval_mode, "manual")
         with self.assertRaises(ValidationError):
-            StudioAutomationScheduleUpdate.model_validate({"execution_mode": "live"})
+            StudioAutomationScheduleUpdate.model_validate({"approval_mode": "skip"})
 
     def test_enabled_schedule_requires_slots(self):
         with self.assertRaises(ValidationError):

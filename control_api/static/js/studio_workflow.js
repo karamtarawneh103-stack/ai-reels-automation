@@ -49,7 +49,7 @@ async function dryRun(approvalId){
  }finally{inFlightDryRuns.delete(approvalId)}
 }
 function node(tag,cls,text){const el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el}
-function statusText(status){return {pending:'بانتظار الموافقة',approved:'تمت الموافقة · بانتظار Dry Run',rejected:'مرفوض',preflight_blocked:'أوقفه فحص الصلاحيات',schedule_expired:'انقضى موعد الجدولة',preflight_expired:'انتهت صلاحية فحص جاهزية المنشور · أعد الفحص',dry_run_completed:'اكتملت محاكاة الخلفية · لا نشر',cancelled:'أُلغي الطلب',superseded:'المسودة تغيرت · طلب قديم'}[status]||status}
+function statusText(status){return {pending:'بانتظار الموافقة',approved:'تمت الموافقة · بانتظار التنفيذ حسب وضع الجدول',rejected:'مرفوض',preflight_blocked:'أوقفه فحص الصلاحيات',schedule_expired:'انقضى موعد الجدولة',preflight_expired:'انتهت صلاحية فحص جاهزية المنشور · أعد الفحص',dry_run_completed:'اكتملت محاكاة الخلفية · لا نشر',cancelled:'أُلغي الطلب',superseded:'المسودة تغيرت · طلب قديم'}[status]||status}
 function platformText(items){return (items||[]).map(x=>({youtube:'YouTube',facebook:'Facebook',instagram:'Instagram'}[x]||x)).join(' · ')}
 function approvalForDraft(state,draft){return state.approvals.find(row=>row.draft_id===draft.id&&row.draft_payload_fingerprint===draft.payload_fingerprint&&scheduleFuture(draft)&&['pending','approved','dry_run_completed'].includes(row.status))||null}
 function renderCalendar(state){const grid=$('calendarGrid'),upcoming=$('calendarUpcoming');if(!grid||!upcoming)return;grid.replaceChildren();upcoming.replaceChildren();const drafts=HTStudioDrafts.list().filter(row=>row.payload?.scheduled_for&&Number.isFinite(new Date(row.payload.scheduled_for).getTime())).sort((a,b)=>new Date(a.payload.scheduled_for)-new Date(b.payload.scheduled_for));$('calendarMonthLabel').textContent=monthCursor.toLocaleDateString('ar',{month:'long',year:'numeric'});const year=monthCursor.getFullYear(),month=monthCursor.getMonth(),offset=new Date(year,month,1).getDay(),days=new Date(year,month+1,0).getDate();for(let i=0;i<offset;i++)grid.appendChild(node('div','calendar-day calendar-day-empty',''));for(let day=1;day<=days;day++){const today=new Date(),isToday=today.getFullYear()===year&&today.getMonth()===month&&today.getDate()===day;const cell=node('div',isToday?'calendar-day calendar-day-today':'calendar-day');cell.appendChild(node('span','calendar-day-number',String(day)));const dayRows=drafts.filter(row=>{const date=new Date(row.payload.scheduled_for);return date.getFullYear()===year&&date.getMonth()===month&&date.getDate()===day});dayRows.slice(0,2).forEach(row=>{const chip=node('div','calendar-event-chip',row.title||'مسودة');chip.title=platformText(row.payload.target_platforms);cell.appendChild(chip)});if(dayRows.length>2)cell.appendChild(node('small','calendar-more','+'+(dayRows.length-2)));grid.appendChild(cell)}if(!drafts.length){upcoming.appendChild(node('div','empty','لا توجد مسودات محفوظة بموعد جدولة.'));return}const future=drafts.filter(row=>new Date(row.payload.scheduled_for)>=new Date());if(!future.length){upcoming.appendChild(node('div','empty','لا توجد مواعيد قادمة؛ يمكنك مراجعة المواعيد السابقة في التقويم.'));return}future.slice(0,20).forEach(draft=>{const item=node('article','upcoming-item');item.appendChild(node('strong','',draft.title||'مسودة بدون عنوان'));item.appendChild(node('span','upcoming-date',new Date(draft.payload.scheduled_for).toLocaleString('ar')));item.appendChild(node('span','upcoming-platforms',platformText(draft.payload.target_platforms)));const approval=approvalForDraft(state,draft),preflight=state.preflights[draft.id],ready=preflightReady(preflight,draft);if(approval){item.appendChild(node('span','workflow-status status-'+approval.status,statusText(approval.status)))}else if(ready&&new Date(draft.payload.scheduled_for)>new Date()){if(preflight.missing_permissions?.length)item.appendChild(node('span','workflow-hint','المحاكاة فقط متاحة؛ النشر الحي محجوب حتى منح الصلاحيات: '+preflight.missing_permissions.join(', ')));const button=node('button','secondary','طلب موافقة للمحاكاة');button.type='button';button.addEventListener('click',()=>{button.disabled=true;requestApproval(draft.id).catch(error=>alert(error.message)).finally(()=>{button.disabled=false})});item.appendChild(button)}else{item.appendChild(node('span','workflow-hint',preflight?.blocking_checks?.length?'المحاكاة محجوبة بسبب: '+preflight.blocking_checks.join(', '):preflight?'نتيجة فحص جاهزية المنشور غير صالحة أو منتهية؛ أعد الفحص.':'احفظ المسودة واجتز فحص جاهزية المنشور لتفعيل الموافقة'))}upcoming.appendChild(item)})}
@@ -71,9 +71,17 @@ async function saveAutomationSchedule(targetKey,card){
  const enabled=!!card.querySelector('[data-schedule-enabled]')?.checked;
  const slots=[...card.querySelectorAll('[data-schedule-slot]:checked')].map(input=>input.value);
  if(enabled&&!slots.length)throw new Error('\u0627\u062e\u062a\u0631 \u0645\u0648\u0639\u062f\u0627\u064b \u0648\u0627\u062d\u062f\u0627\u064b \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644 \u0642\u0628\u0644 \u062a\u0641\u0639\u064a\u0644 \u0627\u0644\u062c\u062f\u0648\u0644.');
+ const executionMode=card.querySelector('[data-schedule-mode]')?.value||'dry_run';
+ const approvalMode=card.querySelector('[data-approval-mode]')?.value||'manual';
+ if(executionMode==='live'&&card.dataset.currentMode!=='live'&&!confirm('تأكيد التحويل إلى LIVE: سيسمح للنظام بإرسال المنشورات فعلياً فقط بعد وجود موافقة مسجلة واجتياز جميع فحوص الجاهزية. هل تؤكد التفعيل؟')){
+   const modeControl=card.querySelector('[data-schedule-mode]');
+   if(modeControl)modeControl.value=card.dataset.currentMode||'dry_run';
+   return false;
+  }
  const payload={
   enabled,
-  execution_mode:'dry_run',
+  execution_mode:executionMode,
+  approval_mode:approvalMode,
   require_approval:true,
   timezone:'Asia/Amman',
   schedule_slots:slots.map(local_time=>({local_time,weekdays:[0,1,2,3,4,5,6]}))
@@ -83,7 +91,11 @@ async function saveAutomationSchedule(targetKey,card){
   headers:{'Content-Type':'application/json'},
   body:JSON.stringify(payload)
  });
+ card.dataset.currentMode=executionMode;
+ card.dataset.currentApprovalMode=approvalMode;
+ card.dataset.currentEnabled=String(enabled);
  await loadRemoteWorkflow();
+ return true;
 }
 function renderAutomation(){
  const host=$('automationScheduleList'),jobsHost=$('publishJobList');
@@ -109,18 +121,45 @@ function renderAutomation(){
   const saved=byTarget.get(def.target_key);
   const item=saved||{
    target_key:def.target_key,enabled:false,execution_mode:'dry_run',
-   require_approval:true,timezone:'Asia/Amman',
+   approval_mode:'manual',require_approval:true,timezone:'Asia/Amman',
    schedule_slots:def.slots.map(local_time=>({local_time,weekdays:[0,1,2,3,4,5,6]}))
   };
   const selected=new Set((item.schedule_slots||[]).map(slot=>slot.local_time));
   const card=node('article','automation-status-item automation-schedule-editor');
   const head=node('div','automation-status-head');
-  head.append(node('strong','',labels[def.target_key]),node('span','workflow-status '+(item.enabled?'status-approved':'status-cancelled'),item.enabled?'\u0645\u0641\u0639\u0651\u0644 \u00b7 DRY_RUN':'\u0645\u062a\u0648\u0642\u0641'));
+  const modeLabel=item.execution_mode==='live'?'LIVE':'DRY_RUN';
+  head.append(node('strong','',labels[def.target_key]),node('span','workflow-status '+(item.enabled?'status-approved':'status-cancelled'),item.enabled?'\u0645\u0641\u0639\u0651\u0644 \u00b7 '+modeLabel:'\u0645\u062a\u0648\u0642\u0641'));
   card.appendChild(head);
   const toggleLabel=node('label','automation-schedule-toggle');
   const toggle=document.createElement('input');toggle.type='checkbox';toggle.checked=!!item.enabled;toggle.dataset.scheduleEnabled='true';
   toggleLabel.append(toggle,node('span','',item.enabled?'\u0627\u0644\u062c\u062f\u0648\u0644 \u0645\u0641\u0639\u0651\u0644':'\u062a\u0641\u0639\u064a\u0644 \u0647\u0630\u0627 \u0627\u0644\u062c\u062f\u0648\u0644'));
   card.appendChild(toggleLabel);
+  card.dataset.currentMode=item.execution_mode||'dry_run';
+  card.dataset.currentApprovalMode=item.approval_mode||'manual';
+  card.dataset.currentEnabled=String(!!item.enabled);
+  const publishTarget=def.target_key.endsWith('_publish');
+  const modeField=node('label','automation-schedule-field');
+  modeField.appendChild(node('span','','\u0648\u0636\u0639 \u0627\u0644\u062a\u0646\u0641\u064a\u0630'));
+  const modeSelect=document.createElement('select');
+  modeSelect.dataset.scheduleMode='true';
+  [['dry_run','DRY_RUN'],['live','LIVE']].forEach(([value,label])=>{
+   const option=document.createElement('option');option.value=value;option.textContent=label;modeSelect.appendChild(option);
+  });
+  modeSelect.value=item.execution_mode||'dry_run';
+  modeSelect.disabled=!publishTarget;
+  modeField.appendChild(modeSelect);
+  card.appendChild(modeField);
+  const approvalField=node('label','automation-schedule-field');
+  approvalField.appendChild(node('span','','\u0646\u0645\u0637 \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629'));
+  const approvalSelect=document.createElement('select');
+  approvalSelect.dataset.approvalMode='true';
+  [['manual','\u064a\u062f\u0648\u064a'],['auto','\u0622\u0644\u064a']].forEach(([value,label])=>{
+   const option=document.createElement('option');option.value=value;option.textContent=label;approvalSelect.appendChild(option);
+  });
+  approvalSelect.value=item.approval_mode||'manual';
+  approvalSelect.disabled=!publishTarget;
+  approvalField.appendChild(approvalSelect);
+  card.appendChild(approvalField);
   const slotList=node('div','automation-slot-list');
   def.slots.forEach(time=>{
    const label=node('label','automation-slot-option');
@@ -129,7 +168,7 @@ function renderAutomation(){
    slotList.appendChild(label);
   });
   card.appendChild(slotList);
-  card.appendChild(node('p','automation-status-meta','\u0627\u0644\u0645\u0646\u0637\u0642\u0629 \u0627\u0644\u0632\u0645\u0646\u064a\u0629: Asia/Amman \u00b7 \u0645\u0648\u0627\u0641\u0642\u0629 \u0627\u0644\u0645\u0627\u0644\u0643 \u0645\u0637\u0644\u0648\u0628\u0629 \u00b7 \u0644\u0627 \u064a\u0648\u062c\u062f \u0646\u0634\u0631 \u062d\u064a.'));
+  card.appendChild(node('p','automation-status-meta','\u0627\u0644\u0645\u0646\u0637\u0642\u0629 \u0627\u0644\u0632\u0645\u0646\u064a\u0629: Asia/Amman \u00b7 \u0627\u0634\u062a\u0631\u0627\u0637 \u0645\u0648\u0627\u0641\u0642\u0629 \u0627\u0644\u0645\u0627\u0644\u0643 \u0645\u0641\u0639\u0651\u0644 \u062f\u0627\u0626\u0645\u0627\u064b \u00b7 \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629: '+(item.approval_mode==='auto'?'\u0622\u0644\u064a\u0629':'\u064a\u062f\u0648\u064a\u0629')+' \u00b7 \u0627\u0644\u062a\u0646\u0641\u064a\u0630: '+(item.execution_mode==='live'?'LIVE':'DRY_RUN')));
   card.appendChild(node('p','automation-status-meta',item.enabled&&item.next_run_at?'\u0627\u0644\u062a\u0634\u063a\u064a\u0644 \u0627\u0644\u062a\u0627\u0644\u064a: '+new Date(item.next_run_at).toLocaleString('ar'):'\u0644\u0627 \u064a\u0648\u062c\u062f \u0645\u0648\u0639\u062f \u062a\u0634\u063a\u064a\u0644 \u0641\u0639\u0651\u0627\u0644.'));
   if(item.last_run_at)card.appendChild(node('p','automation-status-meta','\u0622\u062e\u0631 \u062a\u0634\u063a\u064a\u0644: '+new Date(item.last_run_at).toLocaleString('ar')+' \u00b7 '+statusLabel(item.last_run_status)));
   if(item.last_error_code)card.appendChild(node('p','automation-error','\u0631\u0645\u0632 \u0627\u0644\u062e\u0637\u0623: '+item.last_error_code));

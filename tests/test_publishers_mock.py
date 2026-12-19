@@ -175,7 +175,7 @@ class PublishSnapshotTests(PublisherFixture):
         with self.assertRaisesRegex(PublisherError, "unsupported_platform"):
             validate_publish_snapshot(self.jobs["facebook"], self.owner, "youtube")
         live_job = dict(self.jobs["facebook"], execution_mode="live")
-        with self.assertRaisesRegex(PublisherError, "live_execution_disabled"):
+        with self.assertRaisesRegex(PublisherError, "publish_execution_mode_mismatch"):
             validate_publish_snapshot(live_job, self.owner, "facebook")
 
 
@@ -217,15 +217,17 @@ class DryRunPublisherTests(PublisherFixture):
         self.assertNotIn("Facebook approved copy", repr(result))
         self.assertNotIn("https://news.example/story/1", repr(result))
 
-    def test_live_mode_is_rejected_before_credential_lookup(self):
+    def test_live_mode_requires_an_explicit_live_graph_client_before_credential_lookup(self):
+        called = []
         def forbidden_credential_lookup():
-            raise AssertionError("credential lookup must not happen in live mode")
-        publisher = FacebookPublisher(
-            forbidden_credential_lookup,
-            execution_mode="live",
-        )
-        with self.assertRaisesRegex(PublisherError, "live_execution_disabled"):
-            publisher.handle(self.jobs["facebook"], self.owner)
+            called.append(True)
+            raise AssertionError("credential lookup must not happen without a live graph client")
+        with self.assertRaisesRegex(PublisherError, "live_graph_client_required"):
+            FacebookPublisher(
+                forbidden_credential_lookup,
+                execution_mode="live",
+            )
+        self.assertEqual(called, [])
 
     def test_missing_page_scope_or_wrong_page_fails_permanently(self):
         bad_credential = MetaCredential(

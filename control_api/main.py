@@ -721,9 +721,51 @@ async def request_studio_approval(
         report.persistence_mode = "supabase"
         report.payload_fingerprint = canonical_payload_fingerprint(payload, draft.get("asset_url"))
         checked_at = datetime.now(timezone.utc)
-        approval = SupabaseStudioRepository(supabase).create_approval(
+        repository = SupabaseStudioRepository(supabase)
+        approval = repository.create_approval(
             owner_id, draft_id, payload, report, checked_at, draft.get("asset_url")
         )
+        if approval.get("status") == "pending":
+            targets = {item.value for item in payload.target_platforms}
+            publish_targets = {
+                "facebook": "facebook_news_publish",
+                "instagram": "instagram_reels_publish",
+            }
+            schedules = repository.list_schedules(owner_id)
+            selected_schedules = [
+                next(
+                    (
+                        row for row in schedules
+                        if row.get("owner_user_id") == owner_id
+                        and row.get("target_key") == publish_targets.get(platform)
+                    ),
+                    None,
+                )
+                for platform in sorted(targets)
+            ]
+            auto_modes = {
+                row.get("execution_mode")
+                for row in selected_schedules
+                if isinstance(row, dict)
+            }
+            can_auto_approve = (
+                targets
+                and targets.issubset({"facebook", "instagram"})
+                and len(selected_schedules) == len(targets)
+                and all(
+                    isinstance(row, dict)
+                    and row.get("enabled") is True
+                    and row.get("approval_mode") == "auto"
+                    and row.get("require_approval") is True
+                    for row in selected_schedules
+                )
+                and len(auto_modes) == 1
+                and next(iter(auto_modes), None) in {"dry_run", "live"}
+            )
+            if can_auto_approve:
+                automatic = repository.auto_approve_studio_approval(owner_id, str(approval["id"]))
+                if automatic.get("status") == "approved":
+                    approval = automatic
         return {"approval": approval, "preflight": report.model_dump(mode="json")}
     except HTTPException:
         raise
@@ -939,6 +981,13 @@ async def save_studio_automation_schedule(
     user, supabase = context
     if target_key not in {"facebook_news_generate", "facebook_news_publish", "instagram_reels_generate", "instagram_reels_publish"}:
         raise HTTPException(status_code=404, detail="\u0647\u062f\u0641 \u0627\u0644\u062c\u062f\u0648\u0644\u0629 \u063a\u064a\u0631 \u0645\u062f\u0639\u0648\u0645.")
+    publish_targets = {"facebook_news_publish", "instagram_reels_publish"}
+    if body.execution_mode == "live" and target_key not in publish_targets:
+        raise HTTPException(status_code=422, detail="LIVE is supported only for Facebook/Instagram publish targets.")
+    if body.approval_mode == "auto" and target_key not in publish_targets:
+        raise HTTPException(status_code=422, detail="Automatic approval is supported only for publish targets.")
+    if body.require_approval is not True:
+        raise HTTPException(status_code=422, detail="A recorded approval is required in both manual and automatic approval modes.")
     slots = [slot.model_dump(mode="json") for slot in body.schedule_slots]
     allowed_slots = AUTOMATION_SLOT_ALLOWLIST[target_key]
     if any(slot["local_time"] not in allowed_slots for slot in slots):
@@ -956,13 +1005,19 @@ async def save_studio_automation_schedule(
                 "p_target_key": target_key,
                 "p_enabled": body.enabled,
                 "p_execution_mode": body.execution_mode,
+                "p_approval_mode": body.approval_mode,
                 "p_require_approval": body.require_approval,
                 "p_timezone": body.timezone,
                 "p_schedule_slots": slots,
                 "p_next_run_at": next_run.isoformat() if next_run else None,
             }
         )
-        return {"schedule": saved, "timezone": body.timezone, "execution_mode": "dry_run"}
+        return {
+            "schedule": saved,
+            "timezone": body.timezone,
+            "execution_mode": body.execution_mode,
+            "approval_mode": body.approval_mode,
+        }
     except ScheduleTimezoneError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:

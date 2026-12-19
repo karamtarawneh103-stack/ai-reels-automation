@@ -15,6 +15,7 @@ from uuid import uuid4
 from control_api.studio_repository import InMemoryStudioRepository, SupabaseStudioRepository
 from workers.runner import (
     ERROR_CODE_PATTERN,
+    WorkerSafetyError,
     check_gate,
     main,
     run_job,
@@ -90,8 +91,14 @@ class FakeRepository:
         self.calls.append(("start", owner_user_id, job_id, fencing_token))
         return self.started
 
-    def finish_publish_job(self, owner_user_id, job_id, fencing_token, status, *, error_code=None):
-        self.calls.append(("finish", owner_user_id, job_id, fencing_token, status, error_code))
+    def finish_publish_job(
+        self, owner_user_id, job_id, fencing_token, status, *,
+        error_code=None, platform_media_id=None, platform_post_url=None,
+    ):
+        self.calls.append((
+            "finish", owner_user_id, job_id, fencing_token, status,
+            error_code, platform_media_id, platform_post_url,
+        ))
         return self.finish
 
 
@@ -244,10 +251,21 @@ class WorkerRunnerTests(unittest.TestCase):
         )
         self.assertFalse(result["needs_run"])
         self.assertEqual(result["due_targets"], [])
-        with self.assertRaisesRegex(Exception, "live_execution_disabled"):
+        live_gate = check_gate(
+            schedule_rows=rows,
+            owner_user_id=OWNER,
+            now=now,
+            automation_enabled=True,
+            ffmpeg_available=True,
+            execution_mode="live",
+        )
+        self.assertFalse(live_gate["needs_run"])
+        self.assertEqual(live_gate["due_targets"], [])
+        with self.assertRaisesRegex(Exception, "live_publish_targets_only"):
             run_slot(
                 FakeRepository(), OWNER, "11:30", now.date(), now, {},
-                execution_mode="live", allowed_owner_ids=(OWNER,),
+                execution_mode="live", allowed_owner_ids=(OWNER,), now=now,
+                target_key="facebook_news_generate",
             )
 
     def test_check_gate_reports_owner_slot_and_ffmpeg_need(self):
@@ -331,10 +349,19 @@ class WorkerRunnerTests(unittest.TestCase):
         with self.assertRaisesRegex(Exception, "timezone_required"):
             check_gate(now=datetime(2026, 12, 19, 7, 0))
 
-    def test_live_execution_is_rejected_before_repository_access(self):
+    def test_live_dispatch_cannot_run_a_dry_run_claimed_job(self):
         repo = FakeRepository()
-        with self.assertRaisesRegex(Exception, "live_execution_disabled"):
-            run_job(repo, OWNER, JOB_ID, {}, execution_mode="live")
+        called = []
+        with self.assertRaisesRegex(WorkerSafetyError, "live_execution_disabled"):
+            run_job(
+                repo,
+                OWNER,
+                JOB_ID,
+                {"facebook_news_generate": lambda _job: called.append("handler")},
+                execution_mode="live",
+                allowed_owner_ids=(OWNER,),
+            )
+        self.assertEqual(called, [])
         self.assertEqual(repo.calls, [])
 
     def test_dry_run_job_uses_reconcile_claim_start_finish(self):
@@ -523,7 +550,7 @@ class WorkerRunnerTests(unittest.TestCase):
         with contextlib.redirect_stdout(output):
             code = main(["--execution-mode", "live"])
         self.assertEqual(code, 2)
-        self.assertIn("live_execution_disabled", output.getvalue())
+        self.assertIn("live_mode_requires_manual_dispatch", output.getvalue())
 
 
 class WorkerRepositoryAdapterTests(unittest.TestCase):
@@ -771,10 +798,10 @@ class InMemoryWorkerRepositoryTests(unittest.TestCase):
         owner_b = "11111111-1111-4111-8111-111111111111"
         fixed = datetime(2026, 12, 19, 7, 0, tzinfo=ZoneInfo("Asia/Amman"))
         with patch.object(repo, "_now", return_value=fixed.astimezone(timezone.utc)):
-            def make_job(owner):
+            def make_job(owner, target="facebook_news_generate"):
                 schedule = repo.save_schedule({
                     "p_owner_user_id": owner,
-                    "p_target_key": "facebook_news_generate",
+                    "p_target_key": target,
                     "p_enabled": True,
                     "p_execution_mode": "dry_run",
                     "p_require_approval": True,
@@ -786,6 +813,13 @@ class InMemoryWorkerRepositoryTests(unittest.TestCase):
                 )["job_id"]
             job_a = make_job(OWNER)
             job_b = make_job(owner_b)
+            live_job = make_job(OWNER, "instagram_reels_generate")
+            live_row = next(row for row in repo._jobs if row["id"] == live_job)
+            live_row.update(
+                execution_mode="live",
+                status="publishing",
+                locked_until=(fixed.astimezone(timezone.utc) - timedelta(minutes=1)).isoformat(),
+            )
             self.assertIsNone(repo.claim_publish_job(owner_b, job_a))
             claimed_a = repo.claim_publish_job(OWNER, job_a)
             self.assertTrue(repo.mark_publish_job_started(OWNER, job_a, claimed_a["fencing_token"]))
@@ -797,14 +831,16 @@ class InMemoryWorkerRepositoryTests(unittest.TestCase):
                     job["locked_until"] = (
                         fixed.astimezone(timezone.utc) - timedelta(minutes=1)
                     ).isoformat()
-            self.assertEqual(repo.reconcile_stale_publish_jobs(OWNER), 1)
+            self.assertEqual(repo.reconcile_stale_publish_jobs(OWNER), 2)
             states = {
                 job["id"]: job["status"]
                 for job in repo._jobs
-                if job["id"] in {job_a, job_b}
+                if job["id"] in {job_a, job_b, live_job}
             }
         self.assertEqual(states[job_a], "failed_retryable")
+        self.assertEqual(states[live_job], "uncertain")
         self.assertEqual(states[job_b], "publishing")
+        self.assertIsNone(repo.claim_publish_job(OWNER, live_job))
 
     def test_inmemory_list_drafts_is_owner_scoped_and_returns_only_draft_status(self):
         repo = InMemoryStudioRepository()

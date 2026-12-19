@@ -1,13 +1,23 @@
-name: HT STUDIO Manual Automation (DRY_RUN)
+name: HT STUDIO Scheduled Automation
 
 on:
+  schedule:
+    - cron: "0 21 * * *"
+    - cron: "0 4 * * *"
+    - cron: "0 6 * * *"
+    - cron: "0 12 * * *"
+    - cron: "0 13 * * *"
+    - cron: "0 16 * * *"
+    - cron: "0 17 * * *"
+    - cron: "0 18 * * *"
   workflow_dispatch:
     inputs:
       mode:
-        description: Execution mode (live is intentionally unavailable)
+        description: Execution mode. LIVE is additionally gated by the owner's enabled schedule and recorded approval.
         type: choice
         options:
           - dry_run
+          - live
         default: dry_run
         required: true
       target_key:
@@ -22,7 +32,7 @@ on:
         default: all_due
         required: true
       allow_manual_window_override:
-        description: Allow already-approved publish jobs only, outside the 25-minute dispatch window
+        description: Allow already-approved DRY_RUN publish jobs only, outside the 25-minute dispatch window
         type: boolean
         default: false
         required: false
@@ -31,13 +41,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: ht-studio-automation-dry-run
+  group: ht-studio-automation
   cancel-in-progress: false
 
 jobs:
-  dry-run:
+  automation:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
@@ -64,17 +74,28 @@ jobs:
         id: gate
         shell: bash
         env:
-          MODE: ${{ inputs.mode }}
+          EVENT_NAME: ${{ github.event_name }}
+          DISPATCH_MODE: ${{ inputs.mode }}
           TARGET_KEY: ${{ inputs.target_key }}
           ALLOW_MANUAL_WINDOW_OVERRIDE: ${{ inputs.allow_manual_window_override }}
         run: |
           set -euo pipefail
+          if [[ "$EVENT_NAME" == "schedule" ]]; then
+            MODE="scheduled"
+            TARGET_KEY="all_due"
+            ALLOW_MANUAL_WINDOW_OVERRIDE="false"
+          else
+            MODE="$DISPATCH_MODE"
+            MODE="${MODE:-dry_run}"
+            TARGET_KEY="${TARGET_KEY:-all_due}"
+            ALLOW_MANUAL_WINDOW_OVERRIDE="${ALLOW_MANUAL_WINDOW_OVERRIDE:-false}"
+          fi
           args=(--check-gate --mode "$MODE" --target-key "$TARGET_KEY")
           if [[ "$ALLOW_MANUAL_WINDOW_OVERRIDE" == "true" ]]; then
             args+=(--allow-manual-window-override)
           fi
           python -m workers.runner "${args[@]}" | tee "$RUNNER_TEMP/ht-studio-gate.json"
-          python - "$RUNNER_TEMP/ht-studio-gate.json" <<'PY'
+          python - "$RUNNER_TEMP/ht-studio-gate.json" "$MODE" <<'PY'
           import json
           import os
           import sys
@@ -84,6 +105,7 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
               stream.write(f"needs_run={str(bool(result.get('needs_run'))).lower()}\n")
               stream.write(f"needs_ffmpeg={str(bool(result.get('needs_ffmpeg'))).lower()}\n")
+              stream.write(f"mode={sys.argv[2]}\n")
           PY
 
       - name: Install FFmpeg only when required
@@ -92,15 +114,23 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg
 
-      - name: Run owner-scoped DRY_RUN jobs
+      - name: Run owner-scoped jobs
         if: ${{ steps.gate.outputs.needs_run == 'true' }}
         shell: bash
         env:
-          MODE: ${{ inputs.mode }}
+          MODE: ${{ steps.gate.outputs.mode }}
+          EVENT_NAME: ${{ github.event_name }}
           TARGET_KEY: ${{ inputs.target_key }}
           ALLOW_MANUAL_WINDOW_OVERRIDE: ${{ inputs.allow_manual_window_override }}
         run: |
           set -euo pipefail
+          if [[ "$EVENT_NAME" == "schedule" ]]; then
+            TARGET_KEY="all_due"
+            ALLOW_MANUAL_WINDOW_OVERRIDE="false"
+          else
+            TARGET_KEY="${TARGET_KEY:-all_due}"
+            ALLOW_MANUAL_WINDOW_OVERRIDE="${ALLOW_MANUAL_WINDOW_OVERRIDE:-false}"
+          fi
           args=(--run --mode "$MODE" --target-key "$TARGET_KEY")
           if [[ "$ALLOW_MANUAL_WINDOW_OVERRIDE" == "true" ]]; then
             args+=(--allow-manual-window-override)

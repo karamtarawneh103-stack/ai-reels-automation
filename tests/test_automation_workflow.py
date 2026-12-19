@@ -95,11 +95,10 @@ def handler_factory(_repository, _owner_id, due_targets):
 
 
 class WorkflowYamlTests(unittest.TestCase):
-    def test_workflow_is_dispatch_only_dry_run_and_uses_exact_secrets(self):
+    def test_workflow_has_exact_schedule_dispatch_modes_and_secret_allowlist(self):
         self.assertTrue(WORKFLOW_PATH.is_file())
         source = WORKFLOW_PATH.read_text(encoding="utf-8")
-        self.assertNotRegex(source, r"(?m)^\s*(schedule|push|pull_request):")
-        self.assertNotRegex(source, r"(?m)^\s*schedule:")
+        self.assertNotRegex(source, r"(?m)^\s*(push|pull_request):")
         self.assertNotRegex(source, r"(?i)PERSONAL_ACCESS_TOKEN|GH_TOKEN|GITHUB_TOKEN")
         self.assertNotRegex(source, r"(?i)AGNES|PIXABAY|PEXELS|YOUTUBE")
         self.assertNotIn("validate.yml", source)
@@ -114,20 +113,30 @@ class WorkflowYamlTests(unittest.TestCase):
         })
         self.assertEqual(variable_refs, {"HT_STUDIO_ALLOWED_USER_IDS"})
 
+        expected_crons = [
+            "0 21 * * *", "0 4 * * *", "0 6 * * *", "0 12 * * *",
+            "0 13 * * *", "0 16 * * *", "0 17 * * *", "0 18 * * *",
+        ]
         if yaml is None:
-            self.assertRegex(source, r"(?m)^on:\s*\n\s+workflow_dispatch:")
-            self.assertIn("options:\n          - dry_run", source)
+            self.assertIn("workflow_dispatch:", source)
+            self.assertIn("options:\n          - dry_run\n          - live", source)
+            self.assertIn("default: dry_run", source)
+            self.assertIn("timeout-minutes: 20", source)
             self.assertIn("cancel-in-progress: false", source)
             self.assertIn("contents: read", source)
             self.assertIn("needs_run == 'true' && steps.gate.outputs.needs_ffmpeg == 'true'", source)
+            for cron in expected_crons:
+                self.assertIn(f'cron: "{cron}"', source)
             self.assertIn("python -m workers.runner", source)
             return
 
         workflow = yaml.load(source, Loader=yaml.BaseLoader)
-        self.assertEqual(set(workflow["on"]), {"workflow_dispatch"})
+        self.assertEqual(set(workflow["on"]), {"schedule", "workflow_dispatch"})
+        self.assertEqual([item["cron"] for item in workflow["on"]["schedule"]], expected_crons)
         inputs = workflow["on"]["workflow_dispatch"]["inputs"]
         self.assertEqual(inputs["mode"]["type"], "choice")
-        self.assertEqual(inputs["mode"]["options"], ["dry_run"])
+        self.assertEqual(inputs["mode"]["options"], ["dry_run", "live"])
+        self.assertEqual(inputs["mode"]["default"], "dry_run")
         self.assertEqual(inputs["target_key"]["options"], [
             "all_due",
             "facebook_news_generate",
@@ -138,21 +147,21 @@ class WorkflowYamlTests(unittest.TestCase):
         self.assertEqual(inputs["allow_manual_window_override"]["type"], "boolean")
         self.assertEqual(inputs["allow_manual_window_override"]["default"], "false")
         self.assertEqual(workflow["permissions"], {"contents": "read"})
-        self.assertEqual(workflow["concurrency"]["group"], "ht-studio-automation-dry-run")
         self.assertEqual(workflow["concurrency"]["cancel-in-progress"], "false")
+        self.assertEqual(workflow["jobs"]["automation"]["timeout-minutes"], "20")
 
-        job = workflow["jobs"]["dry-run"]
-        self.assertEqual(job["timeout-minutes"], "10")
+        job = workflow["jobs"]["automation"]
         self.assertEqual(job["env"]["SUPABASE_URL"], "${{ secrets.SUPABASE_URL }}")
         setup = next(step for step in job["steps"] if step.get("uses", "").startswith("actions/setup-python"))
         self.assertEqual(setup["with"]["python-version"], "3.11")
         self.assertEqual(setup["with"]["cache"], "pip")
         gate = next(step for step in job["steps"] if step.get("id") == "gate")
         self.assertIn("--check-gate", gate["run"])
+        self.assertIn('MODE="scheduled"', gate["run"])
         ffmpeg = next(step for step in job["steps"] if "FFmpeg" in step.get("name", ""))
         self.assertIn("needs_run == 'true'", ffmpeg["if"])
         self.assertIn("needs_ffmpeg == 'true'", ffmpeg["if"])
-        run = next(step for step in job["steps"] if step.get("name") == "Run owner-scoped DRY_RUN jobs")
+        run = next(step for step in job["steps"] if step.get("name") == "Run owner-scoped jobs")
         self.assertIn("--run", run["run"])
         self.assertIn("--mode", run["run"])
 
