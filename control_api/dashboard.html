@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#101827"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet"><title>HT STUDIO | لوحة التحكم</title>
-<link rel="stylesheet" href="/static/css/app.css?v=31"></head>
+<link rel="stylesheet" href="/static/css/app.css?v=40"></head>
 <body>
 <div class="opening-screen" id="openingScreen" aria-label="HT STUDIO">
   <div class="opening-text">إبداعنا يبدأ<br>حيث تنتهي الواقعية</div>
@@ -36,7 +36,7 @@
       <div class="auth-about"><span>ABOUT HT STUDIO PRODUCT DEVELOPMENT</span><p>منصة موحّدة لإدارة المحتوى والعمليات الرقمية عبر منصات التواصل.</p></div>
     </section>
     <section class="auth-login-panel">
-      <div class="auth-brand"><img id="authLogo" alt="HT STUDIO"><div><strong>HT STUDIO</strong><span>OPERATIONS STUDIO</span></div></div>
+      <div class="auth-brand"><span class="auth-logo-wrap"><img id="authLogo" alt="HT STUDIO"><i class="auth-logo-blemish-cover" aria-hidden="true"></i></span><div><strong>HT STUDIO</strong><span>OPERATIONS STUDIO</span></div></div>
       <div id="authLoginMount"></div>
       <div id="authRecovery" class="auth-recovery hidden">
         <h2>تعيين كلمة مرور جديدة</h2><label for="newPassword">كلمة المرور الجديدة</label><input id="newPassword" type="password" autocomplete="new-password" minlength="8">
@@ -81,7 +81,7 @@
 <section id="dashboard" class="workspace-section hidden">
 <div class="section-head"><div><h2>مركز التحكم</h2><p class="sub">إدارة الحسابات والقنوات المرتبطة من مكان واحد.</p></div><div class="row"><span id="userLabel" class="muted"></span><button class="secondary" id="refreshBtn">تحديث البيانات</button><button class="secondary" id="logoutBtn">تسجيل الخروج</button></div></div>
 <section class="card home-focus-card" aria-labelledby="homeFocusTitle">
-  <div class="home-focus-copy"><div class="eyebrow">YOUR NEXT STEP</div><h3 id="homeFocusTitle">تابع عملك من حيث توقفت</h3><p id="homeDraftSummary" class="home-draft-summary">جارٍ قراءة المسودات المحلية…</p><span class="home-local-note">حفظ محلي — لا نشر تلقائي</span></div>
+  <div class="home-focus-copy"><div class="eyebrow">YOUR NEXT STEP</div><h3 id="homeFocusTitle">تابع عملك من حيث توقفت</h3><p id="homeDraftSummary" class="home-draft-summary">جارٍ قراءة المسودات المحفوظة…</p><span class="home-local-note">حفظ على الخادم — النشر الحي غير مفعّل</span></div>
   <button id="homeDraftAction" type="button">إنشاء منشور</button>
 </section>
 <section class="home-accounts" aria-label="ملخص حالة الحسابات">
@@ -92,7 +92,7 @@
     <a class="home-platform" href="#accounts"><span class="home-platform-name">Instagram</span><strong id="homeInstagramStatus">غير مرتبط</strong></a>
   </div>
 </section>
-<section class="card home-upcoming-card"><div><div class="eyebrow">LOCAL PLANNING</div><h3>أقرب موعد محفوظ</h3><p id="homeUpcomingSummary">لا توجد مواعيد محلية محفوظة.</p></div><a href="#calendar">فتح التقويم</a></section>
+<section class="card home-upcoming-card"><div><div class="eyebrow">SERVER PLANNING</div><h3>أقرب موعد محفوظ</h3><p id="homeUpcomingSummary">لا توجد مواعيد محلية محفوظة.</p></div><a href="#calendar">فتح التقويم</a></section>
 <div id="dataError" class="alert" role="alert"></div>
 </section>
 <section id="accounts" class="workspace-section hidden">
@@ -116,13 +116,11 @@
 <div id="contentItems"><div class="empty">اختر منصة لعرض المحتوى.</div></div><div class="pager" id="contentPager"></div></div>
 </section>
 <section id="studio" class="workspace-section hidden">
-<div class="section-head"><div><div class="eyebrow">CREATE / COMPOSE</div><h2>استوديو المحتوى</h2><p class="sub">إعداد المحتوى المركزي وتخصيص نسخ مستقلة لكل منصة.</p></div><span class="phase-chip">محرر محلي · بدون نشر</span></div>
+<div class="section-head"><div><div class="eyebrow">CREATE / COMPOSE</div><h2>استوديو المحتوى</h2><p class="sub">إعداد المحتوى المركزي وتخصيص نسخ مستقلة لكل منصة.</p></div><span class="phase-chip">حفظ على الخادم · DRY_RUN فقط</span></div>
 <div class="studio-workbench">
   <div class="studio-editor card">
-    <div class="studio-card-head"><div><div class="eyebrow">EDITOR / SOURCE</div><h3>محرر المحتوى</h3><p class="sub">اكتب المحتوى بنفسك، ثم خصّص نسخة لكل منصة.</p></div><span id="studioSaveState" class="state-label">مسودة محلية فقط</span></div>
-    <label class="studio-field">عنوان داخلي للمسودة<input id="studioDraftTitle" maxlength="120" placeholder="اسم اختياري لتسهيل العثور على المسودة"></label>
-    <label class="studio-field">النص الأساسي<textarea id="studioMasterText" rows="5" maxlength="20000" placeholder="اكتب النص الأساسي هنا…"></textarea><small><span id="studioMasterCount">0</span> / 20,000</small></label>
-    <label class="studio-field">موعد مقترح (اختياري، حسب توقيت جهازك)<input id="studioScheduleFor" class="datetime-input" type="datetime-local" dir="ltr"></label>
+    <div class="studio-card-head"><div><div class="eyebrow">EDITOR / SOURCE</div><h3>محرر المحتوى</h3><p class="sub">اكتب المحتوى بنفسك، ثم خصّص نسخة لكل منصة.</p></div><span id="studioSaveState" class="state-label">لم تُحفظ بعد</span></div>
+    <label class="studio-field">موعد مقترح (اختياري، حسب توقيت عمّان)<input id="studioScheduleFor" class="datetime-input" type="datetime-local" dir="ltr"></label>
     <div id="studioCapabilities" class="studio-capabilities" aria-live="polite">جارٍ تحميل حالة الاتصالات الفعلية…</div>
     <fieldset class="studio-platforms"><legend>المنصات المستهدفة</legend><label><input type="checkbox" name="studioPlatform" value="youtube"> YouTube</label><label><input type="checkbox" name="studioPlatform" value="facebook"> Facebook</label><label><input type="checkbox" name="studioPlatform" value="instagram"> Instagram</label></fieldset>
     <div class="studio-variants">
@@ -139,27 +137,28 @@
     <div class="studio-media-panel"><div class="eyebrow">MEDIA LIBRARY</div><h3>رفع الصور والفيديوهات</h3><p class="sub">ارفع ملفاً واحداً حتى 50 MB. يُخزّن في مكتبة خاصة ولا يصبح رابطاً عاماً.</p><div class="studio-upload-row"><label class="studio-field">اختر صورة أو فيديو<input id="studioMediaFile" type="file" accept="image/jpeg,image/png,video/mp4,video/quicktime"></label><button id="studioMediaUpload" type="button" class="secondary">رفع إلى المكتبة</button></div><div id="studioMediaPreview" class="studio-media-preview" aria-live="polite"></div><div class="studio-fields">
       <label class="studio-field">نوع الوسيط<select id="studioMediaType"><option value="none">بدون وسيط</option><option value="image">صورة</option><option value="video">فيديو</option><option value="carousel">مجموعة صور</option></select></label><label class="studio-field">رابط الوسيط العام HTTPS<input id="studioMediaUrl" type="url" placeholder="https://"></label><label class="studio-field">MIME Type<input id="studioMediaMime" placeholder="image/jpeg أو video/mp4"></label><label class="studio-field">الحجم MB<input id="studioMediaSize" type="number" min="0" step="0.1"></label><label class="studio-field">المدة بالثواني<input id="studioMediaDuration" type="number" min="0.1" step="0.1"></label><label class="studio-field">نسبة العرض إلى الارتفاع<input id="studioMediaAspect" type="number" min="0.1" step="0.01"></label><label class="studio-field">عدد عناصر Carousel<input id="studioMediaItems" type="number" min="2" max="10" step="1"></label>
     </div><p class="studio-local-note">حالة الوسيط: <strong id="studioMediaState">لم يُحدّد وسيط</strong> · تحفظ المسودة معرّف الملف فقط.</p></div>
-    <div class="studio-actions"><button id="studioNewDraft" class="secondary" type="button">مسودة جديدة</button><button id="studioSaveDraft" type="button">حفظ محلي</button><button id="studioDeleteDraft" class="danger" type="button" disabled>حذف المسودة</button><button id="studioPreflight" class="secondary" type="button" disabled>فحص جاهزية المنشور</button><button id="studioExportDrafts" class="secondary" type="button">تصدير JSON</button><label class="studio-import-button">استيراد JSON<input id="studioImportDrafts" type="file" accept="application/json,.json" hidden></label></div><div id="studioPreflightResult" class="studio-preflight-result" aria-live="polite"></div>
+    <div class="studio-actions"><button id="studioNewDraft" class="secondary" type="button">مسودة جديدة</button><button id="studioSaveDraft" type="button">حفظ ومزامنة</button><button id="studioDeleteDraft" class="danger" type="button" disabled>حذف المسودة</button><button id="studioPreflight" class="secondary" type="button" disabled>فحص جاهزية المنشور</button><button id="studioExportDrafts" class="secondary" type="button">تصدير JSON</button><label class="studio-import-button">استيراد JSON<input id="studioImportDrafts" type="file" accept="application/json,.json" hidden></label></div><div id="studioPreflightResult" class="studio-preflight-result" aria-live="polite"></div>
   </div>
   <aside class="studio-side">
     <section class="card studio-preview-card"><div class="studio-card-head"><div><div class="eyebrow">LIVE PREVIEW</div><h3>المعاينات الحية</h3></div><span class="state-label">محاكاة واجهة فقط</span></div><div class="studio-preview-tabs"><button type="button" class="secondary active" data-preview="youtube">YouTube</button><button type="button" class="secondary" data-preview="facebook">Facebook</button><button type="button" class="secondary" data-preview="instagram">Instagram</button></div><div class="studio-preview-modes"><button type="button" class="secondary active" data-preview-mode="mobile">هاتف</button><button type="button" class="secondary" data-preview-mode="desktop">سطح المكتب</button></div><div id="studioPreview" class="studio-preview"><div class="empty">اختر منصة واكتب محتواك لعرض المعاينة.</div></div><p class="studio-preview-disclaimer">المعاينات تقريبية لتنظيم المحتوى وليست مطابقة 1:1 لتطبيقات المنصات. رابط الوسائط العام إقرار يدوي؛ لم نتحقق شبكياً من إمكانية الوصول إليه أو من قدرة خوادم المنصة على جلبه.</p></section>
-    <section class="card studio-drafts-card"><div class="studio-card-head"><div><div class="eyebrow">LOCAL LIBRARY</div><h3>المسودات المحلية</h3><p class="sub">تُحفظ على هذا المتصفح فقط.</p></div><span id="studioDraftCount" class="state-label">0</span></div><div id="studioDraftList" class="studio-draft-list"><div class="empty">لا توجد مسودات محفوظة.</div></div></section>
+    <section class="card studio-drafts-card"><div class="studio-card-head"><div><div class="eyebrow">DRAFT LIBRARY</div><h3>المسودات المحفوظة</h3><p class="sub">تُحفظ على الخادم، مع نسخة محلية مؤقتة عند تعذر الاتصال.</p></div><span id="studioDraftCount" class="state-label">0</span></div><div id="studioDraftList" class="studio-draft-list"><div class="empty">لا توجد مسودات محفوظة.</div></div></section>
   </aside>
 </div></section>
 <section id="calendar" class="workspace-section hidden">
-  <div class="section-head"><div><div class="eyebrow">PLAN / SCHEDULE</div><h2>التقويم والجدولة</h2><p class="sub">عرض المسودات المحفوظة ذات المواعيد المحددة، حسب توقيت جهازك.</p></div><span class="phase-chip">جدولة محلية · لا تنفيذ تلقائي</span></div>
+<div class="section-head"><div><div class="eyebrow">PLAN / SCHEDULE</div><h2>التقويم والجدولة</h2><p class="sub">عرض المسودات المحفوظة على الخادم ومواعيد التشغيل حسب توقيت عمّان.</p></div><span class="phase-chip">جدولة موحّدة · DRY_RUN</span></div>
   <div class="calendar-layout">
     <section class="card calendar-card"><div class="calendar-toolbar"><button id="calendarPrev" class="secondary" type="button" aria-label="الشهر السابق">‹</button><h3 id="calendarMonthLabel">التقويم</h3><button id="calendarNext" class="secondary" type="button" aria-label="الشهر التالي">›</button></div><div class="calendar-weekdays"><span>الأحد</span><span>الإثنين</span><span>الثلاثاء</span><span>الأربعاء</span><span>الخميس</span><span>الجمعة</span><span>السبت</span></div><div id="calendarGrid" class="calendar-grid"><div class="empty">لا توجد مواعيد محفوظة.</div></div></section>
     <aside class="card calendar-upcoming"><div class="eyebrow">UPCOMING SCHEDULE</div><h3>المواعيد القادمة</h3><div id="calendarUpcoming"><div class="empty">لا توجد مسودات مجدولة.</div></div></aside>
   </div>
-  <p class="workflow-disclaimer">المواعيد محفوظة محلياً في هذا المتصفح فقط. لا توجد خدمة جدولة تلقائية أو اتصال بخدمة نشر، ولن يُنشر أي محتوى من هذا التقويم.</p>
+  <section class="card automation-schedules-card"><div class="studio-card-head"><div><div class="eyebrow">AUTOMATION / CONTROL PLANE</div><h3>حالة برامج النشر التلقائي</h3><p class="sub">Facebook News Generator/Publisher | Instagram Reels Generator/Publisher</p></div><button id="workflowRefresh" class="secondary" type="button">تحديث الحالة</button></div><div id="automationScheduleList"><div class="empty">جارٍ تحميل حالة الجداول من الخادم…</div></div><div class="automation-job-heading"><h4>آخر المهام والنتائج</h4><span class="muted">آخر 20 مهمة</span></div><div id="publishJobList"><div class="empty">لا توجد مهام محفوظة.</div></div></section>
+  <p class="workflow-disclaimer">المسودات والموافقات وسجل المهام محفوظة في Supabase. الجداول لا تنفذ نشراً حياً في هذه المرحلة؛ وضع التنفيذ الحالي DRY_RUN فقط حتى اكتمال ربط العامل واختبار تطبيقي Facebook وInstagram واعتماد التفعيل النهائي.</p>
 </section>
 <section id="queue" class="workspace-section hidden">
   <div class="section-head"><div><div class="eyebrow">OPERATIONS / APPROVALS</div><h2>الموافقات والطابور</h2><p class="sub">بوابة موافقة صريحة قبل أي محاكاة؛ لا توجد عملية نشر حي.</p></div><span class="phase-chip">موافقة صريحة · Dry Run فقط</span></div>
   <div class="workflow-stats"><article class="card workflow-stat"><span>بانتظار الموافقة</span><strong id="workflowPendingCount">0</strong></article><article class="card workflow-stat"><span>تمت الموافقة</span><strong id="workflowApprovedCount">0</strong></article><article class="card workflow-stat"><span>محاكاة مكتملة</span><strong id="workflowDryRunCount">0</strong></article></div>
   <section class="card workflow-queue-card"><div class="studio-card-head"><div><div class="eyebrow">APPROVAL GATE</div><h3>طلبات الموافقة</h3><p class="sub">لا يظهر طلب هنا إلا بعد حفظ المسودة واجتياز فحوص المحاكاة والاتصال لكل منصة.</p></div></div><p id="workflowStorageNotice" class="workflow-storage-notice" aria-live="polite"></p><div id="approvalQueue"><div class="empty">لا توجد طلبات موافقة.</div></div></section>
-  <section class="card workflow-events-card"><div class="eyebrow">AUDIT / EVENT LOG</div><h3>سجل الأحداث المحلي</h3><div id="workflowEventLog"><div class="empty">لا توجد أحداث مسجلة.</div></div></section>
-  <p class="workflow-disclaimer">كل الموافقات والطابور وسجل الأحداث محفوظة محلياً لهذا المستخدم على هذا المتصفح فقط. يمكن طلب موافقة للمحاكاة فقط بعد اجتياز فحوص المحتوى والاتصال؛ نقص صلاحيات النشر الحي لا يمنع المحاكاة. صلاحية نتيجة فحص جاهزية المنشور خمس عشرة دقيقة وتتطلب إعادة الفحص بعدها أو عند تغيير المحتوى أو رابط الوسيط. Dry Run يستدعي محرك HT STUDIO الداخلي فقط؛ لا يتصل بمنصات خارجية، ولا يكتب في قاعدة البيانات، ولا ينشر محتوى.</p>
+  <section class="card workflow-events-card"><div class="eyebrow">AUDIT / EVENT LOG</div><h3>سجل الأحداث على الخادم</h3><div id="workflowEventLog"><div class="empty">لا توجد أحداث مسجلة.</div></div></section>
+  <p class="workflow-disclaimer">كل الموافقات والطابور وسجل الأحداث محفوظة في Supabase ومقيدة بمالك الحساب. يعيد الخادم فحص الجاهزية عند الاعتماد. Dry Run يستدعي محرك HT STUDIO الداخلي فقط؛ لا يتصل بمنصات خارجية ولا ينفذ نشراً حياً. صلاحية فحص الجاهزية خمس عشرة دقيقة.</p>
 </section><section id="about" class="info-section"><div class="card"><div class="eyebrow">ABOUT HT STUDIO</div><h2>عن HT STUDIO</h2><p>مساحة موحّدة لمتابعة حساباتك ومحتواك عبر المنصات المتصلة، مع عرض البيانات التي توفرها الحسابات المرتبطة فعلياً. تبقى صلاحيات النشر وإدارة المحتوى خارج نطاق هذا الإصدار الأولي.</p></div></section>
 <section id="developing" class="info-section"><div class="card"><div class="eyebrow">PRODUCT DEVELOPMENT</div><h2>التطوير والتحسين</h2><p>يُطوَّر HT STUDIO على مراحل، مع التركيز على موثوقية الاتصالات، وضوح الإحصاءات، وتجربة استخدام متناسقة على الحاسوب والهاتف.</p><ul><li>لوحة موحّدة للحسابات المتصلة.</li><li>مكتبة محتوى مستقلة لكل منصة.</li><li>تحسينات مستمرة على العرض والتشغيل وإدارة الحسابات.</li></ul><p class="muted">الإصدار الحالي: إصدار أولي · لا توجد عمليات نشر محتوى من هذه اللوحة.</p></div></section>
 <footer id="contact" class="site-footer">
@@ -200,5 +199,5 @@
 </footer>
 <button id="backToTop" aria-label="العودة إلى أعلى الصفحة" title="العودة إلى الأعلى">↑</button></main></div></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="/static/js/studio_drafts.js?v=5"></script><script src="/static/js/studio_previews.js?v=5"></script><script src="/static/js/studio_payload.js?v=6"></script><script src="/static/js/studio_composer.js?v=24"></script><script src="/static/js/studio_workflow.js?v=15"></script><script src="/static/js/app.js?v=23"></script>
+<script src="/static/js/studio_drafts.js?v=7"></script><script src="/static/js/studio_previews.js?v=5"></script><script src="/static/js/studio_payload.js?v=6"></script><script src="/static/js/studio_composer.js?v=25"></script><script src="/static/js/studio_workflow.js?v=16"></script><script src="/static/js/app.js?v=25"></script>
 </body></html>

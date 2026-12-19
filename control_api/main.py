@@ -5,6 +5,7 @@ Read-only account status API. Platform credentials remain server-side.
 from __future__ import annotations
 
 import logging
+import hashlib
 import os
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -23,8 +24,20 @@ from .provider_verification import verify_instagram_unified_assets, verify_meta_
 from .token_vault import TokenVault
 from .account_verification import invalidate_verification_cache, verify_account_connection
 from .preflight import build_platform_capabilities, evaluate_studio_preflight
-from .studio_models import StudioPostPayload
+from .studio_models import (
+    StudioPostPayload,
+    StudioDraftUpsert,
+    StudioApprovalDecision,
+    StudioAutomationScheduleUpdate,
+)
 from .studio_simulation import build_studio_simulation
+from .studio_repository import SupabaseStudioRepository
+from .studio_fingerprint import canonical_payload_fingerprint
+from .schedule_timezone import (
+    ScheduleTimezoneError,
+    next_local_run_for_slots,
+    ensure_no_seasonal_offset,
+)
 from .studio_media import (
     StudioMediaUploadRequest,
     classify_storage_remove_result,
@@ -142,7 +155,15 @@ def get_authenticated_context(request: Request) -> tuple[Any, Client]:
 @app.get("/", include_in_schema=False)
 async def dashboard() -> FileResponse:
     """Serve the browser-based HT STUDIO control dashboard."""
-    return FileResponse(Path(__file__).with_name("dashboard.html"), media_type="text/html")
+    return FileResponse(
+        Path(__file__).with_name("dashboard.html"),
+        media_type="text/html",
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
+    )
 
 
 @app.get("/health", tags=["system"])
@@ -550,6 +571,7 @@ async def studio_capabilities(
 @app.post("/api/v1/studio/preflight", tags=["studio"])
 async def studio_preflight(
     payload: StudioPostPayload,
+    request: Request,
     context: tuple[Any, Client] = Depends(get_authenticated_context),
 ) -> dict[str, Any]:
     """Validate content and actual owner-scoped scopes; never writes or publishes."""
@@ -557,7 +579,11 @@ async def studio_preflight(
     try:
         await _validate_studio_media_asset(supabase, str(user.id), payload)
         connections = await _load_studio_connections(supabase, str(user.id))
-        return evaluate_studio_preflight(payload, connections).model_dump(mode="json")
+        report = evaluate_studio_preflight(payload, connections)
+        report.payload_fingerprint = canonical_payload_fingerprint(
+            payload, request.headers.get("X-Studio-Asset-Url")
+        )
+        return report.model_dump(mode="json")
     except HTTPException:
         raise
     except Exception as exc:
@@ -582,6 +608,404 @@ async def studio_dry_run(
         logger.error("Studio dry-run simulation failed: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="Unable to complete studio simulation.") from exc
 
+
+@app.get("/api/v1/studio/drafts", tags=["studio-drafts"])
+async def list_studio_drafts(
+    response: Response,
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """List only the authenticated owner's durable, non-archived drafts."""
+    user, supabase = context
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        items = SupabaseStudioRepository(supabase).list_drafts(str(user.id))
+        return {"items": items, "persistence_mode": "supabase"}
+    except Exception as exc:
+        logger.error("Studio draft list failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="\u062a\u0639\u0630\u0631 \u062a\u062d\u0645\u064a\u0644 \u0627\u0644\u0645\u0633\u0648\u062f\u0627\u062a \u0627\u0644\u0645\u062d\u0641\u0648\u0638\u0629.") from exc
+
+
+@app.post("/api/v1/studio/drafts", tags=["studio-drafts"])
+async def save_studio_draft(
+    body: StudioDraftUpsert,
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """Persist an owner-scoped draft through the audited database RPC."""
+    user, supabase = context
+    try:
+        await _validate_studio_media_asset(supabase, str(user.id), body.payload)
+        saved = SupabaseStudioRepository(supabase).save_draft(
+            str(user.id),
+            body.model_dump(mode="json"),
+        )
+        return {"draft": saved, "persistence_mode": "supabase"}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error("Studio draft save failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="\u062a\u0639\u0630\u0631 \u062d\u0641\u0638 \u0627\u0644\u0645\u0633\u0648\u062f\u0629 \u0641\u064a \u0642\u0627\u0639\u062f\u0629 \u0627\u0644\u0628\u064a\u0627\u0646\u0627\u062a.") from exc
+
+
+@app.delete("/api/v1/studio/drafts/{draft_id}", tags=["studio-drafts"])
+async def archive_studio_draft(
+    draft_id: str,
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """Archive a draft without physically deleting its audit or media references."""
+    user, supabase = context
+    try:
+        archived = SupabaseStudioRepository(supabase).archive_draft(str(user.id), draft_id)
+        if not archived:
+            raise HTTPException(status_code=404, detail="\u0627\u0644\u0645\u0633\u0648\u062f\u0629 \u063a\u064a\u0631 \u0645\u0648\u062c\u0648\u062f\u0629 \u0623\u0648 \u0645\u0624\u0631\u0634\u0641\u0629 \u0645\u0633\u0628\u0642\u0627\u064b.")
+        return {"id": draft_id, "status": "archived"}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error("Studio draft archive failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="\u062a\u0639\u0630\u0631 \u0623\u0631\u0634\u0641\u0629 \u0627\u0644\u0645\u0633\u0648\u062f\u0629.") from exc
+
+
+@app.get("/api/v1/studio/approvals", tags=["studio-workflow"])
+async def list_studio_approvals(
+    response: Response,
+    draft_id: str | None = None,
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """List the owner's durable approval state and history."""
+    user, supabase = context
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        items = SupabaseStudioRepository(supabase).list_approvals(str(user.id), draft_id)
+        return {"items": items}
+    except Exception as exc:
+        logger.error("Studio approval list failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="\u062a\u0639\u0630\u0631 \u062a\u062d\u0645\u064a\u0644 \u0633\u062c\u0644 \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0627\u062a.") from exc
+
+
+@app.post("/api/v1/studio/drafts/{draft_id}/approval", tags=["studio-workflow"])
+async def request_studio_approval(
+    draft_id: str,
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """Re-run server-side preflight and create an approval for the exact saved revision."""
+    user, supabase = context
+    owner_id = str(user.id)
+    try:
+        result = (
+            supabase.table("studio_drafts")
+            .select("id,payload,asset_url,media_asset_id,payload_fingerprint,status")
+            .eq("id", draft_id)
+            .eq("owner_user_id", owner_id)
+            .eq("status", "draft")
+            .limit(1)
+            .execute()
+        )
+        rows = getattr(result, "data", None) or []
+        if len(rows) != 1:
+            raise HTTPException(status_code=404, detail="\u0627\u0644\u0645\u0633\u0648\u062f\u0629 \u063a\u064a\u0631 \u0645\u0648\u062c\u0648\u062f\u0629 \u0623\u0648 \u0645\u0624\u0631\u0634\u0641\u0629.")
+        draft = rows[0]
+        if draft.get("payload_fingerprint") != approval.get("payload_fingerprint"):
+            repository.complete_dry_run(owner_id, approval_id, "stale-revision")
+            raise HTTPException(status_code=409, detail="????? ??????? ??? ????????? ????? ????? ??? ????? ????????.")
+        payload = StudioPostPayload.model_validate(draft["payload"])
+        if payload.scheduled_for is None:
+            raise HTTPException(status_code=422, detail="\u062d\u062f\u062f \u0645\u0648\u0639\u062f\u0627\u064b \u0645\u0633\u062a\u0642\u0628\u0644\u064a\u0627\u064b \u0642\u0628\u0644 \u0637\u0644\u0628 \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629.")
+        await _validate_studio_media_asset(supabase, owner_id, payload)
+        connections = await _load_studio_connections(supabase, owner_id)
+        report = evaluate_studio_preflight(payload, connections)
+        if report.overall_status != "ready_for_dry_run":
+            raise HTTPException(
+                status_code=422,
+                detail={"message": "\u0627\u0644\u0645\u0633\u0648\u062f\u0629 \u063a\u064a\u0631 \u062c\u0627\u0647\u0632\u0629 \u0644\u0644\u0645\u0648\u0627\u0641\u0642\u0629.", "preflight": report.model_dump(mode="json")},
+            )
+        report.persistence_mode = "supabase"
+        report.payload_fingerprint = canonical_payload_fingerprint(payload, draft.get("asset_url"))
+        checked_at = datetime.now(timezone.utc)
+        approval = SupabaseStudioRepository(supabase).create_approval(
+            owner_id, draft_id, payload, report, checked_at, draft.get("asset_url")
+        )
+        return {"approval": approval, "preflight": report.model_dump(mode="json")}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error("Studio approval request failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="\u062a\u0639\u0630\u0631 \u0625\u0646\u0634\u0627\u0621 \u0637\u0644\u0628 \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629.") from exc
+
+
+@app.post("/api/v1/studio/approvals/{approval_id}/decision", tags=["studio-workflow"])
+async def decide_studio_approval(
+    approval_id: str,
+    body: StudioApprovalDecision,
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """Approve only a current, recently preflighted revision; rejection remains available."""
+    user, supabase = context
+    owner_id = str(user.id)
+    try:
+        repository = SupabaseStudioRepository(supabase)
+        approval = repository.get_approval(owner_id, approval_id)
+        if approval is None:
+            raise HTTPException(status_code=404, detail="\u0637\u0644\u0628 \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629 \u063a\u064a\u0631 \u0645\u0648\u062c\u0648\u062f.")
+        checked_at: datetime | None = None
+        if body.decision == "approved":
+            result = (
+                supabase.table("studio_drafts")
+                .select("id,payload,asset_url,status")
+                .eq("id", approval["draft_id"])
+                .eq("owner_user_id", owner_id)
+                .eq("status", "draft")
+                .limit(1)
+                .execute()
+            )
+            rows = getattr(result, "data", None) or []
+            if len(rows) != 1:
+                raise HTTPException(status_code=409, detail="\u0627\u0644\u0645\u0633\u0648\u062f\u0629 \u0644\u0645 \u062a\u0639\u062f \u0645\u062a\u0627\u062d\u0629\u061b \u0623\u0639\u062f \u062d\u0641\u0638\u0647\u0627.")
+            draft = rows[0]
+            payload = StudioPostPayload.model_validate(draft["payload"])
+            await _validate_studio_media_asset(supabase, owner_id, payload)
+            connections = await _load_studio_connections(supabase, owner_id)
+            report = evaluate_studio_preflight(payload, connections)
+            if report.overall_status != "ready_for_dry_run":
+                raise HTTPException(
+                    status_code=422,
+                    detail={"message": "\u0641\u0634\u0644 \u0641\u062d\u0635 \u0627\u0644\u062c\u0627\u0647\u0632\u064a\u0629 \u0627\u0644\u0623\u062e\u064a\u0631.", "preflight": report.model_dump(mode="json")},
+                )
+            checked_at = datetime.now(timezone.utc)
+        result = repository.decide_approval(
+            owner_id, approval_id, body.decision, checked_at, body.decision_note
+        )
+        if result.get("status") == "superseded":
+            raise HTTPException(status_code=409, detail="????? ??????? ?? ????? ??????? ????? ??? ????????.")
+        return {"approval": result}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error("Studio approval decision failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="\u062a\u0639\u0630\u0631 \u062a\u0633\u062c\u064a\u0644 \u0642\u0631\u0627\u0631 \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629.") from exc
+
+
+
+@app.post("/api/v1/studio/approvals/{approval_id}/dry-run", tags=["studio-workflow"])
+async def complete_studio_approval_dry_run(
+    approval_id: str,
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """Run the approved saved revision in simulation only and persist completion."""
+    user, supabase = context
+    owner_id = str(user.id)
+    try:
+        repository = SupabaseStudioRepository(supabase)
+        approval = repository.get_approval(owner_id, approval_id)
+        if approval is None:
+            raise HTTPException(status_code=404, detail="\u0637\u0644\u0628 \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629 \u063a\u064a\u0631 \u0645\u0648\u062c\u0648\u062f.")
+        if approval["status"] == "dry_run_completed":
+            return {"approval": approval, "already_completed": True}
+        if approval["status"] != "approved":
+            raise HTTPException(status_code=409, detail="\u064a\u062c\u0628 \u0627\u0639\u062a\u0645\u0627\u062f \u0627\u0644\u0637\u0644\u0628 \u0642\u0628\u0644 \u062a\u0634\u063a\u064a\u0644 \u0627\u0644\u0641\u062d\u0635 \u0627\u0644\u062a\u062c\u0631\u064a\u0628\u064a.")
+        result = (
+            supabase.table("studio_drafts")
+            .select("id,payload,asset_url,payload_fingerprint,status")
+            .eq("id", approval["draft_id"])
+            .eq("owner_user_id", owner_id)
+            .eq("status", "draft")
+            .limit(1)
+            .execute()
+        )
+        rows = getattr(result, "data", None) or []
+        if len(rows) != 1:
+            raise HTTPException(status_code=409, detail="\u0627\u0644\u0645\u0633\u0648\u062f\u0629 \u0644\u0645 \u062a\u0639\u062f \u0645\u062a\u0627\u062d\u0629.")
+        draft = rows[0]
+        payload = StudioPostPayload.model_validate(draft["payload"])
+        await _validate_studio_media_asset(supabase, owner_id, payload)
+        connections = await _load_studio_connections(supabase, owner_id)
+        preflight = evaluate_studio_preflight(payload, connections)
+        if preflight.overall_status != "ready_for_dry_run":
+            raise HTTPException(
+                status_code=422,
+                detail={"message": "\u0641\u0634\u0644 \u0641\u062d\u0635 \u0627\u0644\u062c\u0627\u0647\u0632\u064a\u0629 \u0642\u0628\u0644 \u0627\u0644\u0645\u062d\u0627\u0643\u0627\u0629.", "preflight": preflight.model_dump(mode="json")},
+            )
+        simulation = build_studio_simulation(payload, connections).model_dump(mode="json")
+        simulation_id = hashlib.sha256(
+            f"{approval_id}|{approval['payload_fingerprint']}|{datetime.now(timezone.utc).isoformat()}".encode("utf-8")
+        ).hexdigest()[:32]
+        completed = repository.complete_dry_run(owner_id, approval_id, simulation_id)
+        if completed.get("status") != "dry_run_completed":
+            raise HTTPException(status_code=409, detail="????? ??????? ????? ????????? ????? ????? ??? ?????? ???????.")
+        return {"approval": completed, "preflight": preflight.model_dump(mode="json"), "simulation": simulation}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error("Studio approval dry-run failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="\u062a\u0639\u0630\u0631 \u0625\u0643\u0645\u0627\u0644 \u0627\u0644\u0641\u062d\u0635 \u0627\u0644\u062a\u062c\u0631\u064a\u0628\u064a.") from exc
+
+
+def _decorate_studio_schedules(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    now = datetime.now(timezone.utc)
+    decorated = []
+    for source in items:
+        item = dict(source)
+        if item.get("enabled") and item.get("schedule_slots"):
+            try:
+                next_run = next_local_run_for_slots(
+                    item["schedule_slots"], item.get("timezone") or "Asia/Amman", now
+                )
+                item["next_run_at"] = next_run.isoformat() if next_run else None
+            except Exception as exc:
+                logger.warning("Unable to compute next studio schedule run: %s", type(exc).__name__)
+                item["next_run_at"] = None
+                item["last_error_code"] = item.get("last_error_code") or "schedule_time_invalid"
+        else:
+            item["next_run_at"] = None
+        decorated.append(item)
+    return decorated
+
+
+@app.get("/api/v1/studio/workflow-state", tags=["studio-workflow"])
+async def get_studio_workflow_state(
+    response: Response,
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """Return the owner's approvals, audit events, schedules and jobs in one request."""
+    user, supabase = context
+    owner_id = str(user.id)
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        supabase.rpc(
+            "reconcile_stale_studio_publish_jobs",
+            {"p_owner_user_id": owner_id},
+        ).execute()
+        repository = SupabaseStudioRepository(supabase)
+        return {
+            "approvals": repository.list_approvals(owner_id),
+            "events": repository.list_events(owner_id, 200),
+            "schedules": _decorate_studio_schedules(repository.list_schedules(owner_id)),
+            "publish_jobs": repository.list_publish_jobs(owner_id, 200),
+            "persistence_mode": "supabase",
+            "execution_mode": "dry_run",
+        }
+    except Exception as exc:
+        logger.error("Studio workflow state failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="\u062a\u0639\u0630\u0631 \u062a\u062d\u0645\u064a\u0644 \u062d\u0627\u0644\u0629 \u0633\u064a\u0631 \u0627\u0644\u0639\u0645\u0644.") from exc
+
+
+@app.get("/api/v1/studio/workflow-events", tags=["studio-workflow"])
+async def list_studio_workflow_events(
+    response: Response,
+    limit: int = 100,
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """Read the append-only owner-scoped workflow audit trail."""
+    user, supabase = context
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        items = SupabaseStudioRepository(supabase).list_events(str(user.id), limit)
+        return {"items": items}
+    except Exception as exc:
+        logger.error("Studio workflow event list failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="\u062a\u0639\u0630\u0631 \u062a\u062d\u0645\u064a\u0644 \u0633\u062c\u0644 \u0627\u0644\u0639\u0645\u0644\u064a\u0627\u062a.") from exc
+
+
+@app.get("/api/v1/studio/automation-schedules", tags=["studio-automation"])
+async def list_studio_automation_schedules(
+    response: Response,
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """List the owner's disabled-by-default automation schedules."""
+    user, supabase = context
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        items = _decorate_studio_schedules(SupabaseStudioRepository(supabase).list_schedules(str(user.id)))
+        return {"items": items}
+    except Exception as exc:
+        logger.error("Studio automation schedule list failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="\u062a\u0639\u0630\u0631 \u062a\u062d\u0645\u064a\u0644 \u062c\u062f\u0627\u0648\u0644 \u0627\u0644\u062a\u0634\u063a\u064a\u0644.") from exc
+
+
+AUTOMATION_SLOT_ALLOWLIST = {
+    "facebook_news_generate": {"07:00", "19:00"},
+    "facebook_news_publish": {"09:00", "16:00", "20:00", "00:00"},
+    "instagram_reels_generate": {"07:00"},
+    "instagram_reels_publish": {"09:00", "15:00", "21:00"},
+}
+
+
+@app.put("/api/v1/studio/automation-schedules/{target_key}", tags=["studio-automation"])
+async def save_studio_automation_schedule(
+    target_key: str,
+    body: StudioAutomationScheduleUpdate,
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """Persist an owner-scoped DB gate for the fixed GitHub Actions schedule; DRY_RUN only."""
+    user, supabase = context
+    if target_key not in {"facebook_news_generate", "facebook_news_publish", "instagram_reels_generate", "instagram_reels_publish"}:
+        raise HTTPException(status_code=404, detail="\u0647\u062f\u0641 \u0627\u0644\u062c\u062f\u0648\u0644\u0629 \u063a\u064a\u0631 \u0645\u062f\u0639\u0648\u0645.")
+    slots = [slot.model_dump(mode="json") for slot in body.schedule_slots]
+    allowed_slots = AUTOMATION_SLOT_ALLOWLIST[target_key]
+    if any(slot["local_time"] not in allowed_slots for slot in slots):
+        raise HTTPException(status_code=422, detail="This target supports only its approved Asia/Amman time slots.")
+    try:
+        now = datetime.now(timezone.utc)
+        ensure_no_seasonal_offset(body.timezone, now.year)
+        next_run = (
+            next_local_run_for_slots(slots, body.timezone, now=now)
+            if body.enabled else None
+        )
+        saved = SupabaseStudioRepository(supabase).save_schedule(
+            {
+                "p_owner_user_id": str(user.id),
+                "p_target_key": target_key,
+                "p_enabled": body.enabled,
+                "p_execution_mode": body.execution_mode,
+                "p_require_approval": body.require_approval,
+                "p_timezone": body.timezone,
+                "p_schedule_slots": slots,
+                "p_next_run_at": next_run.isoformat() if next_run else None,
+            }
+        )
+        return {"schedule": saved, "timezone": body.timezone, "execution_mode": "dry_run"}
+    except ScheduleTimezoneError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.error("Studio automation schedule save failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="\u062a\u0639\u0630\u0631 \u062d\u0641\u0638 \u062c\u062f\u0648\u0644 \u0627\u0644\u062a\u0634\u063a\u064a\u0644.") from exc
+
+
+@app.get("/api/v1/studio/publish-jobs", tags=["studio-automation"])
+async def list_studio_publish_jobs(
+    response: Response,
+    limit: int = 100,
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """Read the owner's queue and reconcile expired live leases on demand only."""
+    user, supabase = context
+    owner_id = str(user.id)
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        supabase.rpc(
+            "reconcile_stale_studio_publish_jobs",
+            {"p_owner_user_id": owner_id},
+        ).execute()
+        items = SupabaseStudioRepository(supabase).list_publish_jobs(owner_id, limit)
+        return {"items": items}
+    except Exception as exc:
+        logger.error("Studio publish job list failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="\u062a\u0639\u0630\u0631 \u062a\u062d\u0645\u064a\u0644 \u0642\u0627\u0626\u0645\u0629 \u0645\u0647\u0627\u0645 \u0627\u0644\u0646\u0634\u0631.") from exc
+
+
+
+def _studio_media_asset_is_referenced(supabase: Client, asset_id: str) -> bool:
+    """Fail closed if any durable draft or publish job still references this asset."""
+    for table_name in ("studio_drafts", "studio_publish_jobs"):
+        result = (
+            supabase.table(table_name)
+            .select("id")
+            .eq("media_asset_id", asset_id)
+            .limit(1)
+            .execute()
+        )
+        if getattr(result, "data", None):
+            return True
+    return False
 
 
 def _cleanup_stale_studio_media_assets(supabase: Client, owner_id: str, now_dt: datetime) -> None:
@@ -627,6 +1051,13 @@ def _cleanup_stale_studio_media_assets(supabase: Client, owner_id: str, now_dt: 
                     delete_from_status = "failed"
                 else:
                     delete_from_status = "failed"
+
+                try:
+                    if _studio_media_asset_is_referenced(supabase, str(stale_asset["id"])):
+                        continue
+                except Exception as reference_exc:
+                    logger.error("Stale media reference check failed: %s", type(reference_exc).__name__)
+                    continue
 
                 try:
                     removed = supabase.storage.from_("studio-media").remove([stale_asset["storage_path"]])

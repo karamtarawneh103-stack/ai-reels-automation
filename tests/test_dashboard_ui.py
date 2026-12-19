@@ -32,7 +32,7 @@ class DashboardUiTests(unittest.TestCase):
   self.assertIn('.mobile-more-menu:not([hidden])',css)
   self.assertIn('id="homeDraftSummary"',html); self.assertIn('id="homeDraftAction"',html)
   self.assertIn('id="homeUpcomingSummary"',html)
-  self.assertIn('حفظ محلي — لا نشر تلقائي',html)
+  self.assertIn('حفظ على الخادم — النشر الحي غير مفعّل',html)
   self.assertIn('فحص جاهزية المنشور',html)
   self.assertIn('disabled>فحص جاهزية المنشور',html)
   self.assertIn('activateWorkspace',js); self.assertIn('renderHomeFocus',js)
@@ -109,10 +109,10 @@ class DashboardUiTests(unittest.TestCase):
   self.assertIn('.top .brand h1{font-size:40px',css)
   self.assertIn('.top .brand p{font-size:24px',css)
   self.assertIn('.sidebar-mark{display:block;width:44px;height:44px',css); self.assertIn('@media(max-width:1120px) and (min-width:801px)',css); self.assertIn('@media(max-width:800px){.top{flex-direction:column',css); self.assertIn('.top .pill{display:inline-flex',css); self.assertIn('@media(max-width:480px)',css); self.assertIn('.logo-text{direction:ltr;unicode-bidi:isolate;display:inline-flex}',css); self.assertIn('.sidebar-mark{max-width:44px;max-height:44px}',css); self.assertIn('@media(max-width:768px){.footer-content{grid-template-columns:1fr}',css); self.assertIn('.contact-method{flex-wrap:wrap;max-width:100%}',css)
- def test_studio_composer_assets_are_modular_and_local_only(self):
+ def test_studio_composer_assets_are_modular_and_server_synced(self):
   html=self.client.get('/').text
   for asset in ('studio_drafts.js','studio_previews.js','studio_payload.js','studio_composer.js'): self.assertIn(asset,html)
-  for element in ('studioMasterText','studioScheduleFor','studioCapabilities','studioPreflight','studioSaveDraft','studioDraftList','studioExportDrafts','studioImportDrafts'): self.assertIn(f'id="{element}"',html)
+  for element in ('studioFacebookMessage','studioScheduleFor','studioCapabilities','studioPreflight','studioSaveDraft','studioDraftList','studioExportDrafts','studioImportDrafts'): self.assertIn(f'id="{element}"',html)
   for asset in ('studio_drafts.js','studio_previews.js','studio_payload.js','studio_composer.js'):
    response=self.client.get('/static/js/'+asset)
    self.assertEqual(response.status_code,200)
@@ -122,11 +122,11 @@ class DashboardUiTests(unittest.TestCase):
   previews=self.client.get('/static/js/studio_previews.js').text
   payload=self.client.get('/static/js/studio_payload.js').text
   self.assertIn('localStorage',drafts); self.assertIn('ht_studio_drafts_v1:',drafts); self.assertIn('QuotaExceededError',drafts); self.assertIn('prototype',drafts); self.assertIn('duplicate',drafts); self.assertIn('1 MB',drafts)
-  self.assertIn('/api/v1/studio/preflight',composer); self.assertIn('buildPreflightPayload',composer); self.assertIn('HTStudioPayload.normalize',composer); self.assertIn('status===401',composer); self.assertIn('النشر غير مفعّل',composer); self.assertIn('status===422',composer); self.assertIn('status===503',composer); self.assertIn('currentAccessToken(true)',composer); self.assertIn('requestEpoch',composer); self.assertIn('requestEpoch++',composer); self.assertIn("studioPreflight').disabled=true",composer); self.assertIn('ownerId!==ownerAtStart',composer); self.assertIn('initialFingerprint',composer); self.assertIn('payloadFingerprint',composer); self.assertIn('/api/v1/studio/dry-run',composer); self.assertIn('runDryRun',composer); self.assertIn('simulation_status',composer); self.assertIn('saved.asset_url===current.asset_url',composer)
+  self.assertIn('/api/v1/studio/preflight',composer); self.assertIn('buildPreflightPayload',composer); self.assertIn('HTStudioPayload.normalize',composer); self.assertIn('status===401',composer); self.assertIn('النشر غير مفعّل',composer); self.assertIn('status===422',composer); self.assertIn('status===503',composer); self.assertIn('currentAccessToken(true)',composer); self.assertIn('requestEpoch',composer); self.assertIn('requestEpoch++',composer); self.assertIn("studioPreflight').disabled=true",composer); self.assertIn('ownerId!==ownerAtStart',composer); self.assertIn('initialFingerprint',composer); self.assertIn('payloadFingerprint',composer); self.assertIn('/api/v1/studio/approvals/',composer); self.assertIn('/dry-run',composer); self.assertNotIn('/api/v1/studio/dry-run',composer); self.assertIn('/api/v1/studio/drafts',composer); self.assertIn('requestApi',composer); self.assertIn('mergeRemote',composer); self.assertIn('persistence_mode',composer); self.assertIn('runDryRun',composer); self.assertIn('simulation_status',composer); self.assertIn('saved.asset_url===current.asset_url',composer)
   self.assertIn('normalize',payload); self.assertIn('fingerprint',payload); self.assertIn('asset_url:stableAssetUrl',payload); self.assertIn('assetUrl.trim()',payload); self.assertIn('/storage/v1/object/sign/',payload)
   self.assertIn('textContent',previews); self.assertNotIn('innerHTML',previews); self.assertIn('aspectRatio',previews)
   self.assertNotIn('/api/v1/publish',composer); self.assertNotIn('publishNow',html)
-  self.assertIn('حفظ محلي',html); self.assertIn('لم يتم التحقق من إمكانية الوصول',composer); self.assertIn('ليست مطابقة 1:1',html); self.assertIn('لم نتحقق شبكياً',html)
+  self.assertIn('حفظ ومزامنة',html); self.assertIn('لم يتم التحقق من إمكانية الوصول',composer); self.assertIn('ليست مطابقة 1:1',html); self.assertIn('لم نتحقق شبكياً',html)
   self.assertNotIn('__htStudioGetSession',self.client.get('/static/js/app.js').text)
  def test_tactical_palette_preserves_original_opening_screen(self):
   css=self.client.get('/static/css/app.css').text
@@ -138,18 +138,18 @@ class DashboardUiTests(unittest.TestCase):
   self.assertIn('display:flex;opacity:1;visibility:visible',css)
   self.assertIn('data-preview-mode="mobile"',html)
   self.assertIn('data-preview-mode="desktop"',html)
- def test_local_calendar_and_approval_gate_are_dry_run_only(self):
+ def test_server_calendar_and_approval_gate_are_dry_run_only(self):
   html=self.client.get('/').text
   self.assertIn('studio_workflow.js',html); self.assertIn('studio_payload.js',html); self.assertIn('workflowStorageNotice',html)
-  for element in ('calendarGrid','calendarUpcoming','approvalQueue','workflowEventLog','workflowPendingCount','workflowApprovedCount','workflowDryRunCount'): self.assertIn(f'id="{element}"',html)
-  self.assertIn('لن يُنشر أي محتوى من هذا التقويم',html); self.assertIn('يمكن طلب موافقة للمحاكاة فقط بعد اجتياز فحوص المحتوى والاتصال',html)
-  self.assertIn('لا توجد خدمة جدولة تلقائية',html)
+  for element in ('calendarGrid','calendarUpcoming','approvalQueue','workflowEventLog','workflowPendingCount','workflowApprovedCount','workflowDryRunCount','automationScheduleList','publishJobList','workflowRefresh'): self.assertIn(f'id="{element}"',html)
+  self.assertIn('DRY_RUN',html); self.assertIn('Supabase',html)
+  self.assertIn('automationScheduleList',html); self.assertIn('publishJobList',html)
   response=self.client.get('/static/js/studio_workflow.js')
   self.assertEqual(response.status_code,200)
   script=response.text
   self.assertIn('ready_for_dry_run',script)
   self.assertIn('approval_requested',script)
-  self.assertIn('dry_run_completed',script); self.assertIn('HTStudioComposer.runDryRun',script); self.assertIn('inFlightDryRuns',script); self.assertIn('ownerAtStart',script); self.assertIn('currentState=read()',script); self.assertIn('run.disabled=true',script); self.assertIn('simulation_only===true',script); self.assertIn('publish_attempted===false',script); self.assertIn('external_network_requests===0',script); self.assertIn('database_writes===0',script); self.assertIn('retry_safe===true',script); self.assertIn('state.approvals.length>=500',script); self.assertIn('superseded',script); self.assertIn('scheduleFuture(draft)',script); self.assertIn('storageWarning',script); self.assertIn('missing_permissions',script); self.assertIn('function clearUI',script); self.assertIn('HTStudioPayload.fingerprint',script); self.assertIn('schedule_expired',script); self.assertIn('getFullYear()',script); self.assertIn('getMonth()',script); self.assertIn('getDate()',script); self.assertNotIn('toISOString().slice(0,10)',script); self.assertIn('PREFLIGHT_TTL_MS=15*60*1000',script); self.assertIn('draft_payload_fingerprint',script); self.assertIn('preflight_checked_at',script); self.assertIn('row.draft_payload_fingerprint===payloadFingerprint',script); self.assertIn('HTStudioPayload.fingerprint',script); self.assertIn('Object.create(null)',script); self.assertIn('raw.approvals.filter',script); self.assertIn('preflight_refreshed',script); self.assertIn('preflight_blocked',script); self.assertIn('row.preflight_checked_at=checkedAt',script); self.assertNotIn('row.approved_at=checkedAt',script)
+  self.assertIn('dry_run_completed',script); self.assertIn('HTStudioComposer.runDryRun',script); self.assertIn('inFlightDryRuns',script); self.assertIn('ownerAtStart',script); self.assertIn('currentState=read()',script); self.assertIn('run.disabled=true',script); self.assertIn('simulation_only===true',script); self.assertIn('publish_attempted===false',script); self.assertIn('external_network_requests===0',script); self.assertIn('database_writes===0',script); self.assertIn('retry_safe===true',script); self.assertIn('latest.approvals=latest.approvals.slice(0,500)',script); self.assertIn('superseded',script); self.assertIn('scheduleFuture(draft)',script); self.assertIn('storageWarning',script); self.assertIn('missing_permissions',script); self.assertIn('function clearUI',script); self.assertIn('HTStudioPayload.fingerprint',script); self.assertIn('schedule_expired',script); self.assertIn('getFullYear()',script); self.assertIn('getMonth()',script); self.assertIn('getDate()',script); self.assertNotIn('toISOString().slice(0,10)',script); self.assertIn('PREFLIGHT_TTL_MS=15*60*1000',script); self.assertIn('draft_payload_fingerprint',script); self.assertIn('preflight_checked_at',script); self.assertIn('draft_payload_fingerprint_local',script); self.assertIn('preflight_idempotency_key',script); self.assertIn('loadRemoteWorkflow',script); self.assertIn('/api/v1/studio/workflow-state',script); self.assertIn('HTStudioPayload.fingerprint',script); self.assertIn('Object.create(null)',script); self.assertIn('raw.approvals.filter',script); self.assertIn('renderAutomation',script); self.assertIn('preflight_blocked',script); self.assertIn('approval.status',script); self.assertNotIn('row.approved_at=checkedAt',script)
   self.assertIn('localStorage',script)
   self.assertNotIn('fetch(',script)
   self.assertNotIn('/api/v1/publish',script)

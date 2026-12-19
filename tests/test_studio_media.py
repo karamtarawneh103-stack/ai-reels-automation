@@ -8,6 +8,7 @@ from fastapi import HTTPException, Response
 
 from control_api.main import (
     _cleanup_stale_studio_media_assets,
+    _studio_media_asset_is_referenced,
     complete_studio_media_upload,
     create_studio_media_upload_url,
     get_studio_media_download_url,
@@ -48,6 +49,35 @@ def make_remote_response(status_code=206, headers=None, body=b"X" * 32):
 
 
 class StudioMediaSafetyTests(unittest.TestCase):
+    def test_media_cleanup_skips_assets_referenced_by_a_publish_job(self):
+        draft_query = make_query(execute_return=SimpleNamespace(data=[]))
+        job_query = make_query(execute_return=SimpleNamespace(data=[{"id": "job-1"}]))
+        client = MagicMock()
+        client.table.side_effect = lambda name: {
+            "studio_drafts": draft_query,
+            "studio_publish_jobs": job_query,
+        }[name]
+        self.assertTrue(_studio_media_asset_is_referenced(client, "asset-1"))
+        draft_query.eq.assert_called_with("media_asset_id", "asset-1")
+        job_query.eq.assert_called_with("media_asset_id", "asset-1")
+
+    def test_media_cleanup_allows_unreferenced_asset(self):
+        draft_query = make_query(execute_return=SimpleNamespace(data=[]))
+        job_query = make_query(execute_return=SimpleNamespace(data=[]))
+        client = MagicMock()
+        client.table.side_effect = lambda name: {
+            "studio_drafts": draft_query,
+            "studio_publish_jobs": job_query,
+        }[name]
+        self.assertFalse(_studio_media_asset_is_referenced(client, "asset-2"))
+
+    def test_media_cleanup_reference_check_fails_closed_on_query_error(self):
+        draft_query = make_query(execute_side_effect=RuntimeError("schema unavailable"))
+        client = MagicMock()
+        client.table.return_value = draft_query
+        with self.assertRaisesRegex(RuntimeError, "schema unavailable"):
+            _studio_media_asset_is_referenced(client, "asset-3")
+
     def _asset(self, status="upload_pending", media_type="image", mime_type="image/jpeg"):
         return {
             "id": "asset-1",
@@ -266,9 +296,13 @@ class StudioMediaSafetyTests(unittest.TestCase):
         failed_scan_2 = make_query(execute_return=SimpleNamespace(data=[asset]))
         delete_2 = make_query(execute_return=SimpleNamespace(data=[{"id": "asset-1"}]))
         supabase = MagicMock()
+        empty_draft_ref_1 = make_query(execute_return=SimpleNamespace(data=[]))
+        empty_job_ref_1 = make_query(execute_return=SimpleNamespace(data=[]))
+        empty_draft_ref_2 = make_query(execute_return=SimpleNamespace(data=[]))
+        empty_job_ref_2 = make_query(execute_return=SimpleNamespace(data=[]))
         supabase.table.side_effect = [
-            pending_scan_1, claim_1, delete_1, failed_scan_1,
-            pending_scan_2, failed_scan_2, delete_2,
+            pending_scan_1, claim_1, empty_draft_ref_1, empty_job_ref_1, delete_1, failed_scan_1,
+            pending_scan_2, failed_scan_2, empty_draft_ref_2, empty_job_ref_2, delete_2,
         ]
         supabase.storage.from_.return_value.remove.side_effect = [
             [{"name": "owner-A/asset-1.jpg"}],
@@ -321,7 +355,14 @@ class StudioMediaSafetyTests(unittest.TestCase):
             "id": "asset-2", "storage_path": "owner-A/asset-2.jpg", "status": "failed",
         }]))
         errors_client = MagicMock()
-        errors_client.table.side_effect = [pending_error_scan, error_claim, failed_error_scan]
+        empty_draft_ref_3 = make_query(execute_return=SimpleNamespace(data=[]))
+        empty_job_ref_3 = make_query(execute_return=SimpleNamespace(data=[]))
+        empty_draft_ref_4 = make_query(execute_return=SimpleNamespace(data=[]))
+        empty_job_ref_4 = make_query(execute_return=SimpleNamespace(data=[]))
+        errors_client.table.side_effect = [
+            pending_error_scan, error_claim, empty_draft_ref_3, empty_job_ref_3,
+            failed_error_scan, empty_draft_ref_4, empty_job_ref_4,
+        ]
         errors_client.storage.from_.return_value.remove.side_effect = [
             [{"error": "Forbidden", "statusCode": 403}],
             [{"error": "Internal Server Error", "statusCode": 500}],
@@ -329,7 +370,7 @@ class StudioMediaSafetyTests(unittest.TestCase):
         _cleanup_stale_studio_media_assets(errors_client, "owner-A", now)
         self.assertEqual(errors_client.storage.from_.return_value.remove.call_count, 2)
         self.assertEqual(error_claim.update.call_args.args[0]["status"], "failed")
-        self.assertEqual(errors_client.table.call_count, 3)
+        self.assertEqual(errors_client.table.call_count, 7)
 
 
 if __name__ == "__main__":

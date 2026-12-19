@@ -177,7 +177,8 @@ class PreflightReport(BaseModel):
     overall_status: str
     simulation_status: Literal["ready", "blocked"] = "blocked"
     idempotency_key: str
-    persistence_mode: Literal["browser_local_only"] = "browser_local_only"
+    persistence_mode: Literal["browser_local_only", "supabase"] = "browser_local_only"
+    payload_fingerprint: Optional[str] = None
     publishing_mode: Literal["dry_run_only"] = "dry_run_only"
     results: list[PlatformPreflightResult]
 
@@ -213,3 +214,72 @@ class StudioDryRunReport(BaseModel):
     generated_at: datetime
     preflight: PreflightReport
     results: list[PlatformSimulationResult] = Field(default_factory=list)
+
+class StudioDraftUpsert(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=128)
+    title: Optional[str] = Field(default=None, max_length=200)
+    asset_url: Optional[str] = Field(default=None, max_length=2048)
+    payload: StudioPostPayload
+
+    @field_validator("id")
+    @classmethod
+    def validate_id(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Draft id is required.")
+        return value
+
+    @field_validator("asset_url")
+    @classmethod
+    def validate_asset_url(cls, value: Optional[str]) -> Optional[str]:
+        if value is None or not value.strip():
+            return None
+        from urllib.parse import urlsplit
+        parsed = urlsplit(value.strip())
+        if parsed.scheme.lower() != "https" or not parsed.hostname or parsed.username or parsed.password:
+            raise ValueError("Media URL must be a valid HTTPS URL.")
+        return value.strip()
+
+
+class StudioApprovalDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    decision: Literal["approved", "rejected"]
+    decision_note: Optional[str] = Field(default=None, max_length=500)
+
+
+class StudioScheduleSlot(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    local_time: str = Field(pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+    weekdays: list[int] = Field(min_length=1, max_length=7)
+
+    @field_validator("weekdays")
+    @classmethod
+    def validate_weekdays(cls, value: list[int]) -> list[int]:
+        if any(type(day) is not int or day < 0 or day > 6 for day in value):
+            raise ValueError("Weekdays must use Monday=0 through Sunday=6.")
+        if len(set(value)) != len(value):
+            raise ValueError("Weekdays must be unique.")
+        return sorted(value)
+
+
+class StudioAutomationScheduleUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    execution_mode: Literal["dry_run"] = "dry_run"
+    require_approval: bool = True
+    timezone: Literal["Asia/Amman"] = "Asia/Amman"
+    schedule_slots: list[StudioScheduleSlot] = Field(default_factory=list, max_length=32)
+
+    @model_validator(mode="after")
+    def validate_enabled_slots(self) -> "StudioAutomationScheduleUpdate":
+        if self.enabled and not self.schedule_slots:
+            raise ValueError("At least one schedule slot is required when scheduling is enabled.")
+        keys = [(slot.local_time, tuple(slot.weekdays)) for slot in self.schedule_slots]
+        if len(keys) != len(set(keys)):
+            raise ValueError("Duplicate schedule slots are not allowed.")
+        return self

@@ -23,7 +23,7 @@ class ControlApiTests(unittest.TestCase):
         with patch("control_api.main._validate_studio_media_asset", new_callable=AsyncMock, side_effect=error):
             with self.assertRaises(HTTPException) as raised:
                 import asyncio
-                asyncio.run(studio_preflight(payload, (user, client)))
+                asyncio.run(studio_preflight(payload, None, (user, client)))
         self.assertEqual(raised.exception.status_code, 422)
 
     def test_dry_run_preserves_media_validation_http_error(self):
