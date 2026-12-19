@@ -65,6 +65,22 @@ async function harness({ hash = '', session = null, signIn = null, resetError = 
   return { window, document, elements, client, composerCalls, workflowCalls, tokenUpdates, fetchCalls, sessionStore, historyUpdates, resetCalls, get authListener() { return authListener; }, get signOutOptions() { return signOutOptions; } };
 }
 
+function testWorkspaceRouterIgnoresAuthCallbackHashes() {
+  const start = appSource.indexOf("const workspaceIds=new Set(");
+  const end = appSource.indexOf("function activateWorkspace", start);
+  assert.ok(start >= 0 && end > start, 'workspace hash guard must exist before route activation');
+  const sandbox = vm.createContext({ Set, String, RegExp });
+  vm.runInContext(appSource.slice(start, end), sandbox, { filename: 'workspace-hash-guard.js' });
+  assert.equal(sandbox.workspaceFromHash('#dashboard'), 'dashboard');
+  assert.equal(sandbox.workspaceFromHash('#studio'), 'studio');
+  assert.equal(sandbox.workspaceFromHash('#access_token=secret&type=recovery'), 'dashboard');
+  assert.equal(sandbox.workspaceFromHash('#type=recovery'), 'dashboard');
+  assert.equal(sandbox.workspaceFromHash('#error=access_denied&error_description=denied'), 'dashboard');
+  assert.equal(sandbox.isAuthCallbackHash('#refresh_token=secret&type=recovery'), true);
+  assert.equal(sandbox.isAuthCallbackHash('#type=recovery'), true);
+  assert.equal(sandbox.isAuthCallbackHash('#queue'), false);
+}
+
 async function testRecoveryGuardWinsOverRestoredSession() {
   const session = { user: { id: 'owner-A', email: 'owner@example.test' }, access_token: 'recovery-token' };
   const h = await harness({ hash: '#access_token=recovery-token&type=recovery', session });
@@ -176,6 +192,7 @@ async function testLoginSubmissionHidesPassword() {
 }
 
 (async () => {
+  testWorkspaceRouterIgnoresAuthCallbackHashes();
   await testRecoveryGuardWinsOverRestoredSession();
   await testLogoutClearsPendingRecoveryMarker();
   await testSessionRestoreAndTokenRefresh();
@@ -187,12 +204,3 @@ async function testLoginSubmissionHidesPassword() {
   await testLoginSubmissionHidesPassword();
   process.stdout.write('HT_STUDIO_AUTH_RUNTIME_RECOVERY_EPOCH_LOGOUT_TESTS_OK\n');
 })().catch(error => { process.stderr.write(String(error.stack || error)); process.exitCode = 1; });
-
-
-
-
-
-
-
-
-

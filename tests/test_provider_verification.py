@@ -4,6 +4,8 @@ import unittest
 import httpx
 
 from control_api.provider_verification import (
+    verify_facebook_page_identity,
+    verify_instagram_account_identity,
     verify_instagram_unified_assets,
     verify_meta_assets,
     verify_youtube_identity,
@@ -115,6 +117,76 @@ class ProviderVerificationTests(unittest.TestCase):
         }])
         self.assertIn("/v27.0/me/assigned_instagram_accounts", seen)
         self.assertNotIn("secret-token", str(result))
+
+    def test_facebook_page_identity_uses_one_authorized_object_lookup(self):
+        seen = []
+
+        def handler(request):
+            seen.append(request)
+            return httpx.Response(200, json={"id": "page-123", "name": "Nashmi Online"})
+
+        async def run():
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+                return await verify_facebook_page_identity(
+                    "secret-page-token", "v27.0", "page-123", client=client
+                )
+
+        result = asyncio.run(run())
+        self.assertEqual(result["status"], "verified")
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen[0].url.path, "/v27.0/page-123")
+        self.assertEqual(seen[0].url.params.get("fields"), "id,name")
+        self.assertEqual(seen[0].headers["Authorization"], "Bearer secret-page-token")
+        self.assertNotIn("secret-page-token", str(result))
+
+    def test_instagram_identity_uses_one_authorized_object_lookup(self):
+        seen = []
+
+        def handler(request):
+            seen.append(request)
+            return httpx.Response(200, json={"id": "ig-123", "username": "htstudio"})
+
+        async def run():
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+                return await verify_instagram_account_identity(
+                    "secret-ig-token", "v27.0", "ig-123", client=client
+                )
+
+        result = asyncio.run(run())
+        self.assertEqual(result["status"], "verified")
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen[0].url.path, "/v27.0/ig-123")
+        self.assertEqual(seen[0].url.params.get("fields"), "id,username")
+        self.assertEqual(seen[0].headers["Authorization"], "Bearer secret-ig-token")
+        self.assertNotIn("secret-ig-token", str(result))
+
+    def test_meta_identity_maps_invalid_permission_missing_and_missing_asset(self):
+        cases = [
+            (401, {"error": {"code": 190}}, "needs_reconnect"),
+            (400, {"error": {"code": 190}}, "needs_reconnect"),
+            (403, {"error": {"code": 10}}, "permission_missing"),
+            (403, {"error": {"code": 200}}, "permission_missing"),
+            (404, {"error": {"code": 100}}, "asset_unavailable"),
+            (400, {"error": {"code": 1, "message": "unknown error"}}, "temp_error"),
+            (400, {"error": {"code": 2, "message": "service unavailable"}}, "temp_error"),
+            (400, {"error": {"code": 4, "message": "application request limit reached"}}, "temp_error"),
+            (400, {"error": {"code": 17, "message": "user request limit reached"}}, "temp_error"),
+            (429, {"error": {"message": "rate limited"}}, "temp_error"),
+            (503, {"error": {"message": "unavailable"}}, "temp_error"),
+        ]
+        for status_code, payload, expected in cases:
+            with self.subTest(status_code=status_code, payload=payload):
+                async def run():
+                    async with httpx.AsyncClient(
+                        transport=httpx.MockTransport(
+                            lambda request: httpx.Response(status_code, json=payload)
+                        )
+                    ) as client:
+                        return await verify_facebook_page_identity(
+                            "token", "v27.0", "page-123", client=client
+                        )
+
+                self.assertEqual(asyncio.run(run())["status"], expected)
 
     def test_meta_expired_token_requires_reauthorization(self):
         def handler(request):

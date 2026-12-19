@@ -21,6 +21,7 @@ from .oauth_providers import build_authorization_url, exchange_authorization_cod
 from .oauth_state import consume_oauth_state, hash_oauth_state, issue_oauth_state
 from .provider_verification import verify_instagram_unified_assets, verify_meta_assets, verify_youtube_identity
 from .token_vault import TokenVault
+from .account_verification import invalidate_verification_cache, verify_account_connection
 from .preflight import build_platform_capabilities, evaluate_studio_preflight
 from .studio_models import StudioPostPayload
 from .studio_simulation import build_studio_simulation
@@ -37,8 +38,8 @@ app = FastAPI(
     title="HT STUDIO CONTROL API",
     version="0.3.0",
     description=(
-        "Authenticated, owner-scoped account status for YouTube, "
-        "OAuth-connected YouTube, Facebook Pages, and Instagram account status. No publishing actions are exposed."
+        "Authenticated, owner-scoped account status and on-demand read-only provider verification "
+        "for YouTube, Facebook Pages, and Instagram. Verification updates connection metadata only; no publishing actions are exposed."
     ),
     docs_url="/api/docs",
     redoc_url=None,
@@ -191,6 +192,18 @@ async def list_connections(
 
 
 
+@app.post("/api/v1/accounts/{platform}/verify", tags=["connections"])
+async def verify_platform_connection(
+    platform: str,
+    response: Response,
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """Verify one saved provider connection only when the owner explicitly requests it."""
+    response.headers["Cache-Control"] = "private, no-store"
+    user, supabase = context
+    return await verify_account_connection(user.id, platform, supabase)
+
+
 @app.delete("/api/v1/connections/{connection_id}", tags=["connections"])
 async def disconnect_connection(
     connection_id: str,
@@ -216,6 +229,7 @@ async def disconnect_connection(
         rows = getattr(result, "data", None) or []
         if not rows:
             raise HTTPException(status_code=404, detail="الاتصال غير موجود أو سبق إلغاء ربطه.")
+        invalidate_verification_cache(user.id)
         return {"success": True, "connection_id": connection_id, "status": "revoked"}
     except HTTPException:
         raise
@@ -1110,6 +1124,7 @@ async def oauth_callback(
                 rows,
                 on_conflict="owner_user_id,platform,external_account_id",
             ).execute()
+            invalidate_verification_cache(owner_id, platform)
         return RedirectResponse(_oauth_result_url("success"), status_code=303)
     except HTTPException:
         return RedirectResponse(_oauth_result_url("server_error"), status_code=303)

@@ -1,4 +1,4 @@
-"""Read-only identity checks for Google YouTube and Meta assets.
+﻿"""Read-only identity checks for Google YouTube and Meta assets.
 
 These adapters never publish, modify, or revoke anything. Access tokens are
 accepted only as in-memory arguments and are never included in returned data
@@ -267,3 +267,107 @@ async def verify_instagram_unified_assets(
         return await request(client)
     async with httpx.AsyncClient(timeout=15.0) as http:
         return await request(http)
+
+async def _verify_meta_object_identity(
+    platform: str,
+    access_token: str,
+    graph_version: str,
+    object_id: str,
+    fields: str,
+    *,
+    client: httpx.AsyncClient | None = None,
+) -> dict[str, Any]:
+    """Verify one known Meta object with exactly one read-only Graph request."""
+    if not isinstance(access_token, str) or not access_token.strip():
+        raise ValueError("A non-empty access token is required.")
+    if not re.fullmatch(r"v\d+\.\d+", graph_version or ""):
+        raise ValueError("A valid Meta Graph API version is required.")
+    if not isinstance(object_id, str) or not object_id.strip():
+        raise ValueError("A non-empty Meta object ID is required.")
+
+    async def request(http: httpx.AsyncClient) -> dict[str, Any]:
+        response = await http.get(
+            f"{META_GRAPH_BASE}/{graph_version}/{object_id}",
+            params={"fields": fields},
+            headers={"Authorization": f"Bearer {access_token.strip()}"},
+        )
+        if response.status_code >= 400:
+            try:
+                payload = response.json()
+            except ValueError:
+                payload = {}
+            error = payload.get("error", {}) if isinstance(payload, dict) else {}
+            code = error.get("code") if isinstance(error, dict) else None
+            if response.status_code == 404 or code == 100:
+                state, error_code = "asset_unavailable", "asset_not_found"
+            else:
+                state, error_code = _provider_error(response)
+                if state == "reauthorization_required":
+                    state = "needs_reconnect"
+                elif state == "provider_error":
+                    state, error_code = "temp_error", "provider_request_failed"
+            return {
+                "platform": platform,
+                "status": state,
+                "error_code": error_code,
+                "external_account_id": object_id,
+                "account_name": None,
+            }
+
+        try:
+            payload = response.json()
+        except ValueError:
+            return {
+                "platform": platform,
+                "status": "temp_error",
+                "error_code": "provider_invalid_response",
+                "external_account_id": object_id,
+                "account_name": None,
+            }
+        if not isinstance(payload, dict) or str(payload.get("id") or "") != object_id:
+            return {
+                "platform": platform,
+                "status": "asset_unavailable",
+                "error_code": "asset_id_mismatch",
+                "external_account_id": object_id,
+                "account_name": None,
+            }
+        account_name = payload.get("name") if platform == "facebook" else payload.get("username")
+        return {
+            "platform": platform,
+            "status": "verified",
+            "error_code": None,
+            "external_account_id": object_id,
+            "account_name": str(account_name) if account_name else None,
+        }
+
+    if client is not None:
+        return await request(client)
+    async with httpx.AsyncClient(timeout=5.0) as http:
+        return await request(http)
+
+
+async def verify_facebook_page_identity(
+    access_token: str,
+    graph_version: str,
+    page_id: str,
+    *,
+    client: httpx.AsyncClient | None = None,
+) -> dict[str, Any]:
+    """Verify the configured Facebook Page with one read-only object lookup."""
+    return await _verify_meta_object_identity(
+        "facebook", access_token, graph_version, page_id, "id,name", client=client
+    )
+
+
+async def verify_instagram_account_identity(
+    access_token: str,
+    graph_version: str,
+    instagram_user_id: str,
+    *,
+    client: httpx.AsyncClient | None = None,
+) -> dict[str, Any]:
+    """Verify the linked Instagram professional account with one object lookup."""
+    return await _verify_meta_object_identity(
+        "instagram", access_token, graph_version, instagram_user_id, "id,username", client=client
+    )

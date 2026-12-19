@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 import re
 from fastapi.testclient import TestClient
 from control_api.main import app
@@ -14,6 +15,62 @@ class DashboardUiTests(unittest.TestCase):
   for section in ('dashboard','contentLibrary','studio','calendar','queue','accounts'): self.assertIn(f'id="{section}"',html)
   for section in ('studio','calendar','queue'): self.assertIn(f'id="{section}" class="workspace-section hidden"',html)
   self.assertIn('id="contentSearch"',html); self.assertIn('id="contentTypeFilter"',html); self.assertIn('id="contentSort"',html); self.assertNotIn('id="publishNow"',html); self.assertNotIn('/api/v1/publish',html)
+ def test_phase_1a_navigation_home_and_neutral_connection_states(self):
+  html=self.client.get('/').text
+  js=self.client.get('/static/js/app.js').text
+  composer=self.client.get('/static/js/studio_composer.js').text
+  workflow=self.client.get('/static/js/studio_workflow.js').text
+  for section in ('dashboard','studio','contentLibrary','calendar','queue','accounts'):
+   self.assertIn(f'<section id="{section}" class="workspace-section hidden">',html)
+  for workspace in ('dashboard','studio','contentLibrary','calendar','queue','accounts'):
+   self.assertIn(f'data-workspace="{workspace}"',html)
+  self.assertIn('id="mobileMoreToggle"',html); self.assertIn('id="mobileMoreMenu"',html)
+  self.assertIn('class="sidebar-owner-menu"',html); self.assertIn('data-owner-export',html)
+  self.assertIn('data-owner-import',html); self.assertIn('data-owner-logout',html)
+  css=self.client.get('/static/css/app.css').text
+  self.assertIn('.primary-nav a[data-workspace=\"calendar\"]',css)
+  self.assertIn('.mobile-more-menu:not([hidden])',css)
+  self.assertIn('id="homeDraftSummary"',html); self.assertIn('id="homeDraftAction"',html)
+  self.assertIn('id="homeUpcomingSummary"',html)
+  self.assertIn('حفظ محلي — لا نشر تلقائي',html)
+  self.assertIn('فحص جاهزية المنشور',html)
+  self.assertIn('disabled>فحص جاهزية المنشور',html)
+  self.assertIn('activateWorkspace',js); self.assertIn('renderHomeFocus',js)
+  self.assertIn('stale:',js)
+  self.assertIn('permission_missing:',js)
+  self.assertIn('temp_error:',js)
+  self.assertIn('openDraft:loadDraft',composer)
+  self.assertIn('فحص جاهزية المنشور',workflow)
+  self.assertNotIn('اجتز Preflight',workflow)
+  self.assertNotIn('نتيجة Preflight',workflow)
+  self.assertNotIn('مرجع Preflight',workflow)
+  self.assertNotIn("classList.toggle('ok',!!row)",js)
+
+ def test_account_verification_is_explicit_read_only_and_ttl_limited(self):
+  html=self.client.get('/').text
+  js=self.client.get('/static/js/app.js').text
+  main=(Path(__file__).resolve().parents[1]/'control_api'/'main.py').read_text(encoding='utf-8')
+  service=(Path(__file__).resolve().parents[1]/'control_api'/'account_verification.py').read_text(encoding='utf-8')
+  for platform in ('Youtube','Facebook','Instagram'):
+   self.assertIn(f'id="verify{platform}"',html)
+   self.assertIn('فحص اتصال للقراءة فقط؛ لا يعيد الربط ولا يطلب صلاحيات نشر',html)
+   self.assertIn(f'id="connect{platform}" type="button" hidden',html)
+  self.assertIn("connectButton.hidden=!['disconnected','needs_reconnect'].includes(state)",js)
+  self.assertIn('verificationRequestSequence++',js)
+  self.assertIn('button.dataset.verifyRequest=String(requestId)',js)
+  self.assertIn('if(button&&button.dataset.verifyRequest===String(requestId))',js)
+  self.assertIn('if(!isCurrentAuthEpoch(epoch))button.disabled=true',js)
+  self.assertIn('@app.post("/api/v1/accounts/{platform}/verify"',main)
+  self.assertIn('verifyAccountConnection',js)
+  self.assertIn('connectionVerificationTtlMs=900000',js)
+  self.assertIn('VERIFICATION_TTL_SECONDS = 900',service)
+  self.assertIn('TEMP_ERROR_TTL_SECONDS = 30',service)
+  self.assertIn('asyncio.Lock()',service)
+  self.assertIn('"publish_capability": "disabled_by_config"',service)
+  load=js.split('async function loadConnections(token){',1)[1].split('async function disconnectConnection',1)[0]
+  self.assertNotIn('/api/v1/accounts/',load)
+  self.assertNotIn('verifyAccountConnection(',load)
+
  def test_library_handles_real_source_statuses_and_media_fallback(self):
   js=self.client.get('/static/js/app.js').text
   for marker in ('data.sources','reauthorization_required','permission_missing','معاينة الفيديو غير متاحة','filteredContent','skeleton-list'): self.assertIn(marker,js)
@@ -65,7 +122,7 @@ class DashboardUiTests(unittest.TestCase):
   previews=self.client.get('/static/js/studio_previews.js').text
   payload=self.client.get('/static/js/studio_payload.js').text
   self.assertIn('localStorage',drafts); self.assertIn('ht_studio_drafts_v1:',drafts); self.assertIn('QuotaExceededError',drafts); self.assertIn('prototype',drafts); self.assertIn('duplicate',drafts); self.assertIn('1 MB',drafts)
-  self.assertIn('/api/v1/studio/preflight',composer); self.assertIn('buildPreflightPayload',composer); self.assertIn('HTStudioPayload.normalize',composer); self.assertIn('status===401',composer); self.assertIn('النشر غير مفعّل',composer); self.assertIn('status===422',composer); self.assertIn('status===503',composer); self.assertIn('currentAccessToken(true)',composer); self.assertIn('requestEpoch',composer); self.assertIn('requestEpoch++',composer); self.assertIn("studioPreflight').disabled=false",composer); self.assertIn('ownerId!==ownerAtStart',composer); self.assertIn('initialFingerprint',composer); self.assertIn('payloadFingerprint',composer); self.assertIn('/api/v1/studio/dry-run',composer); self.assertIn('runDryRun',composer); self.assertIn('simulation_status',composer); self.assertIn('saved.asset_url===current.asset_url',composer)
+  self.assertIn('/api/v1/studio/preflight',composer); self.assertIn('buildPreflightPayload',composer); self.assertIn('HTStudioPayload.normalize',composer); self.assertIn('status===401',composer); self.assertIn('النشر غير مفعّل',composer); self.assertIn('status===422',composer); self.assertIn('status===503',composer); self.assertIn('currentAccessToken(true)',composer); self.assertIn('requestEpoch',composer); self.assertIn('requestEpoch++',composer); self.assertIn("studioPreflight').disabled=true",composer); self.assertIn('ownerId!==ownerAtStart',composer); self.assertIn('initialFingerprint',composer); self.assertIn('payloadFingerprint',composer); self.assertIn('/api/v1/studio/dry-run',composer); self.assertIn('runDryRun',composer); self.assertIn('simulation_status',composer); self.assertIn('saved.asset_url===current.asset_url',composer)
   self.assertIn('normalize',payload); self.assertIn('fingerprint',payload); self.assertIn('asset_url:stableAssetUrl',payload); self.assertIn('assetUrl.trim()',payload); self.assertIn('/storage/v1/object/sign/',payload)
   self.assertIn('textContent',previews); self.assertNotIn('innerHTML',previews); self.assertIn('aspectRatio',previews)
   self.assertNotIn('/api/v1/publish',composer); self.assertNotIn('publishNow',html)
