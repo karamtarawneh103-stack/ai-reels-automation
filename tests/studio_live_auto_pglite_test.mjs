@@ -1,4 +1,4 @@
-﻿import { createRequire } from "node:module";
+import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const { PGlite } = require("@electric-sql/pglite");
@@ -370,7 +370,7 @@ await db.exec(
   "RETURNS integer LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $$ SELECT 1 $$;"
 );
 const cleanupMigration = await readFile(
-  new URL("../supabase/migrations/20261219180000_drop_legacy_claim_studio_publish_job.sql", import.meta.url),
+  new URL("../supabase/migrations/20261219145008_drop_legacy_claim_studio_publish_job.sql", import.meta.url),
   "utf8",
 );
 await db.exec(cleanupMigration);
@@ -383,3 +383,5 @@ if (legacyClaimCheck.rows[0].legacy_signature !== null || !legacyClaimCheck.rows
 }
 console.log("PASS: manual DRY_RUN cancellation, live manual completion, auto_approved audit, mixed-mode rejection, security grants, and legacy claim cleanup.");
 await db.close();
+
+[Shellway operation op_mxukpoup2004578a: completed · sha256 ff46de91cd31aed4… · WebSocket]
