@@ -1,4 +1,4 @@
-import { createRequire } from "node:module";
+﻿import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const { PGlite } = require("@electric-sql/pglite");
@@ -384,4 +384,4 @@ if (legacyClaimCheck.rows[0].legacy_signature !== null || !legacyClaimCheck.rows
 console.log("PASS: manual DRY_RUN cancellation, live manual completion, auto_approved audit, mixed-mode rejection, security grants, and legacy claim cleanup.");
 await db.close();
 
-[Shellway operation op_mxukpoup2004578a: completed · sha256 ff46de91cd31aed4… · WebSocket]
+[Shellway operation op_mxukqht7c412f0f0: completed · sha256 ff46de91cd31aed4… · WebSocket]
