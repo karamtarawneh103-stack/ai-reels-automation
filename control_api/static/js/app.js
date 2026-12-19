@@ -1,4 +1,4 @@
-﻿(()=>{'use strict';
+(()=>{'use strict';
 const SUPABASE_URL='https://tegpimletlqpubxkzqap.supabase.co';
 const SUPABASE_ANON_KEY='sb_publishable_APrHmvHOJBMnpX9ADpWSqw_mP8lYnda';
 const client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
@@ -114,7 +114,12 @@ function setPlatformConnectionState(platform,state,metaText){
  document.querySelectorAll('[data-connection-platform="'+platform+'"] .status').forEach(node=>{node.textContent=connectionStateLabels[state]||'\u062d\u0627\u0644\u0629 \u063a\u064a\u0631 \u0645\u0639\u0631\u0648\u0641\u0629';node.dataset.state=state;node.classList.toggle('ok',state==='verified')});
  const suffix=platform[0].toUpperCase()+platform.slice(1),verifyButton=$('verify'+suffix),connectButton=$('connect'+suffix);
  if(verifyButton)verifyButton.disabled=state==='disconnected'||state==='needs_reconnect'||state==='pending';
- if(connectButton)connectButton.hidden=!['disconnected','needs_reconnect'].includes(state);
+ if(connectButton){
+  const canReconnect=['needs_reconnect','stale','permission_missing','asset_unavailable','temp_error'].includes(state);
+  connectButton.hidden=!(state==='disconnected'||canReconnect);
+  if(!connectButton.dataset.defaultLabel)connectButton.dataset.defaultLabel=connectButton.textContent;
+  connectButton.textContent=state==='disconnected'?connectButton.dataset.defaultLabel:'إعادة الربط';
+ }
  renderHomePlatformStatuses();
 }
 function applyConnectionVerification(platform,result){
@@ -255,3 +260,5 @@ document.querySelectorAll('[data-copy]').forEach(button=>button.addEventListener
 window.addEventListener('load',()=>{const screen=$('openingScreen');if(screen)setTimeout(()=>screen.remove(),3400)},{once:true});
 
 })();
+
+[Shellway operation op_mxukpj41ecb185f1: completed · sha256 a179f24c3d4141d5… · WebSocket]
