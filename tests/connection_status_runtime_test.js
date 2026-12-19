@@ -51,5 +51,3 @@ for(const state of ['verified','pending']){
   assert.equal(getElement('connectFacebook').hidden,true,`connect button stays hidden for ${state}`);
 }
 console.log('HT_STUDIO_CONNECTION_STATE_AND_RECONNECT_UI_RUNTIME_TESTS_OK');
-
-[Shellway operation op_mxukqer40d4017cf: completed · sha256 fa8e5223c15d802f… · WebSocket]
