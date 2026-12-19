@@ -1,4 +1,4 @@
-(()=>{'use strict';
+﻿(()=>{'use strict';
 const SUPABASE_URL='https://tegpimletlqpubxkzqap.supabase.co';
 const SUPABASE_ANON_KEY='sb_publishable_APrHmvHOJBMnpX9ADpWSqw_mP8lYnda';
 const client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
@@ -261,4 +261,4 @@ window.addEventListener('load',()=>{const screen=$('openingScreen');if(screen)se
 
 })();
 
-[Shellway operation op_mxukpj41ecb185f1: completed · sha256 a179f24c3d4141d5… · WebSocket]
+[Shellway operation op_mxukqapf36b2274f: completed · sha256 a179f24c3d4141d5… · WebSocket]
