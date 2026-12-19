@@ -55,7 +55,8 @@ class DashboardUiTests(unittest.TestCase):
    self.assertIn(f'id="verify{platform}"',html)
    self.assertIn('فحص اتصال للقراءة فقط؛ لا يعيد الربط ولا يطلب صلاحيات نشر',html)
    self.assertIn(f'id="connect{platform}" type="button" hidden',html)
-  self.assertIn("connectButton.hidden=!['disconnected','needs_reconnect'].includes(state)",js)
+  self.assertIn("const canReconnect=['needs_reconnect','stale','permission_missing','asset_unavailable','temp_error'].includes(state)",js)
+  self.assertIn("connectButton.textContent=state==='disconnected'?connectButton.dataset.defaultLabel:'إعادة الربط'",js)
   self.assertIn('verificationRequestSequence++',js)
   self.assertIn('button.dataset.verifyRequest=String(requestId)',js)
   self.assertIn('if(button&&button.dataset.verifyRequest===String(requestId))',js)
@@ -221,3 +222,5 @@ class DashboardUiTests(unittest.TestCase):
   self.assertIn('footerObserver.observe(siteFooter)',js)
 
 if __name__ == '__main__': unittest.main()
+
+[Shellway operation op_mxukprke3cfea571: completed · sha256 6d0f4ce82c76657b… · WebSocket]
