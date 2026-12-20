@@ -7,7 +7,6 @@ on:
   push:
     branches:
       - main
-      - feature/service-promo-and-instagram-permissions
 
 permissions:
   contents: read
@@ -24,6 +23,18 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Check JavaScript syntax
+        run: |
+          for file in control_api/static/js/*.js; do
+            node --check "$file"
+          done
+          node --check tests/studio_workflow_runtime_test.js
 
       - name: Install project dependencies
         run: python -m pip install -r requirements.txt
@@ -53,7 +64,12 @@ jobs:
             recovery_manager.py \
             email_notifier.py \
             video_source_manager.py \
-            video_generation_manager.py
+            video_generation_manager.py \
+            control_api/main.py \
+            control_api/token_vault.py \
+            control_api/provider_verification.py \
+            control_api/oauth_state.py \
+            control_api/oauth_providers.py
 
       - name: Run automated tests
         run: python -m unittest discover -s tests -v

@@ -1,0 +1,808 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import uuid
+import wave
+from dataclasses import dataclass
+from datetime import datetime
+from html.parser import HTMLParser
+from pathlib import Path
+from typing import Any, Mapping, Protocol
+from urllib.parse import quote, urlparse
+from zoneinfo import ZoneInfo
+
+import requests
+
+from control_api.studio_models import StudioPostPayload
+from workers.generators.offline_reel_scripts import (
+    script_fingerprint,
+    select_offline_reel_scripts,
+    tashkeel_ratio,
+)
+from workers.generators.schedule_slots import next_publication_times
+
+
+_AMMAN = ZoneInfo("Asia/Amman")
+_WIKIMEDIA_API = "https://commons.wikimedia.org/w/api.php"
+_MAX_VIDEO_BYTES = 30 * 1024 * 1024
+_ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".webm", ".ogv"}
+_ALLOWED_VIDEO_MIMES = {"video/mp4", "video/webm", "video/ogg"}
+
+
+class WikimediaError(RuntimeError):
+    def __init__(self, error_code: str, *, retryable: bool) -> None:
+        self.error_code = error_code
+        self.retryable = retryable
+        super().__init__(error_code)
+
+
+class ReelArtifactError(RuntimeError):
+    def __init__(self, error_code: str, *, retryable: bool = False) -> None:
+        self.error_code = error_code
+        self.retryable = retryable
+        super().__init__(error_code)
+
+
+@dataclass(frozen=True)
+class WikimediaVideoCandidate:
+    title: str
+    source_page_url: str
+    download_url: str
+    mime_type: str
+    size_bytes: int
+    license_short_name: str
+    license_url: str
+    artist: str
+    credit: str
+    description: str
+
+    @property
+    def extension(self) -> str:
+        return Path(urlparse(self.download_url).path).suffix.lower()
+
+    @property
+    def attribution_text(self) -> str:
+        creator = self.artist or self.credit or "Creator not listed"
+        credit = f"; credit: {self.credit}" if self.credit and self.credit != self.artist else ""
+        return (
+            f"{creator}{credit} ? {self.license_short_name} "
+            f"({self.license_url or 'public-domain notice'}) ? {self.source_page_url}"
+        )
+
+
+@dataclass(frozen=True)
+class WikimediaVideoAsset:
+    candidate: WikimediaVideoCandidate
+    local_path: str
+
+    def attribution_record(self) -> dict[str, Any]:
+        return {
+            "file_name": Path(self.local_path).name,
+            "source_title": self.candidate.title,
+            "source_page_url": self.candidate.source_page_url,
+            "download_url": self.candidate.download_url,
+            "mime_type": self.candidate.mime_type,
+            "size_bytes": self.candidate.size_bytes,
+            "license_short_name": self.candidate.license_short_name,
+            "license_url": self.candidate.license_url,
+            "artist": self.candidate.artist,
+            "credit": self.candidate.credit,
+            "attribution": self.candidate.attribution_text,
+        }
+
+
+def _clean_html(value: Any) -> str:
+    if not isinstance(value, str):
+        return ""
+    parser = _PlainText()
+    parser.feed(value)
+    parser.close()
+    return " ".join(parser.parts).strip()
+
+
+class _PlainText(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+
+    def handle_data(self, data: str) -> None:
+        if data and data.strip():
+            self.parts.append(data.strip())
+
+
+def _metadata_value(metadata: Mapping[str, Any], key: str) -> str:
+    item = metadata.get(key)
+    if isinstance(item, Mapping):
+        return _clean_html(item.get("value", ""))
+    return _clean_html(item)
+
+
+def is_allowed_wikimedia_candidate(candidate: WikimediaVideoCandidate) -> bool:
+    name = candidate.license_short_name.lower()
+    if any(token in name for token in ("noncommercial", "no derivatives", "nc", "nd", "by-sa", "by sa", "share alike")):
+        return False
+    allowed_name = (
+        "public domain" in name
+        or "cc0" in name
+        or ("cc by" in name and "sa" not in name)
+    )
+    if not allowed_name:
+        return False
+    parsed_download = urlparse(candidate.download_url)
+    parsed_page = urlparse(candidate.source_page_url)
+    if parsed_download.scheme != "https" or parsed_download.hostname != "upload.wikimedia.org":
+        return False
+    if parsed_page.scheme != "https" or parsed_page.hostname != "commons.wikimedia.org":
+        return False
+    if candidate.mime_type.lower() not in _ALLOWED_VIDEO_MIMES:
+        return False
+    if candidate.extension not in _ALLOWED_VIDEO_EXTENSIONS:
+        return False
+    if not 1 <= int(candidate.size_bytes) <= _MAX_VIDEO_BYTES:
+        return False
+    if not (candidate.artist.strip() or candidate.credit.strip()):
+        return False
+    if "public domain" not in name:
+        license_host = (urlparse(candidate.license_url).hostname or "").lower()
+        if urlparse(candidate.license_url).scheme != "https" or license_host not in {
+            "creativecommons.org", "www.creativecommons.org"
+        }:
+            return False
+    return True
+
+
+class WikimediaCommonsClient:
+    """Wikimedia Commons-only video search and download client."""
+
+    def __init__(self, *, session: Any | None = None, timeout_seconds: float = 30) -> None:
+        self._session = session or requests.Session()
+        self._timeout = max(5.0, min(float(timeout_seconds), 60.0))
+
+    def search_videos(self, query: str, limit: int = 10) -> list[WikimediaVideoCandidate]:
+        if not isinstance(query, str) or not query.strip():
+            return []
+        params = {
+            "action": "query",
+            "generator": "search",
+            "gsrsearch": query.strip()[:180],
+            "gsrnamespace": 6,
+            "gsrlimit": max(1, min(int(limit), 20)),
+            "prop": "imageinfo",
+            "iiprop": "url|extmetadata|size|mime",
+            "format": "json",
+            "formatversion": 2,
+        }
+        try:
+            response = self._session.get(
+                _WIKIMEDIA_API,
+                params=params,
+                headers={"User-Agent": "HTStudioWikimediaMedia/1.0"},
+                timeout=self._timeout,
+                allow_redirects=False,
+            )
+        except requests.RequestException:
+            raise WikimediaError("wikimedia_search_network_error", retryable=True) from None
+        except Exception:
+            raise WikimediaError("wikimedia_search_transport_error", retryable=True) from None
+        final_url = str(getattr(response, "url", _WIKIMEDIA_API) or _WIKIMEDIA_API)
+        if urlparse(final_url).scheme != "https" or urlparse(final_url).hostname != "commons.wikimedia.org":
+            raise WikimediaError("wikimedia_search_redirect_off_domain", retryable=False)
+        status = int(getattr(response, "status_code", 0) or 0)
+        if 400 <= status < 500:
+            raise WikimediaError("wikimedia_search_http_4xx", retryable=False)
+        if status >= 500 or status == 0:
+            raise WikimediaError("wikimedia_search_http_5xx", retryable=True)
+        if not 200 <= status < 300:
+            raise WikimediaError("wikimedia_search_http_unexpected", retryable=False)
+        try:
+            payload = response.json()
+        except Exception:
+            raise WikimediaError("wikimedia_search_invalid_json", retryable=True) from None
+        pages = payload.get("query", {}).get("pages", []) if isinstance(payload, Mapping) else []
+        if isinstance(pages, Mapping):
+            pages = list(pages.values())
+        candidates: list[WikimediaVideoCandidate] = []
+        for page in pages if isinstance(pages, list) else []:
+            if not isinstance(page, Mapping):
+                continue
+            imageinfo = page.get("imageinfo")
+            if not isinstance(imageinfo, list) or not imageinfo or not isinstance(imageinfo[0], Mapping):
+                continue
+            info = imageinfo[0]
+            ext = info.get("extmetadata") if isinstance(info.get("extmetadata"), Mapping) else {}
+            download_url = str(info.get("url") or "")
+            title = str(page.get("title") or "")
+            file_path = urlparse(download_url).path.lower()
+            extension = Path(file_path).suffix
+            mime = str(info.get("mime") or "").lower()
+            if extension not in _ALLOWED_VIDEO_EXTENSIONS or mime not in _ALLOWED_VIDEO_MIMES:
+                continue
+            source_page = "https://commons.wikimedia.org/wiki/" + quote(title.replace(" ", "_"), safe=":_()")
+            candidate = WikimediaVideoCandidate(
+                title=title,
+                source_page_url=source_page,
+                download_url=download_url,
+                mime_type=mime,
+                size_bytes=int(info.get("size") or 0),
+                license_short_name=_metadata_value(ext, "LicenseShortName"),
+                license_url=_metadata_value(ext, "LicenseUrl"),
+                artist=_metadata_value(ext, "Artist"),
+                credit=_metadata_value(ext, "Credit"),
+                description=_metadata_value(ext, "ImageDescription"),
+            )
+            if is_allowed_wikimedia_candidate(candidate):
+                candidates.append(candidate)
+        return candidates
+
+    def download_video(self, candidate: WikimediaVideoCandidate, destination: Path) -> str:
+        if not is_allowed_wikimedia_candidate(candidate):
+            raise WikimediaError("wikimedia_candidate_not_licensed", retryable=False)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            response = self._session.get(
+                candidate.download_url,
+                headers={"User-Agent": "HTStudioWikimediaMedia/1.0"},
+                timeout=self._timeout,
+                stream=True,
+                allow_redirects=False,
+            )
+        except requests.RequestException:
+            raise WikimediaError("wikimedia_download_network_error", retryable=True) from None
+        except Exception:
+            raise WikimediaError("wikimedia_download_transport_error", retryable=True) from None
+        final_url = str(getattr(response, "url", candidate.download_url) or candidate.download_url)
+        if urlparse(final_url).scheme != "https" or urlparse(final_url).hostname != "upload.wikimedia.org":
+            raise WikimediaError("wikimedia_download_redirect_off_domain", retryable=False)
+        status = int(getattr(response, "status_code", 0) or 0)
+        if 400 <= status < 500:
+            raise WikimediaError("wikimedia_download_http_4xx", retryable=False)
+        if status >= 500 or status == 0:
+            raise WikimediaError("wikimedia_download_http_5xx", retryable=True)
+        if not 200 <= status < 300:
+            raise WikimediaError("wikimedia_download_http_unexpected", retryable=False)
+        content_length = getattr(response, "headers", {}).get("Content-Length")
+        if content_length:
+            try:
+                if int(content_length) > _MAX_VIDEO_BYTES:
+                    raise WikimediaError("wikimedia_video_too_large", retryable=False)
+            except ValueError:
+                pass
+        written = 0
+        try:
+            with destination.open("wb") as handle:
+                chunks = response.iter_content(chunk_size=1024 * 128) if hasattr(response, "iter_content") else [getattr(response, "content", b"")]
+                for chunk in chunks:
+                    if not chunk:
+                        continue
+                    written += len(chunk)
+                    if written > _MAX_VIDEO_BYTES:
+                        raise WikimediaError("wikimedia_video_too_large", retryable=False)
+                    handle.write(chunk)
+        except WikimediaError:
+            destination.unlink(missing_ok=True)
+            raise
+        except Exception:
+            destination.unlink(missing_ok=True)
+            raise WikimediaError("wikimedia_video_write_failed", retryable=True) from None
+        if written <= 0:
+            destination.unlink(missing_ok=True)
+            raise WikimediaError("wikimedia_video_empty", retryable=True)
+        return str(destination)
+
+
+def download_wikimedia_only_scene_videos(
+    scenes: list[Mapping[str, Any]],
+    workdir: str | Path,
+    client: Any,
+    *,
+    used_download_urls: set[str] | None = None,
+) -> list[WikimediaVideoAsset]:
+    if len(scenes) != 5:
+        raise ReelArtifactError("reel_scene_count_invalid")
+    root = Path(workdir).resolve()
+    assets_dir = root / "assets"
+    assets_dir.mkdir(parents=True, exist_ok=True)
+    downloaded: list[WikimediaVideoAsset] = []
+    used_urls = used_download_urls if used_download_urls is not None else set()
+    for index, scene in enumerate(scenes, start=1):
+        query = scene.get("search_query")
+        if not isinstance(query, str) or not query.strip():
+            raise ReelArtifactError("reel_scene_query_missing")
+        candidates = client.search_videos(query, limit=10)
+        candidate = next(
+            (item for item in candidates if isinstance(item, WikimediaVideoCandidate)
+             and item.download_url not in used_urls
+             and is_allowed_wikimedia_candidate(item)),
+            None,
+        )
+        if candidate is None:
+            raise WikimediaError("wikimedia_no_licensed_video", retryable=True)
+        destination = assets_dir / f"scene_{index:02d}{candidate.extension}"
+        local_path = client.download_video(candidate, destination)
+        resolved = Path(local_path).resolve()
+        if not resolved.is_relative_to(root) or not resolved.is_file():
+            raise ReelArtifactError("wikimedia_asset_path_invalid")
+        downloaded.append(WikimediaVideoAsset(candidate=candidate, local_path=str(resolved)))
+        used_urls.add(candidate.download_url)
+    return downloaded
+
+
+class EdgeTTSVoiceGenerator:
+    """Arabic voice generation. Invoked only by the actual worker, never by tests."""
+
+    def __init__(self, voice: str | None = None, rate: str = "-2%") -> None:
+        self._voice = (voice or os.getenv("ARABIC_TTS_VOICE", "ar-SA-HamedNeural")).strip()
+        self._rate = rate
+
+    def generate(self, narration: str, output_path: str | Path) -> str:
+        output = Path(output_path)
+        output.parent.mkdir(parents=True, exist_ok=True)
+
+        async def _generate() -> None:
+            import edge_tts
+            communicate = edge_tts.Communicate(
+                text=narration,
+                voice=self._voice,
+                rate=self._rate,
+                volume="+0%",
+            )
+            await asyncio.wait_for(communicate.save(str(output)), timeout=90)
+
+        try:
+            asyncio.run(_generate())
+        except Exception:
+            output.unlink(missing_ok=True)
+            raise ReelArtifactError("reel_voice_generation_failed", retryable=True) from None
+        if not output.is_file() or output.stat().st_size < 1024:
+            raise ReelArtifactError("reel_voice_file_invalid", retryable=True)
+        return str(output)
+
+
+def create_original_music(output_path: str | Path, duration_seconds: int = 70) -> str:
+    from array import array
+    import sys
+
+    output = Path(output_path)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    sample_rate = 11025
+    duration = max(20, min(int(duration_seconds), 90))
+    notes = (110.0, 146.83, 164.81, 196.0, 164.81, 146.83, 130.81, 164.81)
+    samples_per_note = sample_rate // 2
+    motif = array("h")
+    for note_index, frequency in enumerate(notes):
+        for sample_index in range(samples_per_note):
+            local_time = (note_index * samples_per_note + sample_index) / sample_rate
+            edge = min(1.0, sample_index / (sample_rate * 0.04), (samples_per_note - sample_index) / (sample_rate * 0.04))
+            motif.append(int(520 * max(0.0, edge) * math.sin(2 * math.pi * frequency * local_time)))
+    samples = (motif * ((duration + 3) // 4))[:sample_rate * duration]
+    if sys.byteorder != "little":
+        samples.byteswap()
+    with wave.open(str(output), "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(sample_rate)
+        wav.writeframes(samples.tobytes())
+    return str(output)
+
+
+def _wrap_text(draw: Any, text: str, font: Any, max_width: int) -> list[str]:
+    words = str(text).split()
+    lines: list[str] = []
+    current = ""
+    for word in words:
+        candidate = f"{current} {word}".strip()
+        if draw.textbbox((0, 0), candidate, font=font)[2] <= max_width:
+            current = candidate
+        else:
+            if current:
+                lines.append(current)
+            current = word
+    if current:
+        lines.append(current)
+    return lines
+
+
+class FFmpegReelRenderer:
+    WIDTH = 1080
+    HEIGHT = 1920
+
+    def __init__(self, *, font_path: str | None = None, runner: Any = subprocess.run) -> None:
+        self._font_path = font_path or os.getenv("HT_STUDIO_FONT_PATH") or self._find_font()
+        self._runner = runner
+
+    @staticmethod
+    def _find_font() -> str:
+        candidates = [
+            r"C:\Windows\Fonts\arial.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
+        ]
+        for candidate in candidates:
+            if Path(candidate).is_file():
+                return candidate
+        return ""
+
+    def _run(self, command: list[str]) -> str:
+        try:
+            result = self._runner(
+                command,
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=180,
+            )
+            return str(getattr(result, "stdout", "") or "")
+        except subprocess.TimeoutExpired:
+            raise ReelArtifactError("reel_ffmpeg_timeout", retryable=True) from None
+        except (subprocess.CalledProcessError, OSError):
+            raise ReelArtifactError("reel_ffmpeg_command_failed", retryable=True) from None
+
+    def _probe_duration(self, ffprobe: str, path: Path) -> float:
+        output = self._run([
+            ffprobe, "-v", "error", "-show_entries", "format=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1", str(path),
+        ]).strip()
+        try:
+            duration = float(output)
+        except ValueError:
+            raise ReelArtifactError("reel_audio_duration_invalid", retryable=True) from None
+        if not 15 <= duration <= 60:
+            raise ReelArtifactError("reel_duration_out_of_range")
+        return duration
+
+    def _overlay(self, scene: Mapping[str, Any], output: Path) -> None:
+        from PIL import Image, ImageDraw, ImageFont
+
+        if not self._font_path or not Path(self._font_path).is_file():
+            raise ReelArtifactError("reel_font_unavailable")
+        image = Image.new("RGBA", (self.WIDTH, self.HEIGHT), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(image)
+        draw.rounded_rectangle((58, 1280, 1022, 1810), radius=38, fill=(9, 12, 18, 205))
+        heading_font = ImageFont.truetype(self._font_path, 52)
+        body_font = ImageFont.truetype(self._font_path, 38)
+        heading = str(scene.get("heading") or "")[:80]
+        body = str(scene.get("body") or "")[:240]
+        draw.text((105, 1350), heading, font=heading_font, fill=(245, 205, 120, 255))
+        y = 1450
+        for line in _wrap_text(draw, body, body_font, 850)[:4]:
+            draw.text((105, y), line, font=body_font, fill=(255, 255, 255, 255))
+            y += 58
+        image.save(output)
+
+    def render(
+        self,
+        *,
+        workdir: Path,
+        scenes: list[Mapping[str, Any]],
+        clip_paths: list[Path],
+        voiceover_path: Path,
+        music_path: Path,
+        output_path: Path,
+    ) -> dict[str, Any]:
+        ffmpeg = shutil.which("ffmpeg")
+        ffprobe = shutil.which("ffprobe")
+        if not ffmpeg or not ffprobe:
+            raise ReelArtifactError("ffmpeg_unavailable", retryable=True)
+        if len(scenes) != 5 or len(clip_paths) != 5:
+            raise ReelArtifactError("reel_scene_count_invalid")
+        duration = self._probe_duration(ffprobe, voiceover_path)
+        scene_duration = duration / 5
+        segment_paths: list[Path] = []
+        for index, (scene, clip_path) in enumerate(zip(scenes, clip_paths), start=1):
+            if not clip_path.is_file():
+                raise ReelArtifactError("reel_scene_video_missing", retryable=True)
+            overlay_path = workdir / f"overlay_{index:02d}.png"
+            segment_path = workdir / f"segment_{index:02d}.mp4"
+            self._overlay(scene, overlay_path)
+            filter_complex = (
+                f"[0:v]scale={self.WIDTH}:{self.HEIGHT}:force_original_aspect_ratio=increase,"
+                f"crop={self.WIDTH}:{self.HEIGHT}[base];[base][1:v]overlay=0:0,format=yuv420p[v]"
+            )
+            self._run([
+                ffmpeg, "-y", "-stream_loop", "-1", "-t", f"{scene_duration:.3f}", "-i", str(clip_path),
+                "-loop", "1", "-t", f"{scene_duration:.3f}", "-i", str(overlay_path),
+                "-filter_complex", filter_complex, "-map", "[v]", "-an",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+                "-pix_fmt", "yuv420p", "-r", "30", "-t", f"{scene_duration:.3f}",
+                str(segment_path),
+            ])
+            segment_paths.append(segment_path)
+
+        concat_file = workdir / "segments.txt"
+        concat_file.write_text(
+            "".join(f"file '{path.resolve().as_posix()}'\n" for path in segment_paths),
+            encoding="utf-8",
+        )
+        fade_out_start = max(0.0, duration - 2.5)
+        filter_audio = (
+            f"[2:a]volume=0.08,atrim=0:{duration:.3f},"
+            f"afade=t=in:st=0:d=1,afade=t=out:st={fade_out_start:.3f}:d=2.5[music];"
+            "[1:a][music]amix=inputs=2:duration=first:dropout_transition=2,"
+            "alimiter=limit=0.95[aout]"
+        )
+        self._run([
+            ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(concat_file),
+            "-i", str(voiceover_path), "-i", str(music_path),
+            "-filter_complex", filter_audio, "-map", "0:v", "-map", "[aout]",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
+            "-shortest", "-movflags", "+faststart", str(output_path),
+        ])
+        if not output_path.is_file() or output_path.stat().st_size < 100_000:
+            raise ReelArtifactError("reel_output_file_invalid", retryable=True)
+        probe = self._run([
+            ffprobe, "-v", "error",
+            "-show_entries", "stream=codec_type,codec_name,width,height",
+            "-of", "json", str(output_path),
+        ])
+        try:
+            data = json.loads(probe)
+            streams = data["streams"]
+            video_stream = next(stream for stream in streams if stream.get("codec_type") == "video")
+            audio_stream = next(stream for stream in streams if stream.get("codec_type") == "audio")
+        except Exception:
+            raise ReelArtifactError("reel_output_probe_failed", retryable=True) from None
+        if int(video_stream.get("width", 0)) != self.WIDTH or int(video_stream.get("height", 0)) != self.HEIGHT:
+            raise ReelArtifactError("reel_output_dimensions_invalid", retryable=True)
+        if video_stream.get("codec_name") != "h264" or audio_stream.get("codec_name") != "aac":
+            raise ReelArtifactError("reel_output_codec_invalid", retryable=True)
+        return {
+            "duration_sec": round(duration, 2),
+            "width": self.WIDTH,
+            "height": self.HEIGHT,
+            "video_codec": str(video_stream.get("codec_name") or ""),
+            "audio_codec": str(audio_stream.get("codec_name") or ""),
+            "size_bytes": output_path.stat().st_size,
+        }
+
+
+def generate_reel_artifact(
+    *,
+    workdir: str | Path,
+    script: Mapping[str, Any],
+    video_assets: list[WikimediaVideoAsset],
+    voice_generator: Any,
+    renderer: Any,
+) -> dict[str, Any]:
+    root = Path(workdir).resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    narration = script.get("narration")
+    scenes = script.get("scenes")
+    if not isinstance(narration, str) or tashkeel_ratio(narration) < 0.55:
+        raise ReelArtifactError("reel_arabic_tashkeel_insufficient")
+    if not isinstance(scenes, list) or len(scenes) != 5 or len(video_assets) != 5:
+        raise ReelArtifactError("reel_scene_count_invalid")
+    if any(not is_allowed_wikimedia_candidate(asset.candidate) for asset in video_assets):
+        raise ReelArtifactError("reel_asset_license_invalid")
+    clip_paths = [Path(asset.local_path).resolve() for asset in video_assets]
+    if any(not path.is_relative_to(root) or not path.is_file() for path in clip_paths):
+        raise ReelArtifactError("reel_asset_path_invalid")
+
+    script_path = root / "script.json"
+    caption_path = root / "caption.txt"
+    voiceover_path = root / "voiceover.mp3"
+    music_path = root / "original_music.wav"
+    output_path = root / "final_reel.mp4"
+    script_path.write_text(json.dumps(dict(script), ensure_ascii=False, indent=2), encoding="utf-8")
+    caption_path.write_text(str(script.get("caption") or ""), encoding="utf-8")
+    voice_generator.generate(narration, voiceover_path)
+    create_original_music(music_path, duration_seconds=70)
+    render_info = renderer.render(
+        workdir=root,
+        scenes=scenes,
+        clip_paths=clip_paths,
+        voiceover_path=voiceover_path,
+        music_path=music_path,
+        output_path=output_path,
+    )
+    if not output_path.is_file():
+        raise ReelArtifactError("reel_output_missing", retryable=True)
+
+    attributions = [asset.attribution_record() for asset in video_assets]
+    attribution_path = root / "attribution.json"
+    attribution_path.write_text(
+        json.dumps(attributions, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    manifest = {
+        "artifact_version": 1,
+        "script_id": script.get("script_id"),
+        "category": script.get("category"),
+        "topic": script.get("topic"),
+        "script_fingerprint": script_fingerprint(script),
+        "tashkeel_ratio": round(tashkeel_ratio(narration), 3),
+        "video_file": output_path.name,
+        "caption_file": caption_path.name,
+        "voiceover_file": voiceover_path.name,
+        "music_file": music_path.name,
+        "attribution_file": attribution_path.name,
+        "assets": attributions,
+        **render_info,
+    }
+    manifest_path = root / "manifest.json"
+    manifest_path.write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    return {
+        "video_path": str(output_path),
+        "manifest_path": str(manifest_path),
+        "attribution_path": str(attribution_path),
+        **render_info,
+        "script_id": str(script.get("script_id") or ""),
+    }
+
+
+def instagram_publication_times(
+    generation_time: datetime,
+    schedule_rows: list[Mapping[str, Any]] | None,
+    owner_user_id: str,
+) -> list[datetime]:
+    return next_publication_times(
+        schedule_rows,
+        owner_user_id,
+        "instagram_reels_publish",
+        generation_time,
+        count=3,
+    )
+
+
+def _job_generation_time(job: Mapping[str, Any]) -> datetime:
+    value = job.get("scheduled_for")
+    if isinstance(value, datetime):
+        scheduled = value
+    elif isinstance(value, str):
+        try:
+            scheduled = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            raise ReelArtifactError("instagram_job_schedule_invalid") from None
+    else:
+        raise ReelArtifactError("instagram_job_schedule_invalid")
+    if scheduled.tzinfo is None or scheduled.utcoffset() is None:
+        raise ReelArtifactError("instagram_job_schedule_invalid")
+    return scheduled.astimezone(_AMMAN)
+
+
+class InstagramReelsGenerator:
+    """Three independent, offline-script Reel artifacts using Wikimedia Commons media only."""
+
+    def __init__(
+        self,
+        *,
+        repository: Any,
+        wikimedia_client: Any,
+        voice_generator: Any,
+        renderer: Any,
+        workdir_root: str | Path | None = None,
+    ) -> None:
+        self._repository = repository
+        self._wikimedia = wikimedia_client
+        self._voice = voice_generator
+        self._renderer = renderer
+        self._workdir_root = Path(workdir_root or (Path(tempfile.gettempdir()) / "ht-studio-reels")).resolve()
+
+    def handle(self, owner_user_id: str, job: Mapping[str, Any]) -> dict[str, Any]:
+        try:
+            owner_user_id = str(uuid.UUID(str(owner_user_id)))
+        except (TypeError, ValueError, AttributeError):
+            raise ReelArtifactError("instagram_owner_invalid") from None
+        if job.get("target_key") != "instagram_reels_generate":
+            raise ReelArtifactError("instagram_target_invalid")
+        job_id = str(job.get("id") or job.get("job_id") or "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", job_id):
+            raise ReelArtifactError("instagram_job_id_invalid")
+        generation_time = _job_generation_time(job)
+        draft_ids = [f"ig-reel-{job_id}-{index:02d}" for index in range(1, 4)]
+
+        drafts = self._repository.list_drafts(owner_user_id)
+        existing_ids = {
+            str(draft.get("id"))
+            for draft in drafts
+            if isinstance(draft, Mapping) and draft.get("id")
+        }
+        existing_batch = [draft_id in existing_ids for draft_id in draft_ids]
+        if all(existing_batch):
+            return {"status": "dry_run_completed", "draft_ids": draft_ids, "generated_count": 0}
+        if any(existing_batch):
+            raise ReelArtifactError("instagram_partial_batch_exists")
+
+        schedule_rows = job.get("_schedule_rows")
+        publication_times = instagram_publication_times(
+            generation_time,
+            schedule_rows if isinstance(schedule_rows, list) else None,
+            owner_user_id,
+        )
+        history = self._repository.list_content_history(owner_user_id, limit=500)
+        scripts = select_offline_reel_scripts(history, drafts, count=3)
+        if len(scripts) != 3:
+            raise ReelArtifactError("instagram_offline_script_bank_exhausted")
+
+        try:
+            attempt = max(1, int(job.get("attempts") or 1))
+        except (TypeError, ValueError):
+            raise ReelArtifactError("instagram_job_attempt_invalid") from None
+        batch_root = self._workdir_root / owner_user_id / job_id / f"attempt-{attempt}"
+        batch_root.mkdir(parents=True, exist_ok=False)
+
+        artifacts: list[dict[str, Any]] = []
+        prepared_drafts: list[dict[str, Any]] = []
+        used_wikimedia_urls: set[str] = set()
+        for index, (script, publish_at) in enumerate(zip(scripts, publication_times), start=1):
+            workdir = batch_root / f"reel-{index:02d}"
+            workdir.mkdir(parents=True, exist_ok=False)
+            assets = download_wikimedia_only_scene_videos(
+                script["scenes"],
+                workdir,
+                self._wikimedia,
+                used_download_urls=used_wikimedia_urls,
+            )
+            artifact = generate_reel_artifact(
+                workdir=workdir,
+                script=script,
+                video_assets=assets,
+                voice_generator=self._voice,
+                renderer=self._renderer,
+            )
+            artifacts.append({
+                "script_id": script["script_id"],
+                "workdir": str(workdir),
+                **artifact,
+            })
+            size_mb = artifact["size_bytes"] / (1024 * 1024)
+            payload = {
+                "master_text": script["narration"],
+                "target_platforms": ["instagram"],
+                "scheduled_for": publish_at.isoformat(),
+                "media": {
+                    "media_type": "video",
+                    "mime_type": "video/mp4",
+                    "size_mb": round(size_mb, 3),
+                    "duration_sec": artifact["duration_sec"],
+                    "aspect_ratio": 9 / 16,
+                    "has_public_url": False,
+                },
+                "variants": {
+                    "instagram": {
+                        "caption": script["caption"],
+                        "post_type": "reel",
+                        "hashtags": list(script.get("hashtags") or []),
+                        "has_cover": False,
+                    }
+                },
+            }
+            try:
+                StudioPostPayload.model_validate(payload)
+            except Exception:
+                raise ReelArtifactError("instagram_draft_payload_invalid") from None
+            prepared_drafts.append({
+                "id": draft_ids[index - 1],
+                "title": script["topic"],
+                "payload": payload,
+                "asset_url": None,
+            })
+
+        # No database draft is created until all three independent Reel artifacts
+        # and all three payloads have passed local validation.
+        saved_ids: list[str] = []
+        for draft in prepared_drafts:
+            saved = self._repository.save_draft(owner_user_id, draft)
+            saved_ids.append(str(saved.get("id") or draft["id"]))
+        return {
+            "status": "dry_run_completed",
+            "draft_ids": saved_ids,
+            "generated_count": len(saved_ids),
+            "artifacts": artifacts,
+        }
+
+
+def make_instagram_reels_handler(generator: InstagramReelsGenerator, owner_user_id: str):
+    def handler(job: Mapping[str, Any]) -> dict[str, Any]:
+        return generator.handle(owner_user_id, job)
+    return handler

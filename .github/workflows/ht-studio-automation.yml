@@ -1,0 +1,138 @@
+name: HT STUDIO Scheduled Automation
+
+on:
+  schedule:
+    - cron: "0 21 * * *"
+    - cron: "0 4 * * *"
+    - cron: "0 6 * * *"
+    - cron: "0 12 * * *"
+    - cron: "0 13 * * *"
+    - cron: "0 16 * * *"
+    - cron: "0 17 * * *"
+    - cron: "0 18 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Execution mode. LIVE is additionally gated by the owner's enabled schedule and recorded approval.
+        type: choice
+        options:
+          - dry_run
+          - live
+        default: dry_run
+        required: true
+      target_key:
+        description: Owner-scoped target to check and run
+        type: choice
+        options:
+          - all_due
+          - facebook_news_generate
+          - facebook_news_publish
+          - instagram_reels_generate
+          - instagram_reels_publish
+        default: all_due
+        required: true
+      allow_manual_window_override:
+        description: Allow already-approved DRY_RUN publish jobs only, outside the 25-minute dispatch window
+        type: boolean
+        default: false
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ht-studio-automation
+  cancel-in-progress: false
+
+jobs:
+  automation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      TOKEN_ENCRYPTION_KEY: ${{ secrets.TOKEN_ENCRYPTION_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      HT_STUDIO_ALLOWED_USER_IDS: ${{ vars.HT_STUDIO_ALLOWED_USER_IDS }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Check owner schedule gate
+        id: gate
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DISPATCH_MODE: ${{ inputs.mode }}
+          TARGET_KEY: ${{ inputs.target_key }}
+          ALLOW_MANUAL_WINDOW_OVERRIDE: ${{ inputs.allow_manual_window_override }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "schedule" ]]; then
+            MODE="scheduled"
+            TARGET_KEY="all_due"
+            ALLOW_MANUAL_WINDOW_OVERRIDE="false"
+          else
+            MODE="$DISPATCH_MODE"
+            MODE="${MODE:-dry_run}"
+            TARGET_KEY="${TARGET_KEY:-all_due}"
+            ALLOW_MANUAL_WINDOW_OVERRIDE="${ALLOW_MANUAL_WINDOW_OVERRIDE:-false}"
+          fi
+          args=(--check-gate --mode "$MODE" --target-key "$TARGET_KEY")
+          if [[ "$ALLOW_MANUAL_WINDOW_OVERRIDE" == "true" ]]; then
+            args+=(--allow-manual-window-override)
+          fi
+          python -m workers.runner "${args[@]}" | tee "$RUNNER_TEMP/ht-studio-gate.json"
+          python - "$RUNNER_TEMP/ht-studio-gate.json" "$MODE" <<'PY'
+          import json
+          import os
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as stream:
+              result = json.load(stream)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
+              stream.write(f"needs_run={str(bool(result.get('needs_run'))).lower()}\n")
+              stream.write(f"needs_ffmpeg={str(bool(result.get('needs_ffmpeg'))).lower()}\n")
+              stream.write(f"mode={sys.argv[2]}\n")
+          PY
+
+      - name: Install FFmpeg only when required
+        if: ${{ steps.gate.outputs.needs_run == 'true' && steps.gate.outputs.needs_ffmpeg == 'true' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Run owner-scoped jobs
+        if: ${{ steps.gate.outputs.needs_run == 'true' }}
+        shell: bash
+        env:
+          MODE: ${{ steps.gate.outputs.mode }}
+          EVENT_NAME: ${{ github.event_name }}
+          TARGET_KEY: ${{ inputs.target_key }}
+          ALLOW_MANUAL_WINDOW_OVERRIDE: ${{ inputs.allow_manual_window_override }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "schedule" ]]; then
+            TARGET_KEY="all_due"
+            ALLOW_MANUAL_WINDOW_OVERRIDE="false"
+          else
+            TARGET_KEY="${TARGET_KEY:-all_due}"
+            ALLOW_MANUAL_WINDOW_OVERRIDE="${ALLOW_MANUAL_WINDOW_OVERRIDE:-false}"
+          fi
+          args=(--run --mode "$MODE" --target-key "$TARGET_KEY")
+          if [[ "$ALLOW_MANUAL_WINDOW_OVERRIDE" == "true" ]]; then
+            args+=(--allow-manual-window-override)
+          fi
+          python -m workers.runner "${args[@]}"
