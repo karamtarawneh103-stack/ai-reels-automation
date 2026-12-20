@@ -29,9 +29,10 @@ def check_environment(environ: Mapping[str, Any] | None = None) -> dict[str, obj
     except (TypeError, ValueError):
         supabase_url_valid = False
 
-service_role_key_present = bool(
+    service_role_key_present = bool(
         str(env.get("SUPABASE_SERVICE_ROLE_KEY") or env.get("SUPABASE_SERVICE_KEY") or "").strip()
     )
+
     token_key = str(env.get("TOKEN_ENCRYPTION_KEY") or "").strip()
     try:
         if not token_key:
