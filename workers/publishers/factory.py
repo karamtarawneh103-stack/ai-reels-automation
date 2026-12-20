@@ -8,6 +8,7 @@ from .common import NoNetworkGraphApiClient, PublisherError
 from .facebook_publisher import FacebookPublisher
 from .instagram_publisher import InstagramPublisher
 from .live_graph_client import LiveGraphApiClient
+from .youtube_publisher import YouTubePublisher
 
 
 def _schedule_for_job(job: Mapping[str, Any], owner: str) -> Mapping[str, Any] | None:
@@ -119,7 +120,42 @@ def build_publish_handlers(
 
         return handle
 
+    def build_youtube_handler() -> Callable[[dict], dict]:
+        import asyncio
+
+        def handle_youtube(job: dict) -> dict:
+            if not isinstance(job, Mapping) or job.get("target_key") != "youtube_video_publish":
+                raise PublisherError("publish_target_mismatch")
+            mode = str(job.get("execution_mode") or "dry_run")
+            if mode not in {"dry_run", "live"}:
+                raise PublisherError("publish_execution_mode_invalid")
+            if mode == "live":
+                schedule = _schedule_for_job(job, owner)
+                if (
+                    not schedule
+                    or schedule.get("enabled") is not True
+                    or schedule.get("execution_mode") != "live"
+                    or schedule.get("require_approval") is not True
+                    or schedule.get("timezone") != "Asia/Amman"
+                ):
+                    raise PublisherError("live_schedule_gate_failed")
+            credential = get_credential("youtube") if mode == "live" else None
+            token = getattr(credential, "access_token", "") if credential is not None else ""
+            publisher = YouTubePublisher(lambda: str(token or ""), execution_mode=mode)
+            return asyncio.run(
+                publisher.publish_video(
+                    payload=job.get("payload") or {},
+                    video_bytes=job.get("video_bytes"),
+                    mime_type=str(job.get("mime_type") or "video/mp4"),
+                    existing_external_id=job.get("existing_external_id"),
+                    user_confirmed=bool(job.get("user_confirmed", False)),
+                )
+            )
+
+        return handle_youtube
+
     return {
         "facebook_news_publish": build_handler("facebook"),
         "instagram_reels_publish": build_handler("instagram"),
+        "youtube_video_publish": build_youtube_handler(),
     }

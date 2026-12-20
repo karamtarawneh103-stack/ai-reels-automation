@@ -7,6 +7,7 @@ from __future__ import annotations
 import logging
 import hashlib
 import os
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -21,7 +22,14 @@ from supabase import Client, create_client
 from .oauth_providers import build_authorization_url, exchange_authorization_code, load_provider_config
 from .oauth_state import consume_oauth_state, hash_oauth_state, issue_oauth_state
 from .provider_verification import verify_instagram_unified_assets, verify_meta_assets, verify_youtube_identity
+from .content_utils import normalize_post_metrics, strip_legacy_credits
+from .emergency_stop import EmergencyStopError, pause_all_schedules
 from .token_vault import TokenVault
+from .youtube_auth import (
+    YouTubeTokenRefreshError,
+    is_token_expiring,
+    refresh_youtube_access_token,
+)
 from .account_verification import invalidate_verification_cache, verify_account_connection
 from .preflight import build_platform_capabilities, evaluate_studio_preflight
 from .studio_models import (
@@ -339,7 +347,7 @@ async def get_youtube_channel(
     try:
         result = (
             supabase.table("platform_connections")
-            .select("id,external_account_id,account_name,access_token_ciphertext")
+            .select("id,external_account_id,account_name,access_token_ciphertext,refresh_token_ciphertext,token_expires_at")
             .eq("owner_user_id", user.id)
             .eq("platform", "youtube")
             .eq("connection_status", "connected")
@@ -351,7 +359,24 @@ async def get_youtube_channel(
         if not rows:
             raise HTTPException(status_code=404, detail="لا يوجد اتصال YouTube محفوظ لهذا المستخدم.")
         connection = rows[0]
-        access_token = TokenVault().decrypt(connection["access_token_ciphertext"])
+        vault = TokenVault()
+        access_token = vault.decrypt(connection["access_token_ciphertext"])
+        if is_token_expiring(connection.get("token_expires_at")) and connection.get("refresh_token_ciphertext"):
+            try:
+                yt_config = load_provider_config("youtube")
+                refreshed = await refresh_youtube_access_token(
+                    yt_config,
+                    refresh_token=vault.decrypt(connection["refresh_token_ciphertext"]),
+                )
+                access_token = refreshed["access_token"]
+                supabase.table("platform_connections").update({
+                    "access_token_ciphertext": vault.encrypt(access_token),
+                    "token_expires_at": refreshed["token_expires_at"],
+                    "last_error_code": None,
+                }).eq("id", connection["id"]).eq("owner_user_id", user.id).execute()
+            except (RuntimeError, YouTubeTokenRefreshError) as refresh_exc:
+                logger.warning("YouTube token refresh failed: %s", getattr(refresh_exc, "error_code", type(refresh_exc).__name__))
+                raise HTTPException(status_code=401, detail="انتهت صلاحية اتصال YouTube وتعذر تجديده. أعد ربط القناة.") from refresh_exc
         async with httpx.AsyncClient(timeout=20.0) as http:
             response = await http.get(
                 "https://youtube.googleapis.com/youtube/v3/channels",
@@ -453,6 +478,25 @@ async def list_platform_content(
                         sources.append({**source, "status": state})
                         continue
                     rows = (response.json() or {}).get("items", [])
+                    yt_stats: dict[str, dict[str, Any]] = {}
+                    video_ids = [
+                        str(((entry.get("snippet") or {}).get("resourceId") or {}).get("videoId")
+                            or (entry.get("contentDetails") or {}).get("videoId") or "")
+                        for entry in (rows if isinstance(rows, list) else [])
+                    ]
+                    video_ids = [vid for vid in video_ids if vid]
+                    for start in range(0, len(video_ids), 50):
+                        chunk = video_ids[start:start + 50]
+                        stats_resp = await http.get(
+                            "https://youtube.googleapis.com/youtube/v3/videos",
+                            params={"part": "statistics", "id": ",".join(chunk)},
+                            headers={"Authorization": f"Bearer {token}"},
+                        )
+                        if stats_resp.status_code < 400:
+                            for v_item in (stats_resp.json() or {}).get("items", []):
+                                vid = str(v_item.get("id") or "")
+                                if vid:
+                                    yt_stats[vid] = v_item.get("statistics") or {}
                     count = 0
                     for entry in rows if isinstance(rows, list) else []:
                         snippet = entry.get("snippet") or {}
@@ -461,15 +505,19 @@ async def list_platform_content(
                         video_id = str(resource.get("videoId") or details.get("videoId") or "")
                         if not video_id:
                             continue
+                        st = yt_stats.get(video_id) or {}
                         items.append({
                             "id": video_id, "platform": "youtube", "account_id": account_id,
-                            "account_name": account_name, "text": snippet.get("title"),
-                            "description": snippet.get("description"),
+                            "account_name": account_name, "text": strip_legacy_credits(snippet.get("title")),
+                            "description": strip_legacy_credits(snippet.get("description")),
                             "created_at": details.get("videoPublishedAt") or snippet.get("publishedAt"),
                             "permalink": f"https://www.youtube.com/watch?v={video_id}",
                             "media_type": "video",
                             "media_url": ((snippet.get("thumbnails") or {}).get("high") or
                                           (snippet.get("thumbnails") or {}).get("medium") or {}).get("url"),
+                            "view_count": int(st["viewCount"]) if str(st.get("viewCount", "")).isdigit() else None,
+                            "like_count": int(st["likeCount"]) if str(st.get("likeCount", "")).isdigit() else None,
+                            "comments_count": int(st["commentCount"]) if str(st.get("commentCount", "")).isdigit() else None,
                         })
                         count += 1
                     sources.append({**source, "status": "available", "items_returned": count})
@@ -485,7 +533,7 @@ async def list_platform_content(
                 if platform == "facebook":
                     response = await http.get(
                         f"https://graph.facebook.com/{graph_version}/{account_id}/posts",
-                        params={"fields": "id,message,created_time,permalink_url,attachments{media,type,url,target}", "limit": 100},
+                        params={"fields": "id,message,created_time,permalink_url,attachments{media,type,url,target},reactions.summary(true).limit(0),comments.summary(true).limit(0),shares", "limit": 100},
                         headers={"Authorization": f"Bearer {token}"},
                     )
                 else:
@@ -517,17 +565,20 @@ async def list_platform_content(
                     attachment = attachments[0] if attachments else {}
                     media_obj = attachment.get("media") or {}
                     media_url = entry.get("media_url") or entry.get("thumbnail_url") or media_obj.get("source") or media_obj.get("image", {}).get("src")
+                    norm_metrics = normalize_post_metrics(platform, entry)
                     items.append({
                         "id": str(entry["id"]), "platform": platform, "account_id": account_id,
                         "account_name": account_name,
-                        "text": entry.get("message") if platform == "facebook" else entry.get("caption"),
+                        "text": strip_legacy_credits(entry.get("message") if platform == "facebook" else entry.get("caption")),
                         "created_at": entry.get("created_time") if platform == "facebook" else entry.get("timestamp"),
                         "permalink": entry.get("permalink_url") if platform == "facebook" else entry.get("permalink"),
                         "media_type": entry.get("media_type") if platform == "instagram" else (attachment.get("media_type") or attachment.get("type")),
                         "media_url": media_url,
                         "media_embed_url": (attachment.get("target") or {}).get("url") or attachment.get("url") or entry.get("permalink_url"),
-                        "like_count": entry.get("like_count"),
-                        "comments_count": entry.get("comments_count"),
+                        "view_count": norm_metrics["view_count"],
+                        "like_count": norm_metrics["like_count"],
+                        "comments_count": norm_metrics["comments_count"],
+                        "shares_count": norm_metrics["shares_count"],
                     })
                     count += 1
                 sources.append({**source, "status": "available", "items_returned": count})
@@ -1039,6 +1090,25 @@ async def save_studio_automation_schedule(
     except Exception as exc:
         logger.error("Studio automation schedule save failed: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="\u062a\u0639\u0630\u0631 \u062d\u0641\u0638 \u062c\u062f\u0648\u0644 \u0627\u0644\u062a\u0634\u063a\u064a\u0644.") from exc
+
+
+@app.post("/api/v1/studio/automation-schedules/emergency-stop", tags=["studio-automation"])
+async def emergency_stop_studio_schedules(
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """Owner-only kill switch: immediately disable all active automation schedules."""
+    user, supabase = context
+    try:
+        return pause_all_schedules(
+            SupabaseStudioRepository(supabase),
+            str(user.id),
+            reason="owner_api_emergency_stop",
+        )
+    except EmergencyStopError as exc:
+        raise HTTPException(status_code=403, detail="غير مصرح بتنفيذ الإيقاف الطارئ.") from exc
+    except Exception as exc:
+        logger.error("Emergency stop failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="تعذر تنفيذ الإيقاف الطارئ حالياً.") from exc
 
 
 @app.get("/api/v1/studio/publish-jobs", tags=["studio-automation"])
@@ -1626,12 +1696,14 @@ async def oauth_callback(
                     "last_error_code": None,
                 })
 
-        if rows:
-            supabase.table("platform_connections").upsert(
-                rows,
-                on_conflict="owner_user_id,platform,external_account_id",
-            ).execute()
-            invalidate_verification_cache(owner_id, platform)
+        if not rows:
+            logger.warning("OAuth callback for %s completed with zero saved connection rows.", platform)
+            return RedirectResponse(_oauth_result_url("no_assets"), status_code=303)
+        supabase.table("platform_connections").upsert(
+            rows,
+            on_conflict="owner_user_id,platform,external_account_id",
+        ).execute()
+        invalidate_verification_cache(owner_id, platform)
         return RedirectResponse(_oauth_result_url("success"), status_code=303)
     except HTTPException:
         return RedirectResponse(_oauth_result_url("server_error"), status_code=303)

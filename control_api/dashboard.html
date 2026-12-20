@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#101827"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet"><title>HT STUDIO | لوحة التحكم</title>
-<link rel="stylesheet" href="/static/css/app.css?v=42"></head>
+<link rel="stylesheet" href="/static/css/app.css?v=43"></head>
 <body>
 <div class="opening-screen" id="openingScreen" aria-label="HT STUDIO">
   <div class="opening-text">إبداعنا يبدأ<br>حيث تنتهي الواقعية</div>
@@ -61,7 +61,7 @@
 
 <div class="sidebar-label sidebar-secondary-label">المنصة</div>
 <nav class="sidebar-nav secondary-nav"><a href="#about"><span>ⓘ</span>عن المنصة</a><a href="#contact"><span>✉</span>التواصل</a></nav>
-<details class="sidebar-owner-menu"><summary>قائمة المالك</summary><div class="owner-menu-actions"><button type="button" data-owner-export>تصدير المسودات المحلية</button><label>استيراد المسودات المحلية<input type="file" accept="application/json,.json" data-owner-import></label><button type="button" class="secondary" id="logoutSidebarBtn" data-owner-logout>تسجيل الخروج</button></div></details>
+<div class="sidebar-owner-menu"><div class="owner-menu-title">قائمة المالك</div><div class="owner-menu-actions"><button type="button" data-owner-export>تصدير المسودات المحلية</button><label>استيراد المسودات المحلية<input type="file" accept="application/json,.json" data-owner-import></label><button type="button" class="secondary" id="logoutSidebarBtn" data-owner-logout>تسجيل الخروج</button></div></div>
 <div class="sidebar-foot"><span class="live-dot"></span>مساحة تشغيل موحّدة</div></aside><div class="app-main"><main class="wrap">
 <header class="top"><div class="brand"><span class="top-mark-frame"><img class="mark" alt="HT Studio" src="data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA4KCw0LCQ4NDA0QDw4RFiQXFhQUFiwgIRokNC43NjMuMjI6QVNGOj1OPjIySGJJTlZYXV5dOEVmbWVabFNbXVn/2wBDAQ8QEBYTFioXFypZOzI7WVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVn/wAARCABAAEADASIAAhEBAxEB/8QAGwAAAgMBAQEAAAAAAAAAAAAABgcDBAUAAQL/xAAzEAABAwIEAwUIAgMBAAAAAAABAgMEABEFEiExBhNBUWFxgcEUIiMyYpGh0UKxFVKS4f/EABcBAQEBAQAAAAAAAAAAAAAAAAACBAH/xAAdEQEAAQUAAwAAAAAAAAAAAAAAEQECAwQSExQh/9oADAMBAAIRAxEAPwBk1k45j8LA2AqSsqdWPhso1Wv9DvruIsaawPDFSVgLdUcjTd/nV+uppOzpr86W5Ikul15w3Us/0OwUG/ivG2KzVKSy6ITXRDOqvNR9KHXpLz6ip51x1R3LjhV61DXUEzMl5hQUy440obFtwp9aIsK42xWEtKXnRNa6oe0V5KHreheuoHXgePwscYKoyyl1A+IyvRaP2O+takPBmvwZTciM6WnmzdKx/R7R3U4uHcZaxzDEyUAIdScjrd/kV+uooF5x3iapuPOMpVdqIOUkfVuo+nlQvcVNKdU/IceUbqcWpZPiTRRhacP9g4b9rD3NMtwI5QRY/ET899bbfmgEMw7R969Om9FjmJyWcIxkNuITyJqWmvhoOVClLuBpUXDwjtTZAw1MmUSwBmytofbObUtpUSFab9aAXuO0fevaPnGJ7bM9OGFh+X7a3zFBptIyloZgoHQa2vbrWBLTB/z84RcnsoeGXJtbrl7r3tUX3c0lo1sHnyUxzEsCijgTE1QsfbZUr4UscpQ+rdJ9POs3GExgpz2XOWc3uFwAKt5VnxXVMSG3kmym1pWD4EUsv7pLu1r+vfxM/JdKaUxIcZULKbWpBHgTVyKvCkRmzIbcXI/mCTl3VtY3vbLWtx3hioWPuPJTZqWOak/VsoevnWBGlKayoPKCP9lNBZHfVsy025hSYiCppS37LzBRVvY5djbewqwDw+E2VzVnMSSAsGxOlumg0P4qu5JQFJUJMdZQCUlMa2ttiLbanzr5DyAG0ofjWSn3s0fsHh725t4UEoOC89VwrlcvQAL+bN01+bL2+7fuqdR4fzOWDuXN7uULvlt399VVy2wCUPs6i1jEA/8AKLsB4d5kdvEZMBqWl0Z2Gl2QlAJJBKet+l9gRQCcxeCqiuCJzDK0ykXyHUX0Jvtff9VQitF+Q2ykXU4tKAPEimsqPGxBqRHXg0FzklKFICk+6TvqBpp2VhYXwqqBxdDUsBEbIqQ2hSsxCk2GS/WxUDfsoCziLBmscwxUZZCHUnO05b5FfroaTs6E/BluR5LRaebNlJP9jtFPesrHMAhY4wEyUFLqB8N5Gi0fsd1AlK6ijFeCcVhKUploTWui2dFeaT6UOvRnmFFLzTjShuHGymggULpIG5FO3ChHxHA4DqCeWWUEZTa1gLj7i1JlmM8+oJZbcdUdg22VH+qPeDonEmGtqT7KgQjdXKkuZFZvpsDa/fpQFUfB223pS1E2eWFaKN/P818ywDjeGMt6qaDrqtbkJy5dfEqH2r0zMUcGVvC0tLP83pCco/5uT+KsQIRjFx55znynrcx21ttkgdEjoPE7mg//2Q=="></span><div><h1>HT STUDIO</h1><p>مركز العمليات والاستوديو متعدد المنصات</p></div></div><div class="pill">HT STUDIO</div></header>
 
@@ -199,5 +199,5 @@
 </footer>
 <button id="backToTop" aria-label="العودة إلى أعلى الصفحة" title="العودة إلى الأعلى">↑</button></main></div></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="/static/js/studio_drafts.js?v=7"></script><script src="/static/js/studio_previews.js?v=5"></script><script src="/static/js/studio_payload.js?v=6"></script><script src="/static/js/studio_composer.js?v=26"></script><script src="/static/js/studio_workflow.js?v=19"></script><script src="/static/js/app.js?v=28"></script>
+<script src="/static/js/studio_drafts.js?v=7"></script><script src="/static/js/studio_previews.js?v=5"></script><script src="/static/js/studio_payload.js?v=6"></script><script src="/static/js/studio_composer.js?v=26"></script><script src="/static/js/studio_workflow.js?v=19"></script><script src="/static/js/app.js?v=29"></script>
 </body></html>
