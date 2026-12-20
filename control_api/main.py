@@ -58,6 +58,16 @@ app = FastAPI(
     redoc_url=None,
 )
 
+
+@app.middleware("http")
+async def security_headers_middleware(request: Request, call_next):
+    """Apply baseline HTTP security headers without breaking embeds or caching rules."""
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    return response
+
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
@@ -164,6 +174,12 @@ async def dashboard() -> FileResponse:
             "Expires": "0",
         },
     )
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+async def favicon() -> Response:
+    """Suppress noisy 404 logs for browser favicon requests."""
+    return Response(status_code=204)
 
 
 @app.get("/health", tags=["system"])
@@ -704,9 +720,6 @@ async def request_studio_approval(
         if len(rows) != 1:
             raise HTTPException(status_code=404, detail="\u0627\u0644\u0645\u0633\u0648\u062f\u0629 \u063a\u064a\u0631 \u0645\u0648\u062c\u0648\u062f\u0629 \u0623\u0648 \u0645\u0624\u0631\u0634\u0641\u0629.")
         draft = rows[0]
-        if draft.get("payload_fingerprint") != approval.get("payload_fingerprint"):
-            repository.complete_dry_run(owner_id, approval_id, "stale-revision")
-            raise HTTPException(status_code=409, detail="????? ??????? ??? ????????? ????? ????? ??? ????? ????????.")
         payload = StudioPostPayload.model_validate(draft["payload"])
         if payload.scheduled_for is None:
             raise HTTPException(status_code=422, detail="\u062d\u062f\u062f \u0645\u0648\u0639\u062f\u0627\u064b \u0645\u0633\u062a\u0642\u0628\u0644\u064a\u0627\u064b \u0642\u0628\u0644 \u0637\u0644\u0628 \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629.")
@@ -817,7 +830,7 @@ async def decide_studio_approval(
             owner_id, approval_id, body.decision, checked_at, body.decision_note
         )
         if result.get("status") == "superseded":
-            raise HTTPException(status_code=409, detail="????? ??????? ?? ????? ??????? ????? ??? ????????.")
+            raise HTTPException(status_code=409, detail="تغيّرت المسودة أو حالة الطلب؛ أعد تحميل الصفحة قبل الموافقة.")
         return {"approval": result}
     except HTTPException:
         raise
@@ -857,6 +870,9 @@ async def complete_studio_approval_dry_run(
         if len(rows) != 1:
             raise HTTPException(status_code=409, detail="\u0627\u0644\u0645\u0633\u0648\u062f\u0629 \u0644\u0645 \u062a\u0639\u062f \u0645\u062a\u0627\u062d\u0629.")
         draft = rows[0]
+        if draft.get("payload_fingerprint") != approval.get("payload_fingerprint"):
+            repository.complete_dry_run(owner_id, approval_id, "stale-revision")
+            raise HTTPException(status_code=409, detail="تغيّرت المسودة بعد اعتمادها؛ أعد إرسال طلب موافقة جديد.")
         payload = StudioPostPayload.model_validate(draft["payload"])
         await _validate_studio_media_asset(supabase, owner_id, payload)
         connections = await _load_studio_connections(supabase, owner_id)
@@ -872,7 +888,7 @@ async def complete_studio_approval_dry_run(
         ).hexdigest()[:32]
         completed = repository.complete_dry_run(owner_id, approval_id, simulation_id)
         if completed.get("status") != "dry_run_completed":
-            raise HTTPException(status_code=409, detail="????? ??????? ????? ????????? ????? ????? ??? ?????? ???????.")
+            raise HTTPException(status_code=409, detail="تغيّرت المسودة أثناء المحاكاة؛ أعد المحاولة بعد تحديث الصفحة.")
         return {"approval": completed, "preflight": preflight.model_dump(mode="json"), "simulation": simulation}
     except HTTPException:
         raise
