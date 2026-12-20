@@ -24,6 +24,7 @@ from .oauth_state import consume_oauth_state, hash_oauth_state, issue_oauth_stat
 from .provider_verification import verify_instagram_unified_assets, verify_meta_assets, verify_youtube_identity
 from .content_utils import normalize_post_metrics, strip_legacy_credits
 from .emergency_stop import EmergencyStopError, pause_all_schedules
+from .live_publish import LivePublishError, execute_live_publish_now
 from .token_vault import TokenVault
 from .youtube_auth import (
     YouTubeTokenRefreshError,
@@ -1109,6 +1110,56 @@ async def emergency_stop_studio_schedules(
     except Exception as exc:
         logger.error("Emergency stop failed: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="تعذر تنفيذ الإيقاف الطارئ حالياً.") from exc
+
+
+@app.get("/api/v1/studio/media-assets/recent", tags=["studio-media"])
+async def list_recent_studio_media_assets(
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """List the owner's latest uploaded media assets for quick Live Publish selection."""
+    user, supabase = context
+    try:
+        res = (
+            supabase.table("studio_media_assets")
+            .select("id,original_filename,media_type,mime_type,size_bytes,status,created_at")
+            .eq("owner_user_id", user.id)
+            .order("created_at", desc=True)
+            .limit(20)
+            .execute()
+        )
+        return {"items": list(res.data or [])}
+    except Exception as exc:
+        logger.warning("Failed to list recent studio media assets: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="تعذر قراءة قائمة ملفات الوسائط.") from exc
+
+
+@app.post("/api/v1/studio/publish-now", tags=["studio-automation"])
+async def studio_publish_now(
+    payload: dict[str, Any],
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """Owner-only live Publish Now across YouTube, Facebook, and Instagram."""
+    user, supabase = context
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="بيانات الطلب غير صالحة.")
+    try:
+        return await execute_live_publish_now(
+            supabase=supabase,
+            owner_user_id=str(user.id),
+            platforms=payload.get("platforms") or [],
+            title=str(payload.get("title") or ""),
+            caption=str(payload.get("caption") or ""),
+            media_asset_id=payload.get("media_asset_id") or None,
+            facebook_post_type=str(payload.get("facebook_post_type") or "video"),
+            instagram_post_type=str(payload.get("instagram_post_type") or "reel"),
+            youtube_privacy_status=str(payload.get("youtube_privacy_status") or "private"),
+            confirm_live=bool(payload.get("confirm_live", False)),
+        )
+    except LivePublishError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.error("Live publish endpoint failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="تعذر تنفيذ النشر الحي حالياً.") from exc
 
 
 @app.get("/api/v1/studio/publish-jobs", tags=["studio-automation"])

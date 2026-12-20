@@ -1,0 +1,153 @@
+/* HT STUDIO — Live Publish Now, Schedule Mode Toggle & Global Toast/Wait Feedback */
+.ht-toast-stack {
+  position: fixed;
+  top: calc(74px + env(safe-area-inset-top));
+  left: 14px;
+  right: 14px;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+  max-width: 460px;
+  margin-inline: auto;
+}
+.ht-toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(15, 23, 38, 0.96);
+  border: 1px solid rgba(212, 160, 23, 0.45);
+  color: #f8fafc;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(8px);
+}
+.ht-toast.is-success { border-color: rgba(34, 197, 94, 0.6); color: #dcfce7; }
+.ht-toast.is-error   { border-color: rgba(239, 68, 68, 0.65); color: #fee2e2; }
+.ht-toast.is-loading { border-color: rgba(212, 160, 23, 0.75); color: #fef3c7; }
+.ht-spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  border-top-color: #d8a956;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  animation: ht-spin 0.8s linear infinite;
+}
+@keyframes ht-spin { to { transform: rotate(360deg); } }
+
+.ht-live-card {
+  margin-top: 18px;
+  padding: 16px;
+  border-radius: 14px;
+  background: rgba(18, 25, 39, 0.92);
+  border: 1px solid rgba(212, 160, 23, 0.35);
+}
+.ht-live-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.ht-live-head h3 { margin: 0; font-size: 16px; color: #f6e09e; }
+.ht-live-badge {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(234, 179, 8, 0.5);
+  color: #fde68a;
+  background: rgba(234, 179, 8, 0.12);
+}
+.ht-timing-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.ht-timing-btn {
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.04);
+  color: #e2e8f0;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ht-timing-btn.active {
+  border-color: #d8a956;
+  background: rgba(216, 169, 86, 0.18);
+  color: #fde68a;
+}
+.ht-live-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+@media (max-width: 640px) {
+  .ht-live-grid { grid-template-columns: 1fr; }
+}
+.ht-platform-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.03);
+  font-weight: 700;
+  cursor: pointer;
+}
+.ht-live-field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }
+.ht-live-field label { font-size: 12px; color: #cbd5e1; font-weight: 700; }
+.ht-live-field input,
+.ht-live-field select,
+.ht-live-field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #0d1421;
+  color: #f8fafc;
+  font-family: inherit;
+  font-size: 14px;
+}
+.ht-live-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 12px;
+  font-size: 13px;
+  color: #fde68a;
+  font-weight: 700;
+}
+.ht-live-submit {
+  width: 100%;
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 0;
+  background: linear-gradient(135deg, #d8a956, #b8862b);
+  color: #0b101b;
+  font-size: 15px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.ht-live-submit:disabled { opacity: 0.55; cursor: not-allowed; }
+.ht-live-results { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.ht-live-result-item {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 13px;
+}
+.ht-live-result-item.published { border-color: rgba(34, 197, 94, 0.55); background: rgba(34, 197, 94, 0.08); }
+.ht-live-result-item.failed    { border-color: rgba(239, 68, 68, 0.55); background: rgba(239, 68, 68, 0.08); }
+.ht-live-result-item a { color: #fde68a; font-weight: 700; text-decoration: underline; }

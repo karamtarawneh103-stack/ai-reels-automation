@@ -1,0 +1,645 @@
+"""Owner-only live Publish Now orchestration for YouTube, Facebook, and Instagram.
+
+Strictly fails closed:
+- Requires authenticated owner listed in HT_STUDIO_ALLOWED_USER_IDS
+- Requires explicit confirm_live=True
+- Never logs or echoes tokens or raw provider secrets
+- Defaults YouTube privacy to 'private' unless explicitly overridden
+- Supports Publish Now directly without forcing schedule slots
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import time
+import logging
+import os
+from typing import Any, Mapping, Sequence
+from uuid import UUID
+
+import httpx
+
+from .oauth_providers import load_provider_config
+from .token_vault import TokenVault
+from .youtube_auth import (
+    YouTubeTokenRefreshError,
+    is_token_expiring,
+    refresh_youtube_access_token,
+)
+from workers.publishers.youtube_publisher import YouTubePublishError, YouTubePublisher
+
+logger = logging.getLogger(__name__)
+
+ALLOWED_PLATFORMS = frozenset({"youtube", "facebook", "instagram"})
+ALLOWED_YOUTUBE_PRIVACY = frozenset({"private", "unlisted", "public"})
+ALLOWED_FB_TYPES = frozenset({"text", "photo", "video", "reel"})
+ALLOWED_IG_TYPES = frozenset({"image", "reel", "video"})
+DEFAULT_GRAPH_VERSION = "v21.0"
+DEFAULT_MEDIA_BUCKET = "studio-media"
+
+
+
+IDEMPOTENCY_TTL_SECONDS = 300
+_IN_FLIGHT_KEYS: set[str] = set()
+_RECENT_PUBLISH_RESULTS: dict[str, tuple[float, dict[str, Any]]] = {}
+
+
+def _build_idempotency_key(
+    *,
+    owner_id: str,
+    platforms: Sequence[str],
+    title: str,
+    caption: str,
+    media_asset_id: str | None,
+    facebook_post_type: str,
+    instagram_post_type: str,
+    youtube_privacy_status: str,
+    explicit_key: str | None = None,
+) -> str:
+    raw = (
+        f"{owner_id}|explicit:{explicit_key.strip()}"
+        if explicit_key and explicit_key.strip()
+        else "|".join([
+            owner_id,
+            ",".join(sorted(platforms)),
+            (title or "").strip(),
+            (caption or "").strip(),
+            str(media_asset_id or ""),
+            (facebook_post_type or "").strip().lower(),
+            (instagram_post_type or "").strip().lower(),
+            (youtube_privacy_status or "").strip().lower(),
+        ])
+    )
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _prune_idempotency_cache(now: float) -> None:
+    expired = [k for k, (ts, _) in _RECENT_PUBLISH_RESULTS.items() if now - ts > IDEMPOTENCY_TTL_SECONDS]
+    for k in expired:
+        _RECENT_PUBLISH_RESULTS.pop(k, None)
+
+
+class LivePublishError(RuntimeError):
+    """Safe, redacted error raised for live publish validation/auth failures."""
+
+    def __init__(self, error_code: str, message: str, *, status_code: int = 400) -> None:
+        super().__init__(message)
+        self.error_code = error_code
+        self.status_code = status_code
+
+
+def _allowed_owners(allowed_owner_ids: Sequence[str] | None = None) -> set[str]:
+    if allowed_owner_ids is not None:
+        return {str(item).strip() for item in allowed_owner_ids if str(item).strip()}
+    raw = os.getenv("HT_STUDIO_ALLOWED_USER_IDS", "")
+    return {item.strip() for item in raw.split(",") if item.strip()}
+
+
+def verify_owner_authorized(
+    owner_user_id: str,
+    *,
+    allowed_owner_ids: Sequence[str] | None = None,
+) -> str:
+    """Validate owner UUID and confirm membership in HT_STUDIO_ALLOWED_USER_IDS."""
+    try:
+        owner = str(UUID(str(owner_user_id)))
+    except (TypeError, ValueError, AttributeError) as exc:
+        raise LivePublishError("invalid_owner_id", "معرّف المالك غير صالح.", status_code=403) from exc
+
+    allowed = _allowed_owners(allowed_owner_ids)
+    if not allowed or owner not in allowed:
+        raise LivePublishError(
+            "owner_not_allowed",
+            "هذا الحساب غير مخوّل بتنفيذ النشر الحي.",
+            status_code=403,
+        )
+    return owner
+
+
+def _graph_version() -> str:
+    ver = (os.getenv("META_GRAPH_VERSION") or DEFAULT_GRAPH_VERSION).strip()
+    return ver if ver.startswith("v") else f"v{ver}"
+
+
+def _media_bucket() -> str:
+    return (os.getenv("HT_STUDIO_MEDIA_BUCKET") or DEFAULT_MEDIA_BUCKET).strip() or DEFAULT_MEDIA_BUCKET
+
+
+def _fetch_connected_account(supabase: Any, owner_id: str, platform: str) -> dict[str, Any]:
+    resp = (
+        supabase.table("platform_connections")
+        .select(
+            "id,external_account_id,account_name,granted_scopes,"
+            "access_token_ciphertext,refresh_token_ciphertext,token_expires_at"
+        )
+        .eq("owner_user_id", owner_id)
+        .eq("platform", platform)
+        .eq("connection_status", "connected")
+        .limit(1)
+        .execute()
+    )
+    rows = resp.data or []
+    if not rows:
+        raise LivePublishError(
+            "account_not_connected",
+            f"لا يوجد حساب {platform} متصل حالياً.",
+            status_code=400,
+        )
+    return dict(rows[0])
+
+
+def _fetch_media_asset(supabase: Any, owner_id: str, media_asset_id: str) -> dict[str, Any]:
+    resp = (
+        supabase.table("studio_media_assets")
+        .select("id,storage_path,original_filename,media_type,mime_type,size_bytes,status")
+        .eq("owner_user_id", owner_id)
+        .eq("id", media_asset_id)
+        .limit(1)
+        .execute()
+    )
+    rows = resp.data or []
+    if not rows:
+        raise LivePublishError("media_not_found", "لم يُعثر على ملف الوسائط المحدد.", status_code=404)
+    return dict(rows[0])
+
+
+def _create_signed_media_url(supabase: Any, storage_path: str, expires_in: int = 1800) -> str:
+    bucket = _media_bucket()
+    storage = supabase.storage.from_(bucket)
+    signed = storage.create_signed_url(storage_path, expires_in)
+    if isinstance(signed, dict):
+        url = signed.get("signedURL") or signed.get("signedUrl") or ""
+    else:
+        url = getattr(signed, "signed_url", "") or ""
+    if not str(url).startswith("https://"):
+        raise LivePublishError("media_url_unavailable", "تعذّر إنشاء رابط مؤقت آمن لملف الوسائط.", status_code=502)
+    return str(url)
+
+
+def _download_media_bytes(supabase: Any, storage_path: str) -> bytes:
+    bucket = _media_bucket()
+    data = supabase.storage.from_(bucket).download(storage_path)
+    if not isinstance(data, (bytes, bytearray)) or not data:
+        raise LivePublishError("media_download_failed", "تعذّر قراءة بيانات ملف الوسائط.", status_code=502)
+    return bytes(data)
+
+
+async def _publish_facebook_live(
+    *,
+    account: Mapping[str, Any],
+    access_token: str,
+    post_type: str,
+    caption: str,
+    media_url: str | None,
+    http: httpx.AsyncClient,
+) -> dict[str, Any]:
+    page_id = str(account.get("external_account_id") or "").strip()
+    if not page_id:
+        raise LivePublishError("missing_page_id", "معرّف صفحة Facebook غير متوفر.")
+
+    ver = _graph_version()
+    ptype = (post_type or "text").strip().lower()
+    if ptype not in ALLOWED_FB_TYPES:
+        raise LivePublishError("invalid_facebook_type", "نوع منشور Facebook غير صالح.")
+
+    if ptype == "text":
+        endpoint = f"https://graph.facebook.com/{ver}/{page_id}/feed"
+        data = {"message": caption, "access_token": access_token}
+    elif ptype == "photo":
+        if not media_url:
+            raise LivePublishError("missing_media_url", "منشور الصورة على Facebook يحتاج ملف صورة.")
+        endpoint = f"https://graph.facebook.com/{ver}/{page_id}/photos"
+        data = {"url": media_url, "caption": caption, "access_token": access_token}
+    elif ptype == "reel":
+        if not media_url:
+            raise LivePublishError("missing_media_url", "نشر Reel على Facebook يحتاج ملف فيديو.")
+        start_resp = await http.post(
+            f"https://graph.facebook.com/{ver}/{page_id}/video_reels",
+            data={"upload_phase": "start", "access_token": access_token},
+        )
+        if start_resp.status_code >= 400:
+            return {
+                "platform": "facebook",
+                "status": "failed",
+                "external_id": None,
+                "url": None,
+                "error_code": f"facebook_reel_start_http_{start_resp.status_code}",
+                "detail": "تعذّر بدء جلسة رفع Facebook Reel.",
+            }
+        start_data = start_resp.json() or {}
+        video_id = str(start_data.get("video_id") or "").strip()
+        upload_url = str(start_data.get("upload_url") or f"https://rupload.facebook.com/video-upload/{ver}/{video_id}").strip()
+        if not video_id:
+            return {
+                "platform": "facebook",
+                "status": "failed",
+                "external_id": None,
+                "url": None,
+                "error_code": "facebook_reel_missing_video_id",
+                "detail": "لم يُرجِع Facebook معرّف فيديو لبدء رفع الـ Reel.",
+            }
+        up_resp = await http.post(
+            upload_url,
+            headers={"Authorization": f"OAuth {access_token}", "file_url": media_url},
+        )
+        if up_resp.status_code >= 400:
+            return {
+                "platform": "facebook",
+                "status": "failed",
+                "external_id": video_id,
+                "url": None,
+                "error_code": f"facebook_reel_upload_http_{up_resp.status_code}",
+                "detail": "فشل نقل ملف الفيديو إلى Facebook Reels.",
+            }
+        finish_resp = await http.post(
+            f"https://graph.facebook.com/{ver}/{page_id}/video_reels",
+            data={
+                "upload_phase": "finish",
+                "video_id": video_id,
+                "video_state": "PUBLISHED",
+                "description": caption,
+                "access_token": access_token,
+            },
+        )
+        if finish_resp.status_code >= 400:
+            return {
+                "platform": "facebook",
+                "status": "failed",
+                "external_id": video_id,
+                "url": None,
+                "error_code": f"facebook_reel_finish_http_{finish_resp.status_code}",
+                "detail": "تعذّر إنهاء نشر Facebook Reel.",
+            }
+        return {
+            "platform": "facebook",
+            "status": "published",
+            "external_id": video_id,
+            "url": f"https://www.facebook.com/reel/{video_id}",
+            "error_code": None,
+            "detail": "تم نشر Reel بنجاح على صفحة Facebook.",
+        }
+    else:
+        if not media_url:
+            raise LivePublishError("missing_media_url", "منشور الفيديو على Facebook يحتاج ملف فيديو.")
+        endpoint = f"https://graph.facebook.com/{ver}/{page_id}/videos"
+        data = {"file_url": media_url, "description": caption, "access_token": access_token}
+
+    resp = await http.post(endpoint, data=data)
+    if resp.status_code >= 400:
+        err_msg = "رفض Facebook طلب النشر."
+        err_code = f"facebook_http_{resp.status_code}"
+        try:
+            body = resp.json()
+            err = body.get("error") or {}
+            if err.get("code"):
+                err_code = f"facebook_error_{err['code']}"
+            if err.get("message"):
+                err_msg = str(err["message"])[:240]
+        except ValueError:
+            pass
+        return {
+            "platform": "facebook",
+            "status": "failed",
+            "external_id": None,
+            "url": None,
+            "error_code": err_code,
+            "detail": err_msg,
+        }
+
+    payload = resp.json() or {}
+    post_id = str(payload.get("post_id") or payload.get("id") or "")
+    url = f"https://www.facebook.com/{post_id}" if post_id else None
+    return {
+        "platform": "facebook",
+        "status": "published",
+        "external_id": post_id or None,
+        "url": url,
+        "error_code": None,
+        "detail": "تم النشر بنجاح على صفحة Facebook.",
+    }
+
+
+async def _publish_instagram_live(
+    *,
+    account: Mapping[str, Any],
+    access_token: str,
+    post_type: str,
+    caption: str,
+    media_url: str | None,
+    http: httpx.AsyncClient,
+    max_poll_attempts: int = 12,
+    poll_interval_seconds: float = 3.0,
+) -> dict[str, Any]:
+    ig_user_id = str(account.get("external_account_id") or "").strip()
+    if not ig_user_id:
+        raise LivePublishError("missing_instagram_id", "معرّف حساب Instagram غير متوفر.")
+    if not media_url:
+        raise LivePublishError("missing_media_url", "النشر على Instagram يتطلب صورة أو فيديو.")
+
+    ptype = (post_type or "reel").strip().lower()
+    if ptype not in ALLOWED_IG_TYPES:
+        raise LivePublishError("invalid_instagram_type", "نوع منشور Instagram غير صالح.")
+
+    ver = _graph_version()
+    create_url = f"https://graph.facebook.com/{ver}/{ig_user_id}/media"
+    create_data: dict[str, str] = {"caption": caption, "access_token": access_token}
+    if ptype == "image":
+        create_data["image_url"] = media_url
+    else:
+        create_data["media_type"] = "REELS"
+        create_data["video_url"] = media_url
+
+    create_resp = await http.post(create_url, data=create_data)
+    if create_resp.status_code >= 400:
+        err_msg = "رفض Instagram إنشاء حاوية الوسائط."
+        err_code = f"instagram_http_{create_resp.status_code}"
+        try:
+            err = (create_resp.json() or {}).get("error") or {}
+            if err.get("code"):
+                err_code = f"instagram_error_{err['code']}"
+            if err.get("message"):
+                err_msg = str(err["message"])[:240]
+        except ValueError:
+            pass
+        return {
+            "platform": "instagram",
+            "status": "failed",
+            "external_id": None,
+            "url": None,
+            "error_code": err_code,
+            "detail": err_msg,
+        }
+
+    creation_id = str((create_resp.json() or {}).get("id") or "")
+    if not creation_id:
+        return {
+            "platform": "instagram",
+            "status": "failed",
+            "external_id": None,
+            "url": None,
+            "error_code": "instagram_missing_creation_id",
+            "detail": "لم يُرجع Instagram معرّف حاوية النشر.",
+        }
+
+    if ptype != "image":
+        for _ in range(max(1, max_poll_attempts)):
+            status_resp = await http.get(
+                f"https://graph.facebook.com/{ver}/{creation_id}",
+                params={"fields": "status_code,status", "access_token": access_token},
+            )
+            if status_resp.status_code < 400:
+                status_body = status_resp.json() or {}
+                code = str(status_body.get("status_code") or "").upper()
+                if code == "FINISHED":
+                    break
+                if code in {"ERROR", "EXPIRED"}:
+                    return {
+                        "platform": "instagram",
+                        "status": "failed",
+                        "external_id": None,
+                        "url": None,
+                        "error_code": f"instagram_container_{code.lower()}",
+                        "detail": "فشلت معالجة الفيديو على Instagram.",
+                    }
+            if poll_interval_seconds > 0:
+                await asyncio.sleep(poll_interval_seconds)
+
+    publish_resp = await http.post(
+        f"https://graph.facebook.com/{ver}/{ig_user_id}/media_publish",
+        data={"creation_id": creation_id, "access_token": access_token},
+    )
+    if publish_resp.status_code >= 400:
+        err_msg = "رفض Instagram إتمام النشر."
+        err_code = f"instagram_publish_http_{publish_resp.status_code}"
+        try:
+            err = (publish_resp.json() or {}).get("error") or {}
+            if err.get("code"):
+                err_code = f"instagram_error_{err['code']}"
+            if err.get("message"):
+                err_msg = str(err["message"])[:240]
+        except ValueError:
+            pass
+        return {
+            "platform": "instagram",
+            "status": "failed",
+            "external_id": None,
+            "url": None,
+            "error_code": err_code,
+            "detail": err_msg,
+        }
+
+    media_id = str((publish_resp.json() or {}).get("id") or "")
+    permalink = None
+    if media_id:
+        meta_resp = await http.get(
+            f"https://graph.facebook.com/{ver}/{media_id}",
+            params={"fields": "permalink", "access_token": access_token},
+        )
+        if meta_resp.status_code < 400:
+            permalink = (meta_resp.json() or {}).get("permalink")
+
+    return {
+        "platform": "instagram",
+        "status": "published",
+        "external_id": media_id or None,
+        "url": permalink,
+        "error_code": None,
+        "detail": "تم النشر بنجاح على حساب Instagram.",
+    }
+
+
+async def execute_live_publish_now(
+    *,
+    supabase: Any,
+    owner_user_id: str,
+    platforms: Sequence[str],
+    title: str,
+    caption: str,
+    media_asset_id: str | None = None,
+    facebook_post_type: str = "video",
+    instagram_post_type: str = "reel",
+    youtube_privacy_status: str = "private",
+    confirm_live: bool = False,
+    idempotency_key: str | None = None,
+    allowed_owner_ids: Sequence[str] | None = None,
+    vault: TokenVault | None = None,
+    http_client: httpx.AsyncClient | None = None,
+) -> dict[str, Any]:
+    """Execute explicit owner-confirmed live publishing across requested platforms."""
+    owner_id = verify_owner_authorized(owner_user_id, allowed_owner_ids=allowed_owner_ids)
+    if confirm_live is not True:
+        raise LivePublishError(
+            "confirmation_required",
+            "يجب تأكيد النشر الحي صراحةً قبل إرسال المحتوى للمنصات.",
+            status_code=400,
+        )
+
+    normalized_platforms = [str(p).strip().lower() for p in platforms if str(p).strip()]
+    normalized_platforms = [p for p in normalized_platforms if p in ALLOWED_PLATFORMS]
+    if not normalized_platforms:
+        raise LivePublishError("no_platforms_selected", "اختر منصة واحدة على الأقل للنشر.", status_code=400)
+
+    yt_privacy = str(youtube_privacy_status or "private").strip().lower()
+    if yt_privacy not in ALLOWED_YOUTUBE_PRIVACY:
+        raise LivePublishError("invalid_youtube_privacy", "خصوصية YouTube يجب أن تكون private أو unlisted أو public.")
+
+    now_ts = time.monotonic()
+    _prune_idempotency_cache(now_ts)
+    idem_key = _build_idempotency_key(
+        owner_id=owner_id,
+        platforms=normalized_platforms,
+        title=title,
+        caption=caption,
+        media_asset_id=media_asset_id,
+        facebook_post_type=facebook_post_type,
+        instagram_post_type=instagram_post_type,
+        youtube_privacy_status=yt_privacy,
+        explicit_key=idempotency_key,
+    )
+    if idem_key in _IN_FLIGHT_KEYS:
+        raise LivePublishError(
+            "duplicate_publish_in_flight",
+            "هذا الطلب قيد التنفيذ حالياً بالفعل؛ تجنّب الإرسال المكرر.",
+            status_code=409,
+        )
+    cached = _RECENT_PUBLISH_RESULTS.get(idem_key)
+    if cached is not None:
+        _, prior_result = cached
+        return {**prior_result, "duplicate_prevented": True, "idempotency_key": idem_key}
+    _IN_FLIGHT_KEYS.add(idem_key)
+
+    token_vault = vault or TokenVault()
+    media_asset: dict[str, Any] | None = None
+    media_url: str | None = None
+    media_bytes: bytes | None = None
+    mime_type = "video/mp4"
+
+    if media_asset_id:
+        media_asset = _fetch_media_asset(supabase, owner_id, str(media_asset_id))
+        storage_path = str(media_asset.get("storage_path") or "")
+        mime_type = str(media_asset.get("mime_type") or "video/mp4")
+        if any(p in normalized_platforms for p in ("facebook", "instagram")):
+            media_url = _create_signed_media_url(supabase, storage_path)
+        if "youtube" in normalized_platforms:
+            media_bytes = _download_media_bytes(supabase, storage_path)
+
+    async def run_all(http: httpx.AsyncClient) -> list[dict[str, Any]]:
+        results: list[dict[str, Any]] = []
+        for platform in normalized_platforms:
+            try:
+                account = _fetch_connected_account(supabase, owner_id, platform)
+                access_token = token_vault.decrypt(account["access_token_ciphertext"])
+
+                if platform == "youtube":
+                    if is_token_expiring(account.get("token_expires_at")):
+                        refresh_cipher = account.get("refresh_token_ciphertext")
+                        if not refresh_cipher:
+                            raise YouTubeTokenRefreshError("missing_refresh_token", "رمز تجديد YouTube غير متوفر.")
+                        yt_cfg = load_provider_config("youtube")
+                        refreshed = await refresh_youtube_access_token(
+                            yt_cfg,
+                            refresh_token=token_vault.decrypt(refresh_cipher),
+                            client=http,
+                        )
+                        access_token = refreshed["access_token"]
+                        supabase.table("platform_connections").update(
+                            {
+                                "access_token_ciphertext": token_vault.encrypt(access_token),
+                                "token_expires_at": refreshed["token_expires_at"],
+                                "last_error_code": None,
+                            }
+                        ).eq("id", account["id"]).eq("owner_user_id", owner_id).execute()
+
+                    publisher = YouTubePublisher(lambda tok=access_token: tok, execution_mode="live")
+                    yt_res = await publisher.publish_video(
+                        payload={
+                            "title": (title or caption or "HT Studio").strip()[:100],
+                            "description": caption or "",
+                            "privacy_status": yt_privacy,
+                        },
+                        video_bytes=media_bytes,
+                        mime_type=mime_type,
+                        user_confirmed=True,
+                        client=http,
+                    )
+                    results.append(
+                        {
+                            "platform": "youtube",
+                            "status": "published",
+                            "external_id": yt_res.get("external_id"),
+                            "url": yt_res.get("url"),
+                            "privacy_status": yt_res.get("privacy_status"),
+                            "error_code": None,
+                            "detail": f"تم الرفع بنجاح إلى YouTube ({yt_res.get('privacy_status')}).",
+                        }
+                    )
+                elif platform == "facebook":
+                    results.append(
+                        await _publish_facebook_live(
+                            account=account,
+                            access_token=access_token,
+                            post_type=facebook_post_type,
+                            caption=caption,
+                            media_url=media_url,
+                            http=http,
+                        )
+                    )
+                elif platform == "instagram":
+                    results.append(
+                        await _publish_instagram_live(
+                            account=account,
+                            access_token=access_token,
+                            post_type=instagram_post_type,
+                            caption=caption,
+                            media_url=media_url,
+                            http=http,
+                        )
+                    )
+            except (LivePublishError, YouTubePublishError, YouTubeTokenRefreshError) as exc:
+                results.append(
+                    {
+                        "platform": platform,
+                        "status": "failed",
+                        "external_id": None,
+                        "url": None,
+                        "error_code": getattr(exc, "error_code", type(exc).__name__),
+                        "detail": str(exc),
+                    }
+                )
+            except Exception as exc:
+                logger.error("Unexpected live publish error on %s: %s", platform, type(exc).__name__)
+                results.append(
+                    {
+                        "platform": platform,
+                        "status": "failed",
+                        "external_id": None,
+                        "url": None,
+                        "error_code": "unexpected_error",
+                        "detail": "حدث خطأ غير متوقع أثناء النشر على هذه المنصة.",
+                    }
+                )
+        return results
+
+    try:
+        if http_client is not None:
+            platform_results = await run_all(http_client)
+        else:
+            async with httpx.AsyncClient(timeout=120.0) as http:
+                platform_results = await run_all(http)
+    finally:
+        _IN_FLIGHT_KEYS.discard(idem_key)
+
+    published_count = sum(1 for r in platform_results if r["status"] == "published")
+    failed_count = sum(1 for r in platform_results if r["status"] != "published")
+    overall = "published" if failed_count == 0 else ("partial" if published_count > 0 else "failed")
+    result_payload = {
+        "status": overall,
+        "published_count": published_count,
+        "failed_count": failed_count,
+        "duplicate_prevented": False,
+        "idempotency_key": idem_key,
+        "results": platform_results,
+    }
+    if published_count > 0:
+        _RECENT_PUBLISH_RESULTS[idem_key] = (time.monotonic(), result_payload)
+    return result_payload
