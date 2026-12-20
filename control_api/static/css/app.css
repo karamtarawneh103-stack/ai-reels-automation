@@ -465,3 +465,20 @@ button,input,select,textarea{font-family:inherit}
 .automation-slot-option input{width:16px;height:16px;accent-color:var(--gold,#d8a956);flex:0 0 auto}
 .automation-schedule-save{align-self:flex-start;min-height:40px;padding-inline:18px;font-size:14px;font-weight:700}
 @media(max-width:640px){.automation-schedule-editor{padding:14px}.automation-slot-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.automation-slot-option{justify-content:flex-start;min-height:44px;font-size:15px}.automation-schedule-toggle{font-size:15px}.automation-schedule-save{width:100%;min-height:44px}}
+
+/* Post metrics strip in Library cards */
+.content-metrics{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 6px;font-size:12px;color:#e7c777;font-weight:700}
+.content-metrics span{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border:1px solid rgba(212,160,23,.28);border-radius:999px;background:rgba(212,160,23,.08)}
+
+/* Keep owner menu cleanly anchored at the bottom of the desktop sidebar (no collapsible popup) */
+.sidebar-owner-menu{margin-top:auto!important}
+.sidebar-owner-menu .owner-menu-title{font-size:11px;font-weight:800;color:#e7c777;margin-bottom:2px}
+.sidebar-foot{margin-top:10px!important}
+
+/* Professional TOP mobile navigation bar & downward dropdown menu */
+@media(max-width:680px){
+ .app-shell{padding-top:64px!important;padding-bottom:16px!important}
+ .app-sidebar{position:fixed!important;top:0!important;bottom:auto!important;left:0!important;right:0!important;width:100%!important;height:auto!important;padding:calc(6px + env(safe-area-inset-top)) 8px 6px!important;border-top:0!important;border-bottom:1px solid var(--line)!important;z-index:60!important}
+ .mobile-more-menu:not([hidden]){position:fixed!important;top:calc(62px + env(safe-area-inset-top))!important;bottom:auto!important;right:12px!important;left:12px!important;max-height:calc(100dvh - 84px)!important;overflow:auto!important;z-index:70!important}
+ .sidebar-owner-menu{display:none!important}
+}
