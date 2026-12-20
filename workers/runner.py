@@ -1147,7 +1147,10 @@ def _owners_from_environment() -> list[str]:
 
 def _create_repository_from_environment() -> WorkerRepository:
     supabase_url = os.getenv("SUPABASE_URL", "").strip()
-    service_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    service_key = (
+        os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+        or os.getenv("SUPABASE_SERVICE_KEY", "").strip()
+    )
     if not supabase_url or not service_key:
         raise WorkerSafetyError("runtime_configuration_missing")
     try:
