@@ -20,9 +20,24 @@ META_TOKEN_URL = "https://graph.facebook.com/{version}/oauth/access_token"
 META_DIALOG_URL = "https://www.facebook.com/{version}/dialog/oauth"
 
 PROVIDER_SCOPES = {
-    "youtube": ("https://www.googleapis.com/auth/youtube.readonly",),
-    "facebook": ("pages_show_list", "pages_read_engagement", "pages_manage_posts", "pages_manage_engagement"),
-    "instagram": ("pages_show_list", "pages_read_engagement", "instagram_basic"),
+    "youtube": (
+        "https://www.googleapis.com/auth/youtube.readonly",
+        "https://www.googleapis.com/auth/youtube.upload",
+        "https://www.googleapis.com/auth/yt-analytics.readonly",
+    ),
+    "facebook": (
+        "pages_show_list",
+        "pages_read_engagement",
+        "pages_manage_posts",
+        "pages_manage_engagement",
+        "read_insights",
+    ),
+    "instagram": (
+        "pages_show_list",
+        "pages_read_engagement",
+        "instagram_basic",
+        "instagram_manage_insights",
+    ),
 }
 
 
@@ -106,6 +121,7 @@ def build_authorization_url(
             "scope": " ".join(scopes),
             "state": state,
             "access_type": "offline",
+            "prompt": "consent",
             "include_granted_scopes": "true",
         }
         return f"{GOOGLE_AUTH_URL}?{urlencode(params)}"
