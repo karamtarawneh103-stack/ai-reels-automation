@@ -50,7 +50,13 @@ class OAuthProviderTests(unittest.TestCase):
         self.assertEqual(parsed.netloc, "accounts.google.com")
         self.assertEqual(params["state"], ["s" * 43])
         self.assertEqual(params["redirect_uri"], [config.redirect_uri])
-        self.assertEqual(params["scope"], ["https://www.googleapis.com/auth/youtube.readonly"])
+        self.assertEqual(set(params["scope"][0].split()), {
+            "https://www.googleapis.com/auth/youtube.readonly",
+            "https://www.googleapis.com/auth/youtube.upload",
+            "https://www.googleapis.com/auth/yt-analytics.readonly",
+        })
+        self.assertEqual(params["access_type"], ["offline"])
+        self.assertEqual(params["prompt"], ["consent"])
 
     def test_meta_authorization_url_requests_required_publish_scopes(self):
         config = OAuthProviderConfig(
@@ -59,7 +65,7 @@ class OAuthProviderTests(unittest.TestCase):
         )
         parsed = urlparse(build_authorization_url(config, state="s" * 43))
         params = parse_qs(parsed.query)
-        self.assertEqual(set(params["scope"][0].split(",")), {"pages_show_list", "pages_read_engagement", "pages_manage_posts", "pages_manage_engagement"})
+        self.assertEqual(set(params["scope"][0].split(",")), {"pages_show_list", "pages_read_engagement", "pages_manage_posts", "pages_manage_engagement", "read_insights"})
         self.assertIn("pages_manage_posts", params["scope"][0])
 
     def test_instagram_unified_login_uses_meta_configuration_id(self):
