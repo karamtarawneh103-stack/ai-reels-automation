@@ -10,6 +10,8 @@ Strictly fails closed:
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import time
 import logging
 import os
 from typing import Any, Mapping, Sequence
@@ -34,6 +36,47 @@ ALLOWED_FB_TYPES = frozenset({"text", "photo", "video", "reel"})
 ALLOWED_IG_TYPES = frozenset({"image", "reel", "video"})
 DEFAULT_GRAPH_VERSION = "v21.0"
 DEFAULT_MEDIA_BUCKET = "studio-media"
+
+
+
+IDEMPOTENCY_TTL_SECONDS = 300
+_IN_FLIGHT_KEYS: set[str] = set()
+_RECENT_PUBLISH_RESULTS: dict[str, tuple[float, dict[str, Any]]] = {}
+
+
+def _build_idempotency_key(
+    *,
+    owner_id: str,
+    platforms: Sequence[str],
+    title: str,
+    caption: str,
+    media_asset_id: str | None,
+    facebook_post_type: str,
+    instagram_post_type: str,
+    youtube_privacy_status: str,
+    explicit_key: str | None = None,
+) -> str:
+    raw = (
+        f"{owner_id}|explicit:{explicit_key.strip()}"
+        if explicit_key and explicit_key.strip()
+        else "|".join([
+            owner_id,
+            ",".join(sorted(platforms)),
+            (title or "").strip(),
+            (caption or "").strip(),
+            str(media_asset_id or ""),
+            (facebook_post_type or "").strip().lower(),
+            (instagram_post_type or "").strip().lower(),
+            (youtube_privacy_status or "").strip().lower(),
+        ])
+    )
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _prune_idempotency_cache(now: float) -> None:
+    expired = [k for k, (ts, _) in _RECENT_PUBLISH_RESULTS.items() if now - ts > IDEMPOTENCY_TTL_SECONDS]
+    for k in expired:
+        _RECENT_PUBLISH_RESULTS.pop(k, None)
 
 
 class LivePublishError(RuntimeError):
@@ -167,6 +210,74 @@ async def _publish_facebook_live(
             raise LivePublishError("missing_media_url", "منشور الصورة على Facebook يحتاج ملف صورة.")
         endpoint = f"https://graph.facebook.com/{ver}/{page_id}/photos"
         data = {"url": media_url, "caption": caption, "access_token": access_token}
+    elif ptype == "reel":
+        if not media_url:
+            raise LivePublishError("missing_media_url", "نشر Reel على Facebook يحتاج ملف فيديو.")
+        start_resp = await http.post(
+            f"https://graph.facebook.com/{ver}/{page_id}/video_reels",
+            data={"upload_phase": "start", "access_token": access_token},
+        )
+        if start_resp.status_code >= 400:
+            return {
+                "platform": "facebook",
+                "status": "failed",
+                "external_id": None,
+                "url": None,
+                "error_code": f"facebook_reel_start_http_{start_resp.status_code}",
+                "detail": "تعذّر بدء جلسة رفع Facebook Reel.",
+            }
+        start_data = start_resp.json() or {}
+        video_id = str(start_data.get("video_id") or "").strip()
+        upload_url = str(start_data.get("upload_url") or f"https://rupload.facebook.com/video-upload/{ver}/{video_id}").strip()
+        if not video_id:
+            return {
+                "platform": "facebook",
+                "status": "failed",
+                "external_id": None,
+                "url": None,
+                "error_code": "facebook_reel_missing_video_id",
+                "detail": "لم يُرجِع Facebook معرّف فيديو لبدء رفع الـ Reel.",
+            }
+        up_resp = await http.post(
+            upload_url,
+            headers={"Authorization": f"OAuth {access_token}", "file_url": media_url},
+        )
+        if up_resp.status_code >= 400:
+            return {
+                "platform": "facebook",
+                "status": "failed",
+                "external_id": video_id,
+                "url": None,
+                "error_code": f"facebook_reel_upload_http_{up_resp.status_code}",
+                "detail": "فشل نقل ملف الفيديو إلى Facebook Reels.",
+            }
+        finish_resp = await http.post(
+            f"https://graph.facebook.com/{ver}/{page_id}/video_reels",
+            data={
+                "upload_phase": "finish",
+                "video_id": video_id,
+                "video_state": "PUBLISHED",
+                "description": caption,
+                "access_token": access_token,
+            },
+        )
+        if finish_resp.status_code >= 400:
+            return {
+                "platform": "facebook",
+                "status": "failed",
+                "external_id": video_id,
+                "url": None,
+                "error_code": f"facebook_reel_finish_http_{finish_resp.status_code}",
+                "detail": "تعذّر إنهاء نشر Facebook Reel.",
+            }
+        return {
+            "platform": "facebook",
+            "status": "published",
+            "external_id": video_id,
+            "url": f"https://www.facebook.com/reel/{video_id}",
+            "error_code": None,
+            "detail": "تم نشر Reel بنجاح على صفحة Facebook.",
+        }
     else:
         if not media_url:
             raise LivePublishError("missing_media_url", "منشور الفيديو على Facebook يحتاج ملف فيديو.")
@@ -349,6 +460,7 @@ async def execute_live_publish_now(
     instagram_post_type: str = "reel",
     youtube_privacy_status: str = "private",
     confirm_live: bool = False,
+    idempotency_key: str | None = None,
     allowed_owner_ids: Sequence[str] | None = None,
     vault: TokenVault | None = None,
     http_client: httpx.AsyncClient | None = None,
@@ -370,6 +482,31 @@ async def execute_live_publish_now(
     yt_privacy = str(youtube_privacy_status or "private").strip().lower()
     if yt_privacy not in ALLOWED_YOUTUBE_PRIVACY:
         raise LivePublishError("invalid_youtube_privacy", "خصوصية YouTube يجب أن تكون private أو unlisted أو public.")
+
+    now_ts = time.monotonic()
+    _prune_idempotency_cache(now_ts)
+    idem_key = _build_idempotency_key(
+        owner_id=owner_id,
+        platforms=normalized_platforms,
+        title=title,
+        caption=caption,
+        media_asset_id=media_asset_id,
+        facebook_post_type=facebook_post_type,
+        instagram_post_type=instagram_post_type,
+        youtube_privacy_status=yt_privacy,
+        explicit_key=idempotency_key,
+    )
+    if idem_key in _IN_FLIGHT_KEYS:
+        raise LivePublishError(
+            "duplicate_publish_in_flight",
+            "هذا الطلب قيد التنفيذ حالياً بالفعل؛ تجنّب الإرسال المكرر.",
+            status_code=409,
+        )
+    cached = _RECENT_PUBLISH_RESULTS.get(idem_key)
+    if cached is not None:
+        _, prior_result = cached
+        return {**prior_result, "duplicate_prevented": True, "idempotency_key": idem_key}
+    _IN_FLIGHT_KEYS.add(idem_key)
 
     token_vault = vault or TokenVault()
     media_asset: dict[str, Any] | None = None
@@ -483,18 +620,26 @@ async def execute_live_publish_now(
                 )
         return results
 
-    if http_client is not None:
-        platform_results = await run_all(http_client)
-    else:
-        async with httpx.AsyncClient(timeout=120.0) as http:
-            platform_results = await run_all(http)
+    try:
+        if http_client is not None:
+            platform_results = await run_all(http_client)
+        else:
+            async with httpx.AsyncClient(timeout=120.0) as http:
+                platform_results = await run_all(http)
+    finally:
+        _IN_FLIGHT_KEYS.discard(idem_key)
 
     published_count = sum(1 for r in platform_results if r["status"] == "published")
     failed_count = sum(1 for r in platform_results if r["status"] != "published")
     overall = "published" if failed_count == 0 else ("partial" if published_count > 0 else "failed")
-    return {
+    result_payload = {
         "status": overall,
         "published_count": published_count,
         "failed_count": failed_count,
+        "duplicate_prevented": False,
+        "idempotency_key": idem_key,
         "results": platform_results,
     }
+    if published_count > 0:
+        _RECENT_PUBLISH_RESULTS[idem_key] = (time.monotonic(), result_payload)
+    return result_payload
