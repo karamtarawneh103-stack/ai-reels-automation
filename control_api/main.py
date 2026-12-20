@@ -10,6 +10,7 @@ import os
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Any
 from pathlib import Path
 
@@ -44,7 +45,6 @@ from .studio_repository import SupabaseStudioRepository
 from .studio_fingerprint import canonical_payload_fingerprint
 from .schedule_timezone import (
     ScheduleTimezoneError,
-    next_local_run_for_slots,
     ensure_no_seasonal_offset,
 )
 from .studio_media import (
@@ -55,6 +55,89 @@ from .studio_media import (
 )
 
 logger = logging.getLogger(__name__)
+
+FACEBOOK_APPROVED_PAGE_ID = "1626432154290530"
+INSTAGRAM_APPROVED_ACCOUNT_ID = "17841403590067206"
+MAX_CUSTOM_SCHEDULE_SLOTS = 5
+
+
+def _is_approved_meta_account(platform: str, external_account_id: object) -> bool:
+    account_id = str(external_account_id or "").strip()
+    if platform == "facebook":
+        return account_id == FACEBOOK_APPROVED_PAGE_ID
+    if platform == "instagram":
+        return account_id == INSTAGRAM_APPROVED_ACCOUNT_ID
+    return True
+
+
+def _normalize_custom_schedule_slots(slots: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    # Deduplicate custom HH:MM slots and merge their weekday selections.
+    merged: dict[str, set[int]] = {}
+    for slot in slots:
+        local_time = str(slot.get("local_time") or "")
+        if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", local_time):
+            raise ValueError("أدخل التوقيت بصيغة HH:MM صحيحة.")
+        weekdays = slot.get("weekdays")
+        if not isinstance(weekdays, list) or not weekdays or any(
+            type(day) is not int or day < 0 or day > 6 for day in weekdays
+        ):
+            raise ValueError("أيام الجدولة غير صالحة.")
+        merged.setdefault(local_time, set()).update(weekdays)
+    if len(merged) > MAX_CUSTOM_SCHEDULE_SLOTS:
+        raise ValueError(f"الحد الأقصى هو {MAX_CUSTOM_SCHEDULE_SLOTS} أوقات لكل هدف.")
+    return [
+        {"local_time": local_time, "weekdays": sorted(days)}
+        for local_time, days in sorted(merged.items())
+    ]
+
+
+def _compute_next_run_safe(
+    slots: list[dict[str, Any]],
+    tz_name: str,
+    now: datetime,
+) -> datetime:
+    # Compute the next UTC slot, tolerating missing tzdata for Asia/Amman.
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ScheduleTimezoneError("Current time must be timezone-aware.")
+    try:
+        zone = ZoneInfo(tz_name)
+    except (ZoneInfoNotFoundError, ValueError, TypeError):
+        if tz_name != "Asia/Amman":
+            raise ScheduleTimezoneError("Unknown IANA timezone.") from None
+        zone = timezone(timedelta(hours=3))
+
+    if not slots:
+        raise ScheduleTimezoneError("At least one schedule slot is required.")
+    local_now = now.astimezone(zone)
+    candidates: list[datetime] = []
+    for slot in slots:
+        if not isinstance(slot, dict):
+            raise ScheduleTimezoneError("Each schedule slot must be an object.")
+        raw_time = slot.get("local_time")
+        if not isinstance(raw_time, str) or not re.fullmatch(
+            r"(?:[0-9]|[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?", raw_time
+        ):
+            raise ScheduleTimezoneError("Schedule times must use H:MM, HH:MM, or HH:MM:SS.")
+        parts = [int(part) for part in raw_time.split(":")]
+        parsed_time = datetime.min.replace(
+            hour=parts[0], minute=parts[1], second=parts[2] if len(parts) == 3 else 0
+        ).time()
+        weekdays = slot.get("weekdays")
+        if not isinstance(weekdays, (list, tuple)) or not weekdays:
+            raise ScheduleTimezoneError("Each schedule slot requires weekdays.")
+        if any(type(day) is not int or day < 0 or day > 6 for day in weekdays):
+            raise ScheduleTimezoneError("Weekdays must use Monday=0 through Sunday=6.")
+        for offset in range(0, 9):
+            day = local_now.date() + timedelta(days=offset)
+            if day.weekday() not in weekdays:
+                continue
+            candidate = datetime.combine(day, parsed_time, tzinfo=zone)
+            if candidate > local_now:
+                candidates.append(candidate.astimezone(timezone.utc))
+                break
+    if not candidates:
+        raise ScheduleTimezoneError("No next schedule occurrence could be calculated.")
+    return min(candidates)
 
 app = FastAPI(
     title="HT STUDIO CONTROL API",
@@ -223,7 +306,7 @@ async def list_connections(
             .execute()
         )
         rows = getattr(result, "data", None) or []
-        visible_rows = [row for row in rows if row.get("platform") != "facebook" or row.get("external_account_id") == "1626432154290530"]
+        visible_rows = [row for row in rows if row.get("platform") not in {"facebook", "instagram"} or _is_approved_meta_account(str(row.get("platform") or ""), row.get("external_account_id"))]
         return {"connections": visible_rows, "count": len(visible_rows)}
     except Exception as exc:
         logger.error(
@@ -310,7 +393,7 @@ async def get_platform_stats(
         for connection in connections:
             platform = connection.get("platform")
             account_id = str(connection.get("external_account_id") or "")
-            if platform == "facebook" and account_id != "1626432154290530":
+            if platform in {"facebook", "instagram"} and not _is_approved_meta_account(str(platform), account_id):
                 continue
             try:
                 token = TokenVault().decrypt(str(connection.get("access_token_ciphertext") or ""))
@@ -526,7 +609,7 @@ async def list_platform_content(
 
                 if platform not in {"facebook", "instagram"}:
                     continue
-                if platform == "facebook" and account_id != "1626432154290530":
+                if platform in {"facebook", "instagram"} and not _is_approved_meta_account(str(platform), account_id):
                     continue
                 if not graph_version:
                     sources.append({**source, "status": "unavailable", "reason": "meta_graph_version_not_configured"})
@@ -956,14 +1039,16 @@ def _decorate_studio_schedules(items: list[dict[str, Any]]) -> list[dict[str, An
         item = dict(source)
         if item.get("enabled") and item.get("schedule_slots"):
             try:
-                next_run = next_local_run_for_slots(
+                next_run = _compute_next_run_safe(
                     item["schedule_slots"], item.get("timezone") or "Asia/Amman", now
                 )
                 item["next_run_at"] = next_run.isoformat() if next_run else None
+                if item.get("last_error_code") == "schedule_time_invalid":
+                    item["last_error_code"] = None
             except Exception as exc:
                 logger.warning("Unable to compute next studio schedule run: %s", type(exc).__name__)
                 item["next_run_at"] = None
-                item["last_error_code"] = item.get("last_error_code") or "schedule_time_invalid"
+                item["last_error_code"] = "schedule_time_invalid"
         else:
             item["next_run_at"] = None
         decorated.append(item)
@@ -1031,21 +1116,13 @@ async def list_studio_automation_schedules(
         raise HTTPException(status_code=503, detail="\u062a\u0639\u0630\u0631 \u062a\u062d\u0645\u064a\u0644 \u062c\u062f\u0627\u0648\u0644 \u0627\u0644\u062a\u0634\u063a\u064a\u0644.") from exc
 
 
-AUTOMATION_SLOT_ALLOWLIST = {
-    "facebook_news_generate": {"07:00", "19:00"},
-    "facebook_news_publish": {"09:00", "16:00", "20:00", "00:00"},
-    "instagram_reels_generate": {"07:00"},
-    "instagram_reels_publish": {"09:00", "15:00", "21:00"},
-}
-
-
 @app.put("/api/v1/studio/automation-schedules/{target_key}", tags=["studio-automation"])
 async def save_studio_automation_schedule(
     target_key: str,
     body: StudioAutomationScheduleUpdate,
     context: tuple[Any, Client] = Depends(get_authenticated_context),
 ) -> dict[str, Any]:
-    """Persist an owner-scoped DB gate for the fixed GitHub Actions schedule; DRY_RUN only."""
+    """Persist an owner-scoped DB gate for up to five custom Asia/Amman times."""
     user, supabase = context
     if target_key not in {"facebook_news_generate", "facebook_news_publish", "instagram_reels_generate", "instagram_reels_publish"}:
         raise HTTPException(status_code=404, detail="\u0647\u062f\u0641 \u0627\u0644\u062c\u062f\u0648\u0644\u0629 \u063a\u064a\u0631 \u0645\u062f\u0639\u0648\u0645.")
@@ -1056,15 +1133,17 @@ async def save_studio_automation_schedule(
         raise HTTPException(status_code=422, detail="Automatic approval is supported only for publish targets.")
     if body.require_approval is not True:
         raise HTTPException(status_code=422, detail="A recorded approval is required in both manual and automatic approval modes.")
-    slots = [slot.model_dump(mode="json") for slot in body.schedule_slots]
-    allowed_slots = AUTOMATION_SLOT_ALLOWLIST[target_key]
-    if any(slot["local_time"] not in allowed_slots for slot in slots):
-        raise HTTPException(status_code=422, detail="This target supports only its approved Asia/Amman time slots.")
+    try:
+        slots = _normalize_custom_schedule_slots(
+            [slot.model_dump(mode="json") for slot in body.schedule_slots]
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     try:
         now = datetime.now(timezone.utc)
         ensure_no_seasonal_offset(body.timezone, now.year)
         next_run = (
-            next_local_run_for_slots(slots, body.timezone, now=now)
+            _compute_next_run_safe(slots, body.timezone, now)
             if body.enabled else None
         )
         saved = SupabaseStudioRepository(supabase).save_schedule(
@@ -1694,6 +1773,8 @@ async def oauth_callback(
                 return RedirectResponse(_oauth_result_url("missing_permissions"), status_code=303)
             scopes = sorted(item for item in granted if item)
             for account in verified["instagram_accounts"]:
+                if not _is_approved_meta_account("instagram", account.get("external_account_id")):
+                    continue
                 rows.append({
                     "owner_user_id": owner_id,
                     "platform": "instagram",
@@ -1729,7 +1810,7 @@ async def oauth_callback(
                 if item.get("status") == "granted" and item.get("permission")
             )
             for page in verified["facebook_pages"]:
-                if str(page.get("external_account_id") or "") != "1626432154290530":
+                if not _is_approved_meta_account("facebook", page.get("external_account_id")):
                     continue
                 page_token_ciphertext = page.get("_page_access_token_ciphertext") or vault.encrypt(token_data["access_token"])
                 rows.append({

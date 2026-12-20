@@ -17,6 +17,11 @@ from .studio_fingerprint import canonical_payload_fingerprint
 from .studio_media import MAX_MEDIA_BYTES, has_valid_media_signature
 from .studio_models import MediaType, PreflightReport, StudioPostPayload
 
+APPROVED_META_ACCOUNT_IDS = {
+    "facebook": "1626432154290530",
+    "instagram": "17841403590067206",
+}
+
 
 class StudioRepository(Protocol):
     def list_drafts(self, owner_user_id: str) -> list[dict[str, Any]]: ...
@@ -473,6 +478,7 @@ class SupabaseStudioRepository:
         return [
             row for row in (getattr(result, "data", None) or [])
             if isinstance(row, dict)
+            and row.get("external_account_id") == APPROVED_META_ACCOUNT_IDS.get(row.get("platform"))
         ]
 
     def get_meta_credentials(

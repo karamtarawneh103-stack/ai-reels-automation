@@ -36,6 +36,10 @@ ALLOWED_FB_TYPES = frozenset({"text", "photo", "video", "reel"})
 ALLOWED_IG_TYPES = frozenset({"image", "reel", "video"})
 DEFAULT_GRAPH_VERSION = "v21.0"
 DEFAULT_MEDIA_BUCKET = "studio-media"
+APPROVED_META_ACCOUNT_IDS = {
+    "facebook": "1626432154290530",
+    "instagram": "17841403590067206",
+}
 
 
 
@@ -126,7 +130,7 @@ def _media_bucket() -> str:
 
 
 def _fetch_connected_account(supabase: Any, owner_id: str, platform: str) -> dict[str, Any]:
-    resp = (
+    query = (
         supabase.table("platform_connections")
         .select(
             "id,external_account_id,account_name,granted_scopes,"
@@ -135,9 +139,11 @@ def _fetch_connected_account(supabase: Any, owner_id: str, platform: str) -> dic
         .eq("owner_user_id", owner_id)
         .eq("platform", platform)
         .eq("connection_status", "connected")
-        .limit(1)
-        .execute()
     )
+    approved_id = APPROVED_META_ACCOUNT_IDS.get(platform)
+    if approved_id:
+        query = query.eq("external_account_id", approved_id)
+    resp = query.limit(1).execute()
     rows = resp.data or []
     if not rows:
         raise LivePublishError(
@@ -327,8 +333,8 @@ async def _publish_instagram_live(
     caption: str,
     media_url: str | None,
     http: httpx.AsyncClient,
-    max_poll_attempts: int = 12,
-    poll_interval_seconds: float = 3.0,
+    max_poll_attempts: int = 24,
+    poll_interval_seconds: float = 5.0,
 ) -> dict[str, Any]:
     ig_user_id = str(account.get("external_account_id") or "").strip()
     if not ig_user_id:
@@ -381,8 +387,10 @@ async def _publish_instagram_live(
             "detail": "لم يُرجع Instagram معرّف حاوية النشر.",
         }
 
+    container_ready = (ptype == "image")
+    last_container_status = "NOT_CHECKED" if ptype == "image" else "IN_PROGRESS"
     if ptype != "image":
-        for _ in range(max(1, max_poll_attempts)):
+        for attempt in range(max(1, max_poll_attempts)):
             status_resp = await http.get(
                 f"https://graph.facebook.com/{ver}/{creation_id}",
                 params={"fields": "status_code,status", "access_token": access_token},
@@ -390,7 +398,9 @@ async def _publish_instagram_live(
             if status_resp.status_code < 400:
                 status_body = status_resp.json() or {}
                 code = str(status_body.get("status_code") or "").upper()
+                last_container_status = code or "UNKNOWN"
                 if code == "FINISHED":
+                    container_ready = True
                     break
                 if code in {"ERROR", "EXPIRED"}:
                     return {
@@ -399,10 +409,26 @@ async def _publish_instagram_live(
                         "external_id": None,
                         "url": None,
                         "error_code": f"instagram_container_{code.lower()}",
-                        "detail": "فشلت معالجة الفيديو على Instagram.",
+                        "detail": f"فشلت معالجة حاوية Instagram (الحالة الأخيرة: {code}).",
                     }
+            else:
+                last_container_status = f"HTTP_{status_resp.status_code}"
             if poll_interval_seconds > 0:
                 await asyncio.sleep(poll_interval_seconds)
+
+    if not container_ready:
+        return {
+            "platform": "instagram",
+            "status": "failed",
+            "external_id": None,
+            "url": None,
+            "error_code": "instagram_container_timeout",
+            "detail": (
+                f"انتهت مهلة معالجة فيديو Instagram دون وصول الحاوية إلى FINISHED "
+                f"(آخر حالة: {last_container_status}). يُفضّل استخدام فيديو عمودي "
+                "بنسبة 9:16 ثم إعادة المحاولة."
+            ),
+        }
 
     publish_resp = await http.post(
         f"https://graph.facebook.com/{ver}/{ig_user_id}/media_publish",

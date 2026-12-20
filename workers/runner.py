@@ -10,6 +10,8 @@ from typing import Callable, Mapping, Protocol, Sequence
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from control_api.schedule_timezone import next_local_run_for_slots
+
 
 AMMAN = ZoneInfo("Asia/Amman")
 ALLOWED_TARGET_KEYS = frozenset({
@@ -32,6 +34,7 @@ ERROR_CODE_PATTERN = re.compile(r"^[a-z0-9_.:-]{1,64}$")
 
 class WorkerRepository(Protocol):
     def list_schedules(self, owner_user_id: str) -> list[dict]: ...
+    def save_schedule(self, args: dict) -> dict: ...
     def list_publish_jobs(self, owner_user_id: str) -> list[dict]: ...
     def get_approval(self, owner_user_id: str, approval_id: str) -> dict | None: ...
     def enqueue_scheduled_job(self, schedule_id: str, run_date, local_time: str, scheduled_for) -> dict: ...
@@ -702,6 +705,32 @@ def run_slot(
                 })
                 continue
             enqueue_status = str(enqueued.get("status") or "unknown")
+            if enqueue_status not in {"disabled", "slot_not_enabled", "outside_dispatch_window", "disabled_or_changed"}:
+                try:
+                    next_run = next_local_run_for_slots(
+                        schedule.get("schedule_slots") or [],
+                        schedule.get("timezone") or "Asia/Amman",
+                        now=current,
+                    )
+                    save_schedule = getattr(repository, "save_schedule", None)
+                    if callable(save_schedule):
+                        save_schedule({
+                            "p_owner_user_id": owner_id,
+                            "p_target_key": target,
+                            "p_enabled": schedule.get("enabled") is True,
+                            "p_execution_mode": schedule.get("execution_mode") or "dry_run",
+                            "p_approval_mode": schedule.get("approval_mode") or "manual",
+                            "p_require_approval": schedule.get("require_approval") is True,
+                            "p_timezone": schedule.get("timezone") or "Asia/Amman",
+                            "p_schedule_slots": schedule.get("schedule_slots") or [],
+                            "p_next_run_at": next_run.isoformat(),
+                        })
+                except Exception:
+                    results.append({
+                        "target_key": target,
+                        "status": "warning",
+                        "error_code": "schedule_next_run_update_failed",
+                    })
             job_ids = enqueued.get("job_ids")
             if not isinstance(job_ids, list):
                 job_id = enqueued.get("job_id")
@@ -773,6 +802,31 @@ def _candidate_due_slots(
         raw_slots = row.get("schedule_slots")
         if not isinstance(raw_slots, list):
             continue
+        next_run_raw = row.get("next_run_at")
+        if isinstance(next_run_raw, str) and next_run_raw.strip() and not allow_manual_window_override:
+            try:
+                next_run = datetime.fromisoformat(next_run_raw.replace("Z", "+00:00"))
+                if next_run.tzinfo is None:
+                    continue
+                next_run_utc = next_run.astimezone(timezone.utc)
+                elapsed = (now.astimezone(timezone.utc) - next_run_utc).total_seconds()
+                if elapsed < 0 or elapsed > 25 * 60:
+                    continue
+                next_local = next_run_utc.astimezone(AMMAN)
+                if next_local.date() != local.date():
+                    continue
+                expected_time = next_local.strftime("%H:%M")
+                if any(
+                    isinstance(item, Mapping)
+                    and item.get("local_time") == expected_time
+                    and isinstance(item.get("weekdays"), list)
+                    and next_local.weekday() in item["weekdays"]
+                    for item in raw_slots
+                ):
+                    slots.add(expected_time)
+                continue
+            except (TypeError, ValueError, OverflowError):
+                continue
         for item in raw_slots:
             if not isinstance(item, Mapping):
                 continue

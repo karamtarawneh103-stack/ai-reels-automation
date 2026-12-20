@@ -33,13 +33,20 @@ class StudioRequestModelTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             StudioAutomationScheduleUpdate.model_validate({"enabled": True})
 
-    def test_schedule_rejects_invalid_weekdays_and_duplicate_slots(self):
+    def test_schedule_rejects_invalid_weekdays_and_deduplicates_times(self):
         with self.assertRaises(ValidationError):
             StudioAutomationScheduleUpdate.model_validate({"schedule_slots": [{"local_time": "09:00", "weekdays": [7]}]})
+        model = StudioAutomationScheduleUpdate.model_validate({"schedule_slots": [
+            {"local_time": "09:00", "weekdays": [0, 1]},
+            {"local_time": "09:00", "weekdays": [0, 1]},
+            {"local_time": "09:00", "weekdays": [2]},
+        ]})
+        self.assertEqual(len(model.schedule_slots), 1)
+        self.assertEqual(model.schedule_slots[0].weekdays, [0, 1, 2])
         with self.assertRaises(ValidationError):
             StudioAutomationScheduleUpdate.model_validate({"schedule_slots": [
-                {"local_time": "09:00", "weekdays": [0, 1]},
-                {"local_time": "09:00", "weekdays": [0, 1]},
+                {"local_time": value, "weekdays": [0]}
+                for value in ("08:00", "09:00", "10:00", "11:00", "12:00", "13:00")
             ]})
 
     def test_draft_rejects_non_https_asset_url(self):

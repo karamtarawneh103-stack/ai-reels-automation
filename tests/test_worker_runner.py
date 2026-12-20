@@ -159,7 +159,7 @@ class FakeSupabaseClient:
                 "status": "approved",
             }])
         return FakeQuery(self, [{
-            "platform": "facebook", "external_account_id": "fb-page-test-1",
+            "platform": "facebook", "external_account_id": "1626432154290530",
             "connection_status": "connected", "access_token_ciphertext": "opaque",
             "granted_scopes": ["pages_manage_posts"],
         }])

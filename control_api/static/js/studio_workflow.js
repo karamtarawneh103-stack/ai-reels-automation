@@ -85,7 +85,10 @@ async function saveAutomationSchedule(targetKey,card){
  const api=window.HTStudioComposer?.requestApi;
  if(typeof api!=='function')throw new Error('\u0627\u062a\u0635\u0627\u0644 \u0627\u0644\u062e\u0627\u062f\u0645 \u063a\u064a\u0631 \u0645\u062a\u0627\u062d \u062d\u0627\u0644\u064a\u0627\u064b.');
  const enabled=!!card.querySelector('[data-schedule-enabled]')?.checked;
- const slots=[...card.querySelectorAll('[data-schedule-slot]:checked')].map(input=>input.value);
+ const slotInputs=[...card.querySelectorAll('[data-schedule-slot]')];
+ const slots=slotInputs.map(input=>input.value).filter(Boolean);
+ if(slots.length>5)throw new Error('\u0627\u0644\u062d\u062f \u0627\u0644\u0623\u0642\u0635\u0649 5 \u0623\u0648\u0642\u0627\u062a \u0644\u0643\u0644 \u0647\u062f\u0641.');
+ if(new Set(slots).size!==slots.length)throw new Error('\u0644\u0627 \u062a\u0643\u0631\u0631 \u0627\u0644\u062a\u0648\u0642\u064a\u062a \u0646\u0641\u0633\u0647.');
  if(enabled&&!slots.length)throw new Error('\u0627\u062e\u062a\u0631 \u0645\u0648\u0639\u062f\u0627\u064b \u0648\u0627\u062d\u062f\u0627\u064b \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644 \u0642\u0628\u0644 \u062a\u0641\u0639\u064a\u0644 \u0627\u0644\u062c\u062f\u0648\u0644.');
  const executionMode=card.querySelector('[data-schedule-mode]')?.value||'dry_run';
  const approvalMode=card.querySelector('[data-approval-mode]')?.value||'manual';
@@ -112,6 +115,12 @@ async function saveAutomationSchedule(targetKey,card){
  card.dataset.currentEnabled=String(enabled);
  await loadRemoteWorkflow();
  return true;
+}
+function appendCustomScheduleSlot(host,value){
+ const row=node('div','automation-slot-row');
+ const input=document.createElement('input');input.type='time';input.value=value||'';input.required=true;input.dataset.scheduleSlot='true';input.setAttribute('aria-label','توقيت النشر');
+ const remove=node('button','secondary automation-slot-remove','حذف');remove.type='button';remove.dataset.removeScheduleSlot='true';
+ row.append(input,remove);host.appendChild(row);return row;
 }
 function renderAutomation(){
  const host=$('automationScheduleList'),jobsHost=$('publishJobList');
@@ -140,7 +149,6 @@ function renderAutomation(){
    approval_mode:'manual',require_approval:true,timezone:'Asia/Amman',
    schedule_slots:def.slots.map(local_time=>({local_time,weekdays:[0,1,2,3,4,5,6]}))
   };
-  const selected=new Set((item.schedule_slots||[]).map(slot=>slot.local_time));
   const card=node('article','automation-status-item automation-schedule-editor');
   const head=node('div','automation-status-head');
   const modeLabel=item.execution_mode==='live'?'LIVE':'DRY_RUN';
@@ -177,13 +185,16 @@ function renderAutomation(){
   approvalField.appendChild(approvalSelect);
   card.appendChild(approvalField);
   const slotList=node('div','automation-slot-list');
-  def.slots.forEach(time=>{
-   const label=node('label','automation-slot-option');
-   const input=document.createElement('input');input.type='checkbox';input.value=time;input.dataset.scheduleSlot='true';input.checked=selected.has(time);
-   label.append(input,node('span','',time));
-   slotList.appendChild(label);
-  });
+  const slotValues=(item.schedule_slots||[]).map(slot=>slot.local_time).filter(Boolean);
+  (slotValues.length?slotValues:def.slots).slice(0,5).forEach(value=>appendCustomScheduleSlot(slotList,value));
+  const addSlot=node('button','secondary automation-slot-add','إضافة توقيت');
+  addSlot.type='button';
+  const refreshAddSlot=()=>{addSlot.disabled=slotList.querySelectorAll('[data-schedule-slot]').length>=5};
+  addSlot.addEventListener('click',()=>{if(slotList.querySelectorAll('[data-schedule-slot]').length>=5)return;appendCustomScheduleSlot(slotList,'');refreshAddSlot()});
+  slotList.addEventListener('click',event=>{if(event.target?.matches('[data-remove-schedule-slot]')){event.target.closest('.automation-slot-row')?.remove();refreshAddSlot()}});
   card.appendChild(slotList);
+  card.appendChild(addSlot);
+  refreshAddSlot();
   card.appendChild(node('p','automation-status-meta','\u0627\u0644\u0645\u0646\u0637\u0642\u0629 \u0627\u0644\u0632\u0645\u0646\u064a\u0629: Asia/Amman \u00b7 \u0627\u0634\u062a\u0631\u0627\u0637 \u0645\u0648\u0627\u0641\u0642\u0629 \u0627\u0644\u0645\u0627\u0644\u0643 \u0645\u0641\u0639\u0651\u0644 \u062f\u0627\u0626\u0645\u0627\u064b \u00b7 \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629: '+(item.approval_mode==='auto'?'\u0622\u0644\u064a\u0629':'\u064a\u062f\u0648\u064a\u0629')+' \u00b7 \u0627\u0644\u062a\u0646\u0641\u064a\u0630: '+(item.execution_mode==='live'?'LIVE':'DRY_RUN')));
   card.appendChild(node('p','automation-status-meta',item.enabled&&item.next_run_at?'\u0627\u0644\u062a\u0634\u063a\u064a\u0644 \u0627\u0644\u062a\u0627\u0644\u064a: '+new Date(item.next_run_at).toLocaleString('ar'):'\u0644\u0627 \u064a\u0648\u062c\u062f \u0645\u0648\u0639\u062f \u062a\u0634\u063a\u064a\u0644 \u0641\u0639\u0651\u0627\u0644.'));
   if(item.last_run_at)card.appendChild(node('p','automation-status-meta','\u0622\u062e\u0631 \u062a\u0634\u063a\u064a\u0644: '+new Date(item.last_run_at).toLocaleString('ar')+' \u00b7 '+statusLabel(item.last_run_status)));
