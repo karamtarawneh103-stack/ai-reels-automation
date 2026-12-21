@@ -9,6 +9,7 @@ from control_api.live_publish import (
     LivePublishError,
     execute_live_publish_now,
     verify_owner_authorized,
+    _publish_instagram_live,
 )
 
 
@@ -43,6 +44,9 @@ def _make_fake_supabase(connections: dict[str, dict], media: dict | None = None)
             if name == "platform_connections":
                 plat = filters.get("platform", "")
                 row = connections.get(plat)
+                expected_account_id = filters.get("external_account_id")
+                if row and expected_account_id and row.get("external_account_id") != expected_account_id:
+                    row = None
                 out.data = [row] if row else []
             elif name == "studio_media_assets":
                 out.data = [media] if media else []
@@ -151,6 +155,31 @@ class LivePublishTests(unittest.TestCase):
         self.assertEqual(res["status"], "published")
         self.assertEqual(res["results"][0]["url"], "https://www.instagram.com/reel/abc/")
 
+
+    def test_live_publish_rejects_unapproved_instagram_account(self):
+        sb = _make_fake_supabase({
+            "instagram": {
+                "id": "c-unapproved",
+                "external_account_id": "17841400000000000",
+                "access_token_ciphertext": "igtok",
+            }
+        })
+        http = MagicMock()
+        http.post = AsyncMock()
+        result = asyncio.run(execute_live_publish_now(
+            supabase=sb,
+            owner_user_id=OWNER_ID,
+            platforms=["instagram"],
+            title="Test",
+            caption="Test",
+            confirm_live=True,
+            allowed_owner_ids=[OWNER_ID],
+            vault=_FakeVault(),
+            http_client=http,
+        ))
+        self.assertEqual(result["results"][0]["error_code"], "account_not_connected")
+        http.post.assert_not_awaited()
+
     def test_youtube_private_upload_success(self):
         sb = _make_fake_supabase(
             {
@@ -189,6 +218,92 @@ class LivePublishTests(unittest.TestCase):
         self.assertEqual(res["status"], "published")
         self.assertEqual(res["results"][0]["external_id"], "yt_vid_123")
         self.assertEqual(res["results"][0]["privacy_status"], "private")
+
+
+class InstagramContainerReadinessTests(unittest.TestCase):
+    @staticmethod
+    def response(payload, status_code=200):
+        value = MagicMock(status_code=status_code)
+        value.json.return_value = payload
+        return value
+
+    def call_publish(self, http, post_type="reel", **kwargs):
+        return asyncio.run(_publish_instagram_live(
+            account={"external_account_id": "17841403590067206"},
+            access_token="test-token",
+            post_type=post_type,
+            caption="test caption",
+            media_url="https://cdn.example.test/media.mp4",
+            http=http,
+            **kwargs,
+        ))
+
+    def test_reel_publishes_only_after_finished(self):
+        create = self.response({"id": "container-ready"})
+        finished = self.response({"status_code": "FINISHED"})
+        published = self.response({"id": "media-ready"})
+        permalink = self.response({"permalink": "https://www.instagram.com/reel/test/"})
+        http = MagicMock()
+        http.post = AsyncMock(side_effect=[create, published])
+        http.get = AsyncMock(side_effect=[finished, permalink])
+
+        result = self.call_publish(http)
+
+        self.assertEqual(result["status"], "published")
+        self.assertEqual(http.post.await_count, 2)
+        self.assertIn("/media_publish", http.post.await_args_list[1].args[0])
+
+    def test_reel_timeout_never_calls_media_publish(self):
+        create = self.response({"id": "container-pending"})
+        pending = self.response({"status_code": "IN_PROGRESS"})
+        http = MagicMock()
+        http.post = AsyncMock(return_value=create)
+        http.get = AsyncMock(return_value=pending)
+
+        result = self.call_publish(http, max_poll_attempts=2, poll_interval_seconds=0)
+
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["error_code"], "instagram_container_timeout")
+        self.assertIn("9:16", result["detail"])
+        self.assertEqual(http.post.await_count, 1)
+        self.assertNotIn("/media_publish", http.post.await_args.args[0])
+
+    def test_error_and_expired_never_call_media_publish(self):
+        for state in ("ERROR", "EXPIRED"):
+            with self.subTest(state=state):
+                create = self.response({"id": "container-" + state.lower()})
+                status = self.response({"status_code": state})
+                http = MagicMock()
+                http.post = AsyncMock(return_value=create)
+                http.get = AsyncMock(return_value=status)
+
+                result = self.call_publish(http, max_poll_attempts=2, poll_interval_seconds=0)
+
+                self.assertEqual(result["status"], "failed")
+                self.assertEqual(result["error_code"], "instagram_container_" + state.lower())
+                self.assertEqual(http.post.await_count, 1)
+                self.assertNotIn("/media_publish", http.post.await_args.args[0])
+
+    def test_image_publishes_without_status_polling(self):
+        create = self.response({"id": "image-container"})
+        published = self.response({"id": "image-media"})
+        permalink = self.response({"permalink": "https://www.instagram.com/p/test/"})
+        http = MagicMock()
+        http.post = AsyncMock(side_effect=[create, published])
+        http.get = AsyncMock(return_value=permalink)
+
+        result = self.call_publish(http, post_type="image")
+
+        self.assertEqual(result["status"], "published")
+        self.assertEqual(http.get.await_count, 1)  # permalink lookup only; no container status poll
+        self.assertIn("image-media", http.get.await_args.args[0])
+        self.assertEqual(http.post.await_count, 2)
+
+    def test_reel_poll_defaults_are_120_seconds(self):
+        import inspect
+        parameters = inspect.signature(_publish_instagram_live).parameters
+        self.assertEqual(parameters["max_poll_attempts"].default, 24)
+        self.assertEqual(parameters["poll_interval_seconds"].default, 5.0)
 
 
 if __name__ == "__main__":

@@ -280,7 +280,13 @@ class StudioAutomationScheduleUpdate(BaseModel):
     def validate_enabled_slots(self) -> "StudioAutomationScheduleUpdate":
         if self.enabled and not self.schedule_slots:
             raise ValueError("At least one schedule slot is required when scheduling is enabled.")
-        keys = [(slot.local_time, tuple(slot.weekdays)) for slot in self.schedule_slots]
-        if len(keys) != len(set(keys)):
-            raise ValueError("Duplicate schedule slots are not allowed.")
+        merged: dict[str, set[int]] = {}
+        for slot in self.schedule_slots:
+            merged.setdefault(slot.local_time, set()).update(slot.weekdays)
+        if len(merged) > 5:
+            raise ValueError("A schedule can contain at most five unique times.")
+        self.schedule_slots = [
+            StudioScheduleSlot(local_time=local_time, weekdays=sorted(weekdays))
+            for local_time, weekdays in sorted(merged.items())
+        ]
         return self
