@@ -3,13 +3,17 @@
 Safety invariants:
 - New programs ALWAYS default to execution_mode="dry_run", approval_mode="manual", require_approval=True.
 - require_approval=True ALWAYS takes precedence over approval_mode (including "auto").
-- No publish action may proceed without a recorded approval whose payload_fingerprint matches exactly.
+- When approval is required, approval_status MUST be explicitly "approved" (revoked, rejected,
+  expired, pending, missing, or unknown statuses are always denied).
+- Both payload_fingerprint and recorded_approval_fingerprint are stripped, checked non-empty,
+  and compared using constant-time hmac.compare_digest.
 - Topics and execution attempts are deduplicated via deterministic SHA-256 fingerprints / idempotency keys.
 - No Threads platform is allowed.
 """
 from __future__ import annotations
 
 import hashlib
+import hmac
 import re
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping
@@ -19,6 +23,11 @@ ALLOWED_EXECUTION_MODES: frozenset[str] = frozenset({"dry_run", "live"})
 ALLOWED_APPROVAL_MODES: frozenset[str] = frozenset({"manual", "auto"})
 ALLOWED_CONTENT_SOURCES: frozenset[str] = frozenset({"fixed", "user_topics", "custom_prompt"})
 ALLOWED_TOPIC_STATUSES: frozenset[str] = frozenset({"new", "used", "postponed"})
+DENIED_APPROVAL_STATUS_CODES: Mapping[str, tuple[str, str]] = {
+    "revoked": ("approval_revoked", "تم إلغاء الموافقة السابقة؛ أعد الموافقة قبل النشر."),
+    "rejected": ("approval_rejected", "تم رفض هذا المنشور ولا يمكن نشره."),
+    "expired": ("approval_expired", "انتهت صلاحية الموافقة؛ أعد الموافقة قبل النشر."),
+}
 ALLOWED_LOG_STATUSES: frozenset[str] = frozenset(
     {
         "draft",
@@ -53,7 +62,8 @@ class AuthorizationDecision:
 
 
 def normalize_text_for_fingerprint(text: str) -> str:
-    return _WHITESPACE_RE.sub(" ", (text or "").strip().lower())
+    cleaned = _WHITESPACE_RE.sub(" ", (text or "").strip().lower())
+    return cleaned
 
 
 def compute_topic_fingerprint(title: str, main_topic: str = "") -> str:
@@ -61,7 +71,8 @@ def compute_topic_fingerprint(title: str, main_topic: str = "") -> str:
     norm_main = normalize_text_for_fingerprint(main_topic)
     if not norm_title:
         raise AIProgramValidationError("invalid_topic_title", "عنوان الموضوع مطلوب.")
-    return hashlib.sha256(f"{norm_title}|{norm_main}".encode("utf-8")).hexdigest()
+    digest = hashlib.sha256(f"{norm_title}|{norm_main}".encode("utf-8")).hexdigest()
+    return digest
 
 
 def evaluate_publish_authorization(
@@ -71,8 +82,11 @@ def evaluate_publish_authorization(
     approval_mode: str,
     recorded_approval_fingerprint: str | None,
     payload_fingerprint: str | None,
+    approval_status: str | None = None,
 ) -> AuthorizationDecision:
-    """Enforce that require_approval overrides approval_mode and matches the payload fingerprint."""
+    """Enforce that require_approval overrides approval_mode, requires explicit 'approved'
+    status, and matches non-empty stripped fingerprints via constant-time comparison.
+    """
     mode = (execution_mode or "dry_run").strip().lower()
     appr_mode = (approval_mode or "manual").strip().lower()
 
@@ -81,18 +95,36 @@ def evaluate_publish_authorization(
     if appr_mode not in ALLOWED_APPROVAL_MODES:
         return AuthorizationDecision(False, "invalid_approval_mode", "نمط الموافقة غير صالح.")
 
+    # Fail-closed invariant: dry_run never publishes externally.
     if mode != "live":
         return AuthorizationDecision(False, "dry_run_only", "البرنامج في وضع المحاكاة DRY_RUN ولا ينشر خارجياً.")
 
+    # Hard invariant: require_approval=True ALWAYS overrides approval_mode="auto".
     must_verify_approval = bool(require_approval) or appr_mode == "manual"
     if must_verify_approval:
-        if not payload_fingerprint or not recorded_approval_fingerprint:
+        norm_status = str(approval_status or "").strip().lower()
+        if norm_status in DENIED_APPROVAL_STATUS_CODES:
+            code, msg = DENIED_APPROVAL_STATUS_CODES[norm_status]
+            return AuthorizationDecision(False, code, msg)
+        if norm_status != "approved":
+            return AuthorizationDecision(
+                False,
+                "approval_not_approved",
+                "النشر الحي يتطلب حالة موافقة صريحة (approved).",
+            )
+
+        clean_payload_fp = str(payload_fingerprint or "").strip()
+        clean_recorded_fp = str(recorded_approval_fingerprint or "").strip()
+        if not clean_payload_fp or not clean_recorded_fp:
             return AuthorizationDecision(
                 False,
                 "approval_required",
                 "النشر الحي يتطلب موافقة مسجلة ومرتبطة ببصمة المنشور.",
             )
-        if recorded_approval_fingerprint != payload_fingerprint:
+        if not hmac.compare_digest(
+            clean_recorded_fp.encode("utf-8"),
+            clean_payload_fp.encode("utf-8"),
+        ):
             return AuthorizationDecision(
                 False,
                 "approval_fingerprint_mismatch",
@@ -171,6 +203,7 @@ def build_new_program_record(owner_user_id: str, payload: AIProgramInput) -> dic
             "المنصات المدعومة فقط: facebook, instagram, youtube.",
         )
 
+    # New programs ALWAYS start dry_run + manual + require_approval=True
     slots = normalize_schedule_slots(payload.schedule_slots)
     posts_per_day = int(payload.posts_per_day)
     if posts_per_day < 1 or posts_per_day > MAX_SCHEDULE_SLOTS:

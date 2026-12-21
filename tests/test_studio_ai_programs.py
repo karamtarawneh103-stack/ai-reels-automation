@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pathlib
 import unittest
 
 from control_api.studio_ai_programs import (
@@ -13,6 +14,13 @@ from control_api.studio_ai_programs import (
     select_next_topic,
 )
 
+MIGRATION_PATH = (
+    pathlib.Path(__file__).resolve().parents[1]
+    / "supabase"
+    / "migrations"
+    / "20261221000100_studio_ai_programs_foundation.sql"
+)
+
 
 class TestStudioAIPrograms(unittest.TestCase):
     def test_new_program_forces_safe_defaults(self) -> None:
@@ -22,10 +30,10 @@ class TestStudioAIPrograms(unittest.TestCase):
                 name="برنامج الأخبار اليومية",
                 content_source="custom_prompt",
                 target_platforms=["facebook", "instagram"],
-                execution_mode="live",
-                approval_mode="auto",
-                require_approval=False,
-                enabled=True,
+                execution_mode="live",   # must be forced to dry_run on creation
+                approval_mode="auto",    # must be forced to manual on creation
+                require_approval=False,  # must be forced to True on creation
+                enabled=True,            # must start disabled
                 schedule_slots=["08:23", "16:00", "08:23"],
             ),
         )
@@ -48,38 +56,98 @@ class TestStudioAIPrograms(unittest.TestCase):
             execution_mode="live",
             require_approval=True,
             approval_mode="auto",
+            approval_status="approved",
             recorded_approval_fingerprint=None,
             payload_fingerprint="abc123",
         )
         self.assertFalse(blocked.allowed)
         self.assertEqual(blocked.reason_code, "approval_required")
 
+    def test_missing_or_unknown_approval_status_blocks_publish(self) -> None:
+        for bad_status in (None, "", "   ", "pending", "unknown_status", "bypass"):
+            with self.subTest(approval_status=bad_status):
+                blocked = evaluate_publish_authorization(
+                    execution_mode="live",
+                    require_approval=True,
+                    approval_mode="auto",
+                    approval_status=bad_status,
+                    recorded_approval_fingerprint="fp_ok",
+                    payload_fingerprint="fp_ok",
+                )
+                self.assertFalse(blocked.allowed)
+                self.assertEqual(blocked.reason_code, "approval_not_approved")
+
+    def test_revoked_rejected_expired_approvals_block_publish(self) -> None:
+        cases = (
+            ("revoked", "approval_revoked"),
+            ("REVOKED", "approval_revoked"),
+            ("rejected", "approval_rejected"),
+            ("expired", "approval_expired"),
+        )
+        for status_val, expected_code in cases:
+            with self.subTest(approval_status=status_val):
+                blocked = evaluate_publish_authorization(
+                    execution_mode="live",
+                    require_approval=True,
+                    approval_mode="auto",
+                    approval_status=status_val,
+                    recorded_approval_fingerprint="fp_ok",
+                    payload_fingerprint="fp_ok",
+                )
+                self.assertFalse(blocked.allowed)
+                self.assertEqual(blocked.reason_code, expected_code)
+
+    def test_whitespace_or_empty_fingerprints_block_publish(self) -> None:
+        cases = (
+            ("", "fp_ok"),
+            ("   ", "fp_ok"),
+            ("fp_ok", ""),
+            ("fp_ok", " \t\n "),
+            (None, None),
+        )
+        for recorded_fp, payload_fp in cases:
+            with self.subTest(recorded=recorded_fp, payload=payload_fp):
+                blocked = evaluate_publish_authorization(
+                    execution_mode="live",
+                    require_approval=True,
+                    approval_mode="manual",
+                    approval_status="approved",
+                    recorded_approval_fingerprint=recorded_fp,
+                    payload_fingerprint=payload_fp,
+                )
+                self.assertFalse(blocked.allowed)
+                self.assertEqual(blocked.reason_code, "approval_required")
+
     def test_mismatched_fingerprint_blocks_publish(self) -> None:
         blocked = evaluate_publish_authorization(
             execution_mode="live",
             require_approval=True,
             approval_mode="auto",
+            approval_status="approved",
             recorded_approval_fingerprint="old_fp",
             payload_fingerprint="new_fp",
         )
         self.assertFalse(blocked.allowed)
         self.assertEqual(blocked.reason_code, "approval_fingerprint_mismatch")
 
-    def test_matching_approval_allows_live_publish(self) -> None:
+    def test_matching_approved_allows_live_publish(self) -> None:
         allowed = evaluate_publish_authorization(
             execution_mode="live",
             require_approval=True,
             approval_mode="manual",
-            recorded_approval_fingerprint="fp_ok",
+            approval_status="approved",
+            recorded_approval_fingerprint="  fp_ok  ",
             payload_fingerprint="fp_ok",
         )
         self.assertTrue(allowed.allowed)
+        self.assertEqual(allowed.reason_code, "authorized")
 
     def test_dry_run_never_authorizes_publish(self) -> None:
         blocked = evaluate_publish_authorization(
             execution_mode="dry_run",
             require_approval=False,
             approval_mode="auto",
+            approval_status="approved",
             recorded_approval_fingerprint="fp_ok",
             payload_fingerprint="fp_ok",
         )
@@ -114,6 +182,27 @@ class TestStudioAIPrograms(unittest.TestCase):
         seen = {"prog_1_2026-12-21T08:23"}
         self.assertFalse(can_record_execution(seen, "prog_1_2026-12-21T08:23"))
         self.assertTrue(can_record_execution(seen, "prog_1_2026-12-21T16:00"))
+
+    def test_migration_hardening_invariants(self) -> None:
+        sql = MIGRATION_PATH.read_text(encoding="utf-8")
+        # Composite owner foreign keys
+        self.assertIn("CONSTRAINT uq_studio_ai_programs_owner_id UNIQUE (owner_user_id, id)", sql)
+        self.assertIn("FOREIGN KEY (owner_user_id, program_id)", sql)
+        self.assertEqual(sql.count("FOREIGN KEY (owner_user_id, program_id)"), 2)
+        # Explicit TO authenticated policies & anon revocation
+        self.assertIn("TO authenticated", sql)
+        self.assertIn("REVOKE ALL ON TABLE public.studio_ai_programs FROM anon;", sql)
+        self.assertIn("REVOKE ALL ON TABLE public.studio_topic_queue FROM anon;", sql)
+        self.assertIn("REVOKE ALL ON TABLE public.studio_program_execution_logs FROM anon;", sql)
+        # Append-only execution logs for authenticated users
+        self.assertIn("REVOKE UPDATE, DELETE ON TABLE public.studio_program_execution_logs FROM authenticated;", sql)
+        self.assertIn("GRANT SELECT, INSERT ON TABLE public.studio_program_execution_logs TO authenticated;", sql)
+        self.assertIn("studio_program_execution_logs_owner_select", sql)
+        self.assertIn("studio_program_execution_logs_owner_insert", sql)
+        self.assertNotIn("studio_program_execution_logs_owner_all", sql)
+        # updated_at triggers
+        self.assertIn("trg_studio_ai_programs_updated_at", sql)
+        self.assertIn("trg_studio_topic_queue_updated_at", sql)
 
 
 if __name__ == "__main__":
