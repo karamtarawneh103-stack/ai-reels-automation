@@ -49,7 +49,7 @@ class TestStudioUXV2(unittest.TestCase):
             self.assertNotIn("importdraft", lower)
 
     def test_preview_modal_is_read_only_and_accessible(self) -> None:
-        source = PREVIEW_JS.read_text(encoding="utf-8")
+        source = PREVIEW_JS.read_text(encoding="utf-8"); self.assertIn("الكلمات المفتاحية", source); self.assertIn("safeExternalLink", source); self.assertIn("studio-pv-link", source)
         for key in ("facebook_feed", "instagram_feed", "instagram_reels", "youtube_video"):
             self.assertIn(key, source)
         # Must never invoke publish endpoints or live publish helpers.
