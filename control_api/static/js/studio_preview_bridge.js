@@ -26,7 +26,7 @@
         caption: value(doc, "studioFacebookMessage") || masterText,
         mediaUrl,
         mediaType,
-        postType: value(doc, "studioFacebookType") || "text",
+        postType: value(doc, "studioFacebookType") || "text", externalLink: value(doc, "studioFacebookLink"),
       };
     }
 
