@@ -41,6 +41,7 @@ from .studio_models import (
 )
 from .studio_simulation import build_studio_simulation
 from .studio_repository import SupabaseStudioRepository
+from .studio_ai_program_routes import build_studio_ai_program_router
 from .studio_fingerprint import canonical_payload_fingerprint
 from .schedule_timezone import (
     ScheduleTimezoneError,
@@ -170,6 +171,8 @@ def get_authenticated_context(request: Request) -> tuple[Any, Client]:
             headers={"WWW-Authenticate": "Bearer"},
         ) from exc
 
+
+app.include_router(build_studio_ai_program_router(get_authenticated_context))
 
 @app.get("/", include_in_schema=False)
 async def dashboard() -> FileResponse:
