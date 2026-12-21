@@ -18,9 +18,10 @@ function isCurrentAuthEpoch(epoch){return epoch===authEpoch&&authState==='authen
 function setAuthState(state){authState=state;document.body.dataset.authState=state}
 function alertBox(id,msg){const el=$(id);el.textContent=msg;el.style.display='block'}
 function clearAlert(id){const el=$(id);if(el)el.style.display='none'}
-const workspaceIds=new Set(['dashboard','studio','contentLibrary','calendar','queue','accounts']);
+const workspaceIds=new Set(['dashboard','studio','contentLibrary','calendar','queue','accounts','platformInfo']);
 function isAuthCallbackHash(hash){const value=String(hash||'');return /(?:^|[&#])(?:access_token|refresh_token|error|error_description)=/i.test(value)||/(?:^|[&#])type=recovery(?:&|$)/i.test(value)}
-function workspaceFromHash(hash){if(isAuthCallbackHash(hash))return 'dashboard';const candidate=String(hash||'').replace(/^#/,'');return workspaceIds.has(candidate)?candidate:'dashboard'}
+const workspaceAliases={about:'platformInfo',contact:'platformInfo'};
+function workspaceFromHash(hash){if(isAuthCallbackHash(hash))return 'dashboard';const candidate=String(hash||'').replace(/^#/,'');const target=workspaceAliases[candidate]||candidate;return workspaceIds.has(target)?target:'dashboard'}
 function activateWorkspace(id,updateUrl=true){
  const target=workspaceIds.has(id)?id:'dashboard';
  document.querySelectorAll('.workspace-section').forEach(section=>section.classList.toggle('hidden',section.id!==target));
