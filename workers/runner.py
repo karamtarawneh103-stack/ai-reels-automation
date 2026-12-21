@@ -5,15 +5,22 @@ import json
 import os
 import re
 import shutil
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Callable, Mapping, Protocol, Sequence
 from uuid import UUID
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from control_api.schedule_timezone import next_local_run_for_slots
 
 
-AMMAN = ZoneInfo("Asia/Amman")
+def _resolve_amman_timezone():
+    try:
+        return ZoneInfo("Asia/Amman")
+    except ZoneInfoNotFoundError:
+        return timezone(timedelta(hours=3))
+
+
+AMMAN = _resolve_amman_timezone()
 ALLOWED_TARGET_KEYS = frozenset({
     "facebook_news_generate",
     "facebook_news_publish",

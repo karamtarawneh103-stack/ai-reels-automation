@@ -7,12 +7,13 @@ import socket
 import sys
 import unittest
 from datetime import datetime, timezone, timedelta
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
 from control_api.studio_repository import InMemoryStudioRepository, SupabaseStudioRepository
+from workers import runner
 from workers.runner import (
     ERROR_CODE_PATTERN,
     WorkerSafetyError,
@@ -170,6 +171,11 @@ class WorkerRunnerTests(unittest.TestCase):
         self.env_patch = patch.dict(os.environ, {"HT_STUDIO_ALLOWED_USER_IDS": OWNER})
         self.env_patch.start()
         self.addCleanup(self.env_patch.stop)
+
+    def test_amman_timezone_falls_back_to_fixed_utc_plus_three(self):
+        with patch.object(runner, "ZoneInfo", side_effect=ZoneInfoNotFoundError("tzdata unavailable")):
+            actual = runner._resolve_amman_timezone()
+        self.assertEqual(actual, timezone(timedelta(hours=3)))
 
     def test_empty_or_disabled_schedules_never_run_at_previous_proposal_times(self):
         for hour in (7, 9):
