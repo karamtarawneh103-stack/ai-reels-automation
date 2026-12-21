@@ -11,37 +11,29 @@ NAV_JS = ROOT / "control_api" / "static" / "js" / "studio_nav_v2.js"
 PREVIEW_JS = ROOT / "control_api" / "static" / "js" / "studio_preview_modal.js"
 BRIDGE_JS = ROOT / "control_api" / "static" / "js" / "studio_preview_bridge.js"
 UX_CSS = ROOT / "control_api" / "static" / "css" / "studio_ux_v2.css"
+APP_JS = ROOT / "control_api" / "static" / "js" / "app.js"
+DASHBOARD_HTML = ROOT / "control_api" / "dashboard.html"
 
 
 class TestStudioUXV2(unittest.TestCase):
-    def test_nav_defines_exact_eight_approved_sections(self) -> None:
+    def test_nav_maps_only_real_workspace_sections_and_legacy_aliases(self) -> None:
         source = NAV_JS.read_text(encoding="utf-8")
-        ids = re.findall(r'id:\s*"([a-z-]+)"', source)
-        self.assertEqual(
-            ids,
-            [
-                "home",
-                "live",
-                "scheduling",
-                "ai-setup",
-                "ai-status",
-                "library",
-                "settings",
-                "about",
-            ],
-        )
-        for arabic_label in (
-            "الرئيسية",
-            "النشر الحي",
-            "الجدولة",
-            "إعداد برامج النشر التلقائي",
-            "حالة برامج النشر التلقائي",
-            "مكتبة المحتوى",
-            "الحسابات والإعدادات",
-            "عن المنصة والتواصل",
-        ):
-            self.assertIn(arabic_label, source)
+        ids = re.findall(r'id:\s*"([A-Za-z][A-Za-z0-9]*)"', source)
+        self.assertEqual(ids, ["dashboard", "studio", "contentLibrary", "calendar", "queue", "accounts", "platformInfo"])
+        self.assertNotIn("ai-setup", source)
+        self.assertNotIn("ai-status", source)
+        app_source = APP_JS.read_text(encoding="utf-8")
+        self.assertIn("'platformInfo'", app_source)
+        html = DASHBOARD_HTML.read_text(encoding="utf-8")
+        self.assertIn('data-library-cols="2"', html)
+        self.assertIn('data-library-cols="4"', html)
+        self.assertIn("studio_nav_v2.js?v=2", html)
+        self.assertIn('<link rel="stylesheet" href="/static/css/app.css?v=44"><link rel="stylesheet" href="/static/css/live_publish.css?v=1">' + chr(10) + '<link rel="stylesheet" href="/static/css/studio_ux_v2.css?v=1"></head>', html)
+        self.assertNotIn("data-studio-section", html)
 
+
+        self.assertIn('id="platformInfo"', html)
+        self.assertIn("workspaceIds=new Set(['dashboard','studio','contentLibrary','calendar','queue','accounts','platformInfo'])", app_source)
     def test_preview_bridge_maps_platform_fields_and_is_read_only(self) -> None:
         source = BRIDGE_JS.read_text(encoding="utf-8")
         for field in ("studioFacebookMessage", "studioFacebookLink", "studioInstagramCaption", "studioInstagramTags", "studioYoutubeTitle", "studioYoutubeDescription", "studioYoutubeTags", "studioYoutubeShort", "studioMediaItems"):
@@ -92,6 +84,8 @@ class TestStudioUXV2(unittest.TestCase):
         self.assertIn(".studio-pv-carousel-cover", css)
         self.assertIn(".studio-pv-carousel-label", css)
         self.assertIn("studio-topbar-logout", css)
+        self.assertIn(".library-grid-toggles", css)
+        self.assertIn("@media (max-width: 680px)", css)
 
     def test_nav_supports_topbar_logout_and_single_video_playback(self) -> None:
         source = NAV_JS.read_text(encoding="utf-8")
@@ -108,12 +102,22 @@ const pv = require({str(PREVIEW_JS)!r});
 const bridge = require({str(BRIDGE_JS)!r});
 
 // Navigation hash & sections behavior
-assert.strictEqual(nav.STUDIO_SECTIONS.length, 8);
-assert.strictEqual(nav.resolveSectionFromHash('#section=scheduling'), 'scheduling');
-assert.strictEqual(nav.resolveSectionFromHash('#section=unknown-section'), 'home');
-assert.strictEqual(nav.resolveSectionFromHash('ai-setup'), 'ai-setup');
-assert.strictEqual(nav.buildSectionHash('library'), '#section=library');
-assert.strictEqual(nav.buildSectionHash('invalid'), '#section=home');
+assert.strictEqual(nav.STUDIO_SECTIONS.length, 7);
+assert.strictEqual(nav.resolveSectionFromHash('#section=scheduling'), 'calendar');
+assert.strictEqual(nav.resolveSectionFromHash('#section=unknown-section'), 'dashboard');
+assert.strictEqual(nav.resolveSectionFromHash('#about'), 'platformInfo');
+assert.strictEqual(nav.buildSectionHash('library'), '#contentLibrary');
+assert.strictEqual(nav.buildSectionHash('invalid'), '#dashboard');
+const targetLocation = {{ hash: '#dashboard' }};
+assert.strictEqual(nav.activateSection('about', {{ location: targetLocation }}), 'platformInfo');
+assert.strictEqual(targetLocation.hash, '#platformInfo');
+const fakeGrid = {{ attributes: {{}}, setAttribute(key, value) {{ this.attributes[key] = value; }} }};
+const fakeContentItems = {{ dataset: {{}}, querySelector(selector) {{ assert.strictEqual(selector, '.content-grid'); return fakeGrid; }} }};
+assert.strictEqual(nav.applyLibraryGridLayout(fakeContentItems, '4'), true);
+assert.strictEqual(fakeGrid.attributes['data-studio-library-grid'], 'true');
+assert.strictEqual(fakeGrid.attributes['data-cols'], '4');
+assert.strictEqual(nav.applyLibraryGridLayout(fakeContentItems, '2'), true);
+assert.strictEqual(fakeGrid.attributes['data-cols'], '2');
 
 // Hashtag formatting & XSS escaping
 assert.strictEqual(pv.formatHashtags(['الأردن', '#HTStudio', '']), '#الأردن #HTStudio');

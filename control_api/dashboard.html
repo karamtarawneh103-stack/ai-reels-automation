@@ -1,10 +1,11 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
-<head><link rel="stylesheet" href="/static/css/studio_ux_v2.css?v=1">
+<head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#101827"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet"><title>HT STUDIO | لوحة التحكم</title>
-<link rel="stylesheet" href="/static/css/app.css?v=44"><link rel="stylesheet" href="/static/css/live_publish.css?v=1"></head>
-<body><script src="/static/js/studio_preview_modal.js?v=1" defer></script><script src="/static/js/studio_preview_bridge.js?v=1" defer></script>
+<link rel="stylesheet" href="/static/css/app.css?v=44"><link rel="stylesheet" href="/static/css/live_publish.css?v=1">
+<link rel="stylesheet" href="/static/css/studio_ux_v2.css?v=1"></head>
+<body><script src="/static/js/studio_preview_modal.js?v=1" defer></script><script src="/static/js/studio_preview_bridge.js?v=1" defer></script><script src="/static/js/studio_nav_v2.js?v=2" defer></script>
 <div class="opening-screen" id="openingScreen" aria-label="HT STUDIO">
   <div class="opening-text">إبداعنا يبدأ<br>حيث تنتهي الواقعية</div>
   <div class="opening-credit">فريق عمل منصة سهل</div>
@@ -110,7 +111,7 @@
 <div class="library-toolbar">
 <label class="search-field"><span>بحث في المحتوى</span><input id="contentSearch" type="search" placeholder="ابحث بالنص أو اسم الحساب…" autocomplete="off"></label>
 <label><span>نوع المحتوى</span><select id="contentTypeFilter"><option value="all">كل الأنواع</option><option value="video">فيديو</option><option value="image">صورة</option><option value="text">منشور نصي</option></select></label>
-<label><span>الترتيب</span><select id="contentSort"><option value="newest">الأحدث أولاً</option><option value="oldest">الأقدم أولاً</option></select></label>
+<label><span>الترتيب</span><select id="contentSort"><option value="newest">الأحدث أولاً</option><option value="oldest">الأقدم أولاً</option></select></label><div class="library-grid-toggles" role="group" aria-label="عدد أعمدة مكتبة المحتوى"><button type="button" class="secondary is-active" data-library-cols="2" aria-pressed="true">عمودان</button><button type="button" class="secondary" data-library-cols="4" aria-pressed="false">4 أعمدة</button></div>
 </div>
 <div class="content-tabs" id="contentPlatformTabs"></div><div id="contentSources" class="source-status-list" aria-live="polite"></div>
 <div id="contentItems"><div class="empty">اختر منصة لعرض المحتوى.</div></div><div class="pager" id="contentPager"></div></div>
