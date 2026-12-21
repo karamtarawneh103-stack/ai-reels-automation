@@ -2,6 +2,8 @@
  * Read-only preview: NEVER triggers publishing or modifies draft state.
  * Supports: Facebook Feed, Instagram Feed, Instagram Reels, YouTube Video.
  * Supports: Phone (390px) & Wide Screen (680px) views with live media/text warnings.
+ * Accessibility: focus trap (Tab/Shift+Tab), focus restore, Escape close,
+ * safe outside-click close, ARIA tab/dialog attributes, and background scroll lock.
  */
 (function (root) {
   "use strict";
@@ -12,6 +14,15 @@
     instagram_reels: Object.freeze({ key: "instagram_reels", label: "Instagram Reels", maxChars: 2200, aspectHint: "9:16 عمودي" }),
     youtube_video: Object.freeze({ key: "youtube_video", label: "YouTube Video", maxChars: 5000, aspectHint: "16:9 أفقي أو 9:16 Shorts" }),
   });
+
+  const FOCUSABLE_SELECTOR = [
+    "button:not([disabled])",
+    "[href]",
+    "input:not([disabled])",
+    "select:not([disabled])",
+    "textarea:not([disabled])",
+    '[tabindex]:not([tabindex="-1"])',
+  ].join(",");
 
   function collectWarnings(platformKey, data) {
     const warnings = [];
@@ -101,13 +112,52 @@
     );
   }
 
-  function closeModal(modalEl, lastFocused) {
+  function getFocusableElements(container) {
+    if (!container || typeof container.querySelectorAll !== "function") return [];
+    return Array.prototype.slice.call(container.querySelectorAll(FOCUSABLE_SELECTOR)).filter(function (el) {
+      return !el.hidden && el.getAttribute("aria-hidden") !== "true";
+    });
+  }
+
+  function trapFocus(event, container, doc) {
+    if (!event || event.key !== "Tab" || !container) return;
+    const focusables = getFocusableElements(container);
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = doc && doc.activeElement;
+    if (event.shiftKey) {
+      if (active === first || !container.contains(active)) {
+        event.preventDefault();
+        if (typeof last.focus === "function") last.focus();
+      }
+    } else if (active === last || !container.contains(active)) {
+      event.preventDefault();
+      if (typeof first.focus === "function") first.focus();
+    }
+  }
+
+  function closeModal(modalEl, lastFocused, doc) {
     if (!modalEl) return;
+    const ownerDoc = doc || root.document;
+
+    if (modalEl._pvKeyDownHandler && ownerDoc && typeof ownerDoc.removeEventListener === "function") {
+      ownerDoc.removeEventListener("keydown", modalEl._pvKeyDownHandler);
+      modalEl._pvKeyDownHandler = null;
+    }
+
+    if (ownerDoc && ownerDoc.body && modalEl._pvPrevOverflow !== undefined) {
+      ownerDoc.body.style.overflow = modalEl._pvPrevOverflow;
+      modalEl._pvPrevOverflow = undefined;
+    }
+
     modalEl.hidden = true;
     modalEl.setAttribute("aria-hidden", "true");
-    modalEl.querySelectorAll("video").forEach((v) => {
-      if (!v.paused) v.pause();
-    });
+    if (typeof modalEl.querySelectorAll === "function") {
+      modalEl.querySelectorAll("video").forEach((v) => {
+        if (!v.paused && typeof v.pause === "function") v.pause();
+      });
+    }
     if (lastFocused && typeof lastFocused.focus === "function") {
       lastFocused.focus();
     }
@@ -126,19 +176,19 @@
       modal.setAttribute("aria-modal", "true");
       modal.setAttribute("aria-labelledby", "studioPreviewPopupTitle");
       modal.innerHTML =
-        '<div class="studio-pv-dialog">' +
+        '<div class="studio-pv-dialog" dir="rtl">' +
         '<header class="studio-pv-dialog-head">' +
         '<h3 id="studioPreviewPopupTitle">معاينة المنشور (للقراءة فقط — لا ينشر)</h3>' +
-        '<button type="button" class="studio-pv-close" data-pv-close aria-label="إغلاق">×</button>' +
+        '<button type="button" class="studio-pv-close" data-pv-close aria-label="إغلاق المعاينة">×</button>' +
         "</header>" +
         '<div class="studio-pv-toolbar">' +
-        '<div class="studio-pv-tabs" data-pv-tabs role="tablist"></div>' +
-        '<div class="studio-pv-devices">' +
-        '<button type="button" data-pv-device="phone" class="is-active">هاتف</button>' +
-        '<button type="button" data-pv-device="wide">شاشة أوسع</button>' +
+        '<div class="studio-pv-tabs" data-pv-tabs role="tablist" aria-label="منصات المعاينة"></div>' +
+        '<div class="studio-pv-devices" role="group" aria-label="حجم شاشة المعاينة">' +
+        '<button type="button" data-pv-device="phone" class="is-active" aria-pressed="true">هاتف</button>' +
+        '<button type="button" data-pv-device="wide" aria-pressed="false">شاشة أوسع</button>' +
         "</div>" +
         "</div>" +
-        '<div class="studio-pv-stage" data-pv-stage></div>' +
+        '<div class="studio-pv-stage" data-pv-stage role="tabpanel" id="studioPreviewStage"></div>' +
         '<footer class="studio-pv-dialog-foot">' +
         '<button type="button" class="studio-pv-back" data-pv-close>العودة للتحرير</button>' +
         '<button type="button" class="studio-pv-close-btn" data-pv-close>إغلاق</button>' +
@@ -147,7 +197,18 @@
       doc.body.appendChild(modal);
     }
 
+    // Clean up any previous open session listeners before binding fresh ones.
+    if (modal._pvKeyDownHandler && typeof doc.removeEventListener === "function") {
+      doc.removeEventListener("keydown", modal._pvKeyDownHandler);
+      modal._pvKeyDownHandler = null;
+    }
+
     const lastFocused = doc.activeElement;
+    if (doc.body && modal._pvPrevOverflow === undefined) {
+      modal._pvPrevOverflow = doc.body.style.overflow || "";
+      doc.body.style.overflow = "hidden";
+    }
+
     const platforms =
       Array.isArray(payload && payload.platforms) && payload.platforms.length
         ? payload.platforms.filter((k) => PREVIEW_PLATFORMS[k])
@@ -162,36 +223,42 @@
     function paint() {
       if (tabsEl) {
         tabsEl.innerHTML = platforms
-          .map(
-            (key) =>
-              '<button type="button" role="tab" data-pv-platform="' + key + '" class="' +
-              (key === activePlatform ? "is-active" : "") + '">' +
+          .map((key) => {
+            const selected = key === activePlatform;
+            return (
+              '<button type="button" role="tab" data-pv-platform="' + key +
+              '" aria-selected="' + (selected ? "true" : "false") +
+              '" aria-controls="studioPreviewStage" tabindex="' + (selected ? "0" : "-1") +
+              '" class="' + (selected ? "is-active" : "") + '">' +
               escapeText(PREVIEW_PLATFORMS[key].label) + "</button>"
-          )
+            );
+          })
           .join("");
       }
       if (stageEl) {
         stageEl.innerHTML = renderPreviewMarkup(activePlatform, payload || {}, activeDevice);
       }
       modal.querySelectorAll("[data-pv-device]").forEach((btn) => {
-        btn.classList.toggle("is-active", btn.getAttribute("data-pv-device") === activeDevice);
+        const isCurrent = btn.getAttribute("data-pv-device") === activeDevice;
+        btn.classList.toggle("is-active", isCurrent);
+        btn.setAttribute("aria-pressed", isCurrent ? "true" : "false");
       });
     }
 
     modal.onclick = function (event) {
       const target = event.target;
       if (!target) return;
-      if (target === modal || target.closest("[data-pv-close]")) {
-        closeModal(modal, lastFocused);
+      if (target === modal || (typeof target.closest === "function" && target.closest("[data-pv-close]"))) {
+        closeModal(modal, lastFocused, doc);
         return;
       }
-      const pBtn = target.closest("[data-pv-platform]");
+      const pBtn = typeof target.closest === "function" ? target.closest("[data-pv-platform]") : null;
       if (pBtn) {
         activePlatform = pBtn.getAttribute("data-pv-platform") || activePlatform;
         paint();
         return;
       }
-      const dBtn = target.closest("[data-pv-device]");
+      const dBtn = typeof target.closest === "function" ? target.closest("[data-pv-device]") : null;
       if (dBtn) {
         activeDevice = dBtn.getAttribute("data-pv-device") === "wide" ? "wide" : "phone";
         paint();
@@ -200,15 +267,25 @@
 
     const onKeyDown = function (event) {
       if (event.key === "Escape") {
-        closeModal(modal, lastFocused);
-        doc.removeEventListener("keydown", onKeyDown);
+        event.preventDefault();
+        closeModal(modal, lastFocused, doc);
+        return;
+      }
+      if (event.key === "Tab") {
+        trapFocus(event, modal, doc);
       }
     };
+    modal._pvKeyDownHandler = onKeyDown;
     doc.addEventListener("keydown", onKeyDown);
 
     paint();
     modal.hidden = false;
     modal.setAttribute("aria-hidden", "false");
+
+    const closeBtn = modal.querySelector(".studio-pv-close");
+    if (closeBtn && typeof closeBtn.focus === "function") {
+      closeBtn.focus();
+    }
     return modal;
   }
 
@@ -216,8 +293,11 @@
     PREVIEW_PLATFORMS,
     collectWarnings,
     formatHashtags,
+    escapeText,
     renderPreviewMarkup,
+    trapFocus,
     open,
+    close: closeModal,
   };
 
   root.HTStudioPreviewModal = api;

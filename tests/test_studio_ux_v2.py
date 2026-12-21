@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import pathlib
 import re
+import shutil
+import subprocess
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -46,7 +48,7 @@ class TestStudioUXV2(unittest.TestCase):
             self.assertNotIn("exportdraft", lower)
             self.assertNotIn("importdraft", lower)
 
-    def test_preview_modal_is_read_only_and_supports_all_platforms(self) -> None:
+    def test_preview_modal_is_read_only_and_accessible(self) -> None:
         source = PREVIEW_JS.read_text(encoding="utf-8")
         for key in ("facebook_feed", "instagram_feed", "instagram_reels", "youtube_video"):
             self.assertIn(key, source)
@@ -54,9 +56,16 @@ class TestStudioUXV2(unittest.TestCase):
         self.assertNotIn("/api/v1/studio/live-publish", source)
         self.assertNotIn("execute_live_publish_now", source)
         self.assertNotIn("media_publish", source)
+        self.assertNotIn("fetch(", source)
+        self.assertNotIn("XMLHttpRequest", source)
         # Accessibility & navigation controls
         self.assertIn('role", "dialog"', source)
         self.assertIn('aria-modal", "true"', source)
+        self.assertIn("aria-selected", source)
+        self.assertIn("aria-pressed", source)
+        self.assertIn("trapFocus", source)
+        self.assertIn('overflow = "hidden"', source)
+        self.assertIn("removeEventListener", source)
         self.assertIn("Escape", source)
         self.assertIn("العودة للتحرير", source)
         self.assertIn("إغلاق", source)
@@ -77,6 +86,93 @@ class TestStudioUXV2(unittest.TestCase):
         self.assertIn("mountTopbarLogout", source)
         self.assertIn("ensureSingleVideoPlayback", source)
         self.assertIn("video.pause()", source)
+
+    @unittest.skipUnless(shutil.which("node"), "node runtime not available")
+    def test_js_behavioral_contracts_with_node(self) -> None:
+        script = f"""
+const assert = require('assert');
+const nav = require({str(NAV_JS)!r});
+const pv = require({str(PREVIEW_JS)!r});
+
+// Navigation hash & sections behavior
+assert.strictEqual(nav.STUDIO_SECTIONS.length, 8);
+assert.strictEqual(nav.resolveSectionFromHash('#section=scheduling'), 'scheduling');
+assert.strictEqual(nav.resolveSectionFromHash('#section=unknown-section'), 'home');
+assert.strictEqual(nav.resolveSectionFromHash('ai-setup'), 'ai-setup');
+assert.strictEqual(nav.buildSectionHash('library'), '#section=library');
+assert.strictEqual(nav.buildSectionHash('invalid'), '#section=home');
+
+// Hashtag formatting & XSS escaping
+assert.strictEqual(pv.formatHashtags(['الأردن', '#HTStudio', '']), '#الأردن #HTStudio');
+assert.strictEqual(pv.formatHashtags('news, tech'), '#news #tech');
+const escaped = pv.escapeText('<script>alert("x")</script>');
+assert.ok(!escaped.includes('<script>'));
+assert.ok(escaped.includes('&lt;script&gt;'));
+
+// Warnings behavior across platforms
+assert.ok(pv.collectWarnings('instagram_feed', {{ caption: 'hi' }}).length >= 1);
+const reelsWarn = pv.collectWarnings('instagram_reels', {{ mediaUrl: 'https://cdn.example/a.jpg', mediaType: 'image' }});
+assert.ok(reelsWarn.some((w) => w.includes('9:16')));
+const ytWarn = pv.collectWarnings('youtube_video', {{ mediaUrl: 'https://cdn.example/v.mp4', mediaType: 'video', title: '' }});
+assert.ok(ytWarn.some((w) => w.includes('العنوان')));
+const overWarn = pv.collectWarnings('instagram_feed', {{ mediaUrl: 'https://cdn.example/a.jpg', caption: 'x'.repeat(2300) }});
+assert.ok(overWarn.some((w) => w.includes('2200')));
+assert.strictEqual(
+  pv.collectWarnings('facebook_feed', {{ caption: 'محتوى تجريبي' }}).length,
+  0
+);
+
+// Preview markup: image vs video vs non-https blocked, device classes
+const imgHtml = pv.renderPreviewMarkup('instagram_feed', {{
+  accountName: 'HT STUDIO',
+  title: 'عنوان <img src=x onerror=alert(1)>',
+  caption: 'نص عربي',
+  hashtags: ['الأردن'],
+  mediaUrl: 'https://cdn.example/photo.jpg',
+  mediaType: 'image',
+}}, 'phone');
+assert.ok(imgHtml.includes('studio-pv-phone'));
+assert.ok(imgHtml.includes('<img class="studio-pv-media"'));
+assert.ok(!imgHtml.includes('<img src=x'));
+assert.ok(imgHtml.includes('&lt;img src=x'));
+
+const vidHtml = pv.renderPreviewMarkup('instagram_reels', {{
+  mediaUrl: 'https://cdn.example/reel.mp4',
+  mediaType: 'video',
+}}, 'wide');
+assert.ok(vidHtml.includes('studio-pv-wide'));
+assert.ok(vidHtml.includes('<video class="studio-pv-media"'));
+assert.ok(vidHtml.includes('controls'));
+
+const badUrlHtml = pv.renderPreviewMarkup('facebook_feed', {{
+  mediaUrl: 'javascript:alert(1)',
+  mediaType: 'image',
+}}, 'phone');
+assert.ok(badUrlHtml.includes('studio-pv-empty'));
+assert.ok(!badUrlHtml.includes('javascript:alert(1)'));
+
+// Focus trap cycles forward & backward
+const first = {{ focused: false, focus() {{ this.focused = true; }}, hidden: false, getAttribute() {{ return null; }} }};
+const last = {{ focused: false, focus() {{ this.focused = true; }}, hidden: false, getAttribute() {{ return null; }} }};
+const fakeContainer = {{
+  querySelectorAll() {{ return [first, last]; }},
+  contains(el) {{ return el === first || el === last; }},
+}};
+let prevented = false;
+pv.trapFocus({{ key: 'Tab', shiftKey: false, preventDefault() {{ prevented = true; }} }}, fakeContainer, {{ activeElement: last }});
+assert.ok(prevented && first.focused);
+
+prevented = false;
+first.focused = false;
+last.focused = false;
+pv.trapFocus({{ key: 'Tab', shiftKey: true, preventDefault() {{ prevented = true; }} }}, fakeContainer, {{ activeElement: first }});
+assert.ok(prevented && last.focused);
+
+console.log('NODE_BEHAVIORAL_TESTS_OK');
+"""
+        proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 0, msg=f"stderr:\n{proc.stderr}\nstdout:\n{proc.stdout}")
+        self.assertIn("NODE_BEHAVIORAL_TESTS_OK", proc.stdout)
 
 
 if __name__ == "__main__":
