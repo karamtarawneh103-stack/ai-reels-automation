@@ -2,14 +2,8 @@ name: HT STUDIO Scheduled Automation
 
 on:
   schedule:
-    - cron: "0 21 * * *"
-    - cron: "0 4 * * *"
-    - cron: "0 6 * * *"
-    - cron: "0 12 * * *"
-    - cron: "0 13 * * *"
-    - cron: "0 16 * * *"
-    - cron: "0 17 * * *"
-    - cron: "0 18 * * *"
+    # Poll the owner-scoped Supabase next_run_at values every ten minutes.
+    - cron: "*/10 * * * *"
   workflow_dispatch:
     inputs:
       mode:

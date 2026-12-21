@@ -463,6 +463,11 @@ button,input,select,textarea{font-family:inherit}
 .automation-slot-list{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .automation-slot-option{display:inline-flex;align-items:center;gap:7px;min-width:78px;min-height:40px;padding:7px 10px;border:1px solid var(--line,#3a342c);border-radius:9px;background:rgba(255,255,255,.035);color:var(--text,#f3efe8);font-size:14px;font-weight:700;cursor:pointer}
 .automation-slot-option input{width:16px;height:16px;accent-color:var(--gold,#d8a956);flex:0 0 auto}
+.automation-slot-row{display:flex;align-items:center;gap:6px;min-width:0;padding:4px;border:1px solid var(--line,#3a342c);border-radius:9px;background:rgba(255,255,255,.035)}
+.automation-slot-row input[type=time]{min-width:112px;min-height:36px;padding:5px 8px;border:1px solid var(--line,#3a342c);border-radius:7px;background:var(--panel,#171614);color:var(--text,#f3efe8);font:inherit;color-scheme:dark}
+.automation-slot-remove{min-height:36px;padding:5px 10px;font-size:12px}
+.automation-slot-add{align-self:flex-start;min-height:38px;padding:6px 14px;font-size:13px}
+.automation-slot-add:disabled{opacity:.45;cursor:not-allowed}
 .automation-schedule-save{align-self:flex-start;min-height:40px;padding-inline:18px;font-size:14px;font-weight:700}
 @media(max-width:640px){.automation-schedule-editor{padding:14px}.automation-slot-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.automation-slot-option{justify-content:flex-start;min-height:44px;font-size:15px}.automation-schedule-toggle{font-size:15px}.automation-schedule-save{width:100%;min-height:44px}}
 
