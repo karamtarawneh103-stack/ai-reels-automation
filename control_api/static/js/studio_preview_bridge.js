@@ -14,7 +14,7 @@
       .map((node) => String(node.value || "").toLowerCase());
     const mediaTypeValue = value(doc, "studioMediaType").toLowerCase();
     const mediaUrl = mediaTypeValue === "none" ? "" : value(doc, "studioMediaUrl");
-    const mediaType = mediaTypeValue === "video" ? "video" : "image";
+    const mediaType = mediaTypeValue === "video" ? "video" : (mediaTypeValue === "carousel" ? "carousel" : "image"); const carouselItems = mediaTypeValue === "carousel" ? Math.max(0, Math.min(10, Number(value(doc, "studioMediaItems")) || 0)) : 0;
     const masterText = value(doc, "studioMasterText");
     const platforms = [];
     const platformData = {};
@@ -26,19 +26,19 @@
         caption: value(doc, "studioFacebookMessage") || masterText,
         mediaUrl,
         mediaType,
-        postType: value(doc, "studioFacebookType") || "text", externalLink: value(doc, "studioFacebookLink"),
+        carouselItems, postType: value(doc, "studioFacebookType").toLowerCase() || "text", externalLink: value(doc, "studioFacebookLink"),
       };
     }
 
     if (selected.includes("instagram")) {
-      const postType = value(doc, "studioInstagramType") || "feed";
+      const postType = value(doc, "studioInstagramType").toLowerCase() || "feed";
       const key = postType === "reel" ? "instagram_reels" : "instagram_feed";
       platforms.push(key);
       platformData[key] = {
         accountName: "Instagram Professional",
         caption: value(doc, "studioInstagramCaption") || masterText,
         hashtags: value(doc, "studioInstagramTags")
-          .split(",").map((tag) => tag.trim().replace(/^#/, "")).filter(Boolean),
+          .split(/[,\s]+/).map((tag) => tag.trim().replace(/^#/, "")).filter(Boolean),
         mediaUrl,
         mediaType,
         postType,
@@ -53,7 +53,7 @@
         caption: value(doc, "studioYoutubeDescription") || masterText,
         mediaUrl,
         mediaType,
-        keywords: value(doc, "studioYoutubeTags"),
+        keywords: value(doc, "studioYoutubeTags"), isShort: !!(doc.getElementById("studioYoutubeShort") && doc.getElementById("studioYoutubeShort").checked), carouselItems,
       };
     }
 
