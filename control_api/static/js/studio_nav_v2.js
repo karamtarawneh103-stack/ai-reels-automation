@@ -25,6 +25,7 @@
     scheduling: "calendar",
     settings: "accounts",
     about: "platformInfo",
+    contact: "platformInfo",
   });
 
   function normalizeWorkspace(value) {

@@ -30,9 +30,17 @@ class TestStudioUXV2(unittest.TestCase):
         self.assertIn("studio_nav_v2.js?v=2", html)
         self.assertIn('<link rel="stylesheet" href="/static/css/app.css?v=44"><link rel="stylesheet" href="/static/css/live_publish.css?v=1">' + chr(10) + '<link rel="stylesheet" href="/static/css/studio_ux_v2.css?v=1"></head>', html)
         self.assertNotIn("data-studio-section", html)
-
-
         self.assertIn('id="platformInfo"', html)
+        self.assertIn("workspaceAliases={about:'platformInfo',contact:'platformInfo'}", app_source)
+        self.assertIn("const target=workspaceAliases[candidate]||candidate", app_source)
+        self.assertLess(app_source.index("if(isAuthCallbackHash(hash))return 'dashboard'"), app_source.index("const target=workspaceAliases[candidate]||candidate"))
+        modal_script = html.index('src="/static/js/studio_preview_modal.js?v=1"')
+        bridge_script = html.index('src="/static/js/studio_preview_bridge.js?v=1"')
+        nav_script = html.index('src="/static/js/studio_nav_v2.js?v=2"')
+        self.assertLess(modal_script, bridge_script)
+        self.assertLess(bridge_script, nav_script)
+        self.assertIn('id="studioPreviewPopupOpen"', html)
+        self.assertIn('id="studioPreviewPopupStatus" role="status" aria-live="polite"', html)
         self.assertIn("workspaceIds=new Set(['dashboard','studio','contentLibrary','calendar','queue','accounts','platformInfo'])", app_source)
     def test_preview_bridge_maps_platform_fields_and_is_read_only(self) -> None:
         source = BRIDGE_JS.read_text(encoding="utf-8")
@@ -44,7 +52,7 @@ class TestStudioUXV2(unittest.TestCase):
             self.assertNotIn(forbidden, source)
 
     def test_no_threads_or_draft_import_export_added(self) -> None:
-        for path in (NAV_JS, PREVIEW_JS, UX_CSS):
+        for path in (NAV_JS, PREVIEW_JS, BRIDGE_JS, UX_CSS):
             lower = path.read_text(encoding="utf-8").lower()
             self.assertNotIn("threads", lower)
             self.assertNotIn("exportdraft", lower)
@@ -106,6 +114,7 @@ assert.strictEqual(nav.STUDIO_SECTIONS.length, 7);
 assert.strictEqual(nav.resolveSectionFromHash('#section=scheduling'), 'calendar');
 assert.strictEqual(nav.resolveSectionFromHash('#section=unknown-section'), 'dashboard');
 assert.strictEqual(nav.resolveSectionFromHash('#about'), 'platformInfo');
+assert.strictEqual(nav.resolveSectionFromHash('#contact'), 'platformInfo');
 assert.strictEqual(nav.buildSectionHash('library'), '#contentLibrary');
 assert.strictEqual(nav.buildSectionHash('invalid'), '#dashboard');
 const targetLocation = {{ hash: '#dashboard' }};
@@ -246,6 +255,27 @@ assert.strictEqual(adapted.platformData.instagram_feed.carouselItems, 4);
 assert.deepStrictEqual(adapted.platformData.instagram_feed.hashtags, ["tag1", "tag2", "tag3"]);
 assert.strictEqual(adapted.platformData.youtube_video.isShort, true);
 assert.strictEqual(adapted.platformData.youtube_video.carouselItems, 4);
+
+const reelValues = {{ ...bridgeValues, studioMediaType: "none", studioInstagramType: "REEL" }};
+const reelDoc = {{
+  querySelectorAll() {{ return [{{ value: "instagram" }}]; }},
+  getElementById(id) {{
+    if (id === "studioYoutubeShort") return {{ checked: false }};
+    return Object.prototype.hasOwnProperty.call(reelValues, id)
+      ? {{ value: reelValues[id] }}
+      : null;
+  }},
+}};
+const reelPayload = bridge.collectPayload(reelDoc);
+assert.deepStrictEqual(reelPayload.platforms, ["instagram_reels"]);
+assert.strictEqual(reelPayload.mediaUrl, "");
+assert.strictEqual(reelPayload.platformData.instagram_reels.postType, "reel");
+
+const emptyPayload = bridge.collectPayload({{
+  querySelectorAll() {{ return []; }},
+  getElementById() {{ return null; }},
+}});
+assert.deepStrictEqual(emptyPayload.platforms, []);
 
 // Keyboard focus is returned to the recreated active platform tab.
 let platformFocusCalled = false;
