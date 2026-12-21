@@ -72,7 +72,7 @@
     const accountName = escapeText((data && data.accountName) || "HT STUDIO");
     const title = escapeText((data && data.title) || "");
     const caption = escapeText((data && data.caption) || "");
-    const hashtags = escapeText(formatHashtags(data && data.hashtags));
+    const hashtags = escapeText(formatHashtags(data && data.hashtags)); const externalLink = String((data && data.externalLink) || "").trim(); const safeExternalLink = /^https?:\/\//i.test(externalLink) ? escapeText(externalLink) : "";
     const mediaUrl = String((data && data.mediaUrl) || "").trim();
     const mediaType = String((data && data.mediaType) || "image").toLowerCase();
     const warnings = collectWarnings(cfg.key, data);
@@ -105,7 +105,7 @@
       '<div class="studio-pv-body">' +
       (title ? '<h4 class="studio-pv-title">' + title + "</h4>" : "") +
       (caption ? '<p class="studio-pv-caption">' + caption + "</p>" : "") +
-      (hashtags ? '<p class="studio-pv-tags">' + hashtags + "</p>" : "") +
+      (hashtags ? '<p class="studio-pv-tags">' + hashtags + "</p>" : "") + (safeExternalLink ? '<p class="studio-pv-link">رابط خارجي: ' + safeExternalLink + "</p>" : "") +
       "</div>" +
       warningsHtml +
       "</article>"
