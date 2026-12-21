@@ -1,15 +1,12 @@
 from __future__ import annotations
 
-import unittest
-from datetime import datetime, timezone
-from unittest.mock import patch
-from zoneinfo import ZoneInfoNotFoundError
-
 import ast
 import re
+import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
-from datetime import timedelta
+from unittest.mock import patch
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from control_api.schedule_timezone import ScheduleTimezoneError
@@ -49,7 +46,6 @@ _is_approved_meta_account = _NAMESPACE["_is_approved_meta_account"]
 _normalize_custom_schedule_slots = _NAMESPACE["_normalize_custom_schedule_slots"]
 
 
-
 class CustomScheduleTests(unittest.TestCase):
     def test_custom_time_and_time_formats_compute_amman_next_run(self):
         now = datetime(2026, 12, 21, 5, 0, tzinfo=timezone.utc)
@@ -70,11 +66,20 @@ class CustomScheduleTests(unittest.TestCase):
 
     def test_amman_uses_utc_plus_three_when_tzdata_is_missing(self):
         now = datetime(2026, 12, 21, 5, 0, tzinfo=timezone.utc)
-        with patch("control_api.main.ZoneInfo", side_effect=ZoneInfoNotFoundError("missing")):
+        # Patch _NAMESPACE directly because _compute_next_run_safe is compiled into it.
+        with patch.dict(_NAMESPACE, {"ZoneInfo": lambda _name: (_ for _ in ()).throw(ZoneInfoNotFoundError("missing"))}):
             result = _compute_next_run_safe(
                 [{"local_time": "08:23", "weekdays": [0]}], "Asia/Amman", now
             )
         self.assertEqual(result, datetime(2026, 12, 21, 5, 23, tzinfo=timezone.utc))
+
+    def test_unknown_timezone_still_fails_closed_when_tzdata_is_missing(self):
+        now = datetime(2026, 12, 21, 5, 0, tzinfo=timezone.utc)
+        with patch.dict(_NAMESPACE, {"ZoneInfo": lambda _name: (_ for _ in ()).throw(ZoneInfoNotFoundError("missing"))}):
+            with self.assertRaises(ScheduleTimezoneError):
+                _compute_next_run_safe(
+                    [{"local_time": "08:23", "weekdays": [0]}], "Invalid/Timezone", now
+                )
 
     def test_custom_slots_deduplicate_and_cap_at_five(self):
         slots = [
@@ -96,6 +101,8 @@ class CustomScheduleTests(unittest.TestCase):
         self.assertTrue(_is_approved_meta_account("instagram", INSTAGRAM_APPROVED_ACCOUNT_ID))
         self.assertFalse(_is_approved_meta_account("facebook", "other-page"))
         self.assertFalse(_is_approved_meta_account("instagram", "other-instagram"))
+        self.assertFalse(_is_approved_meta_account("facebook", "  "))
+        self.assertFalse(_is_approved_meta_account("instagram", None))
         self.assertTrue(_is_approved_meta_account("youtube", "channel-id"))
 
 
