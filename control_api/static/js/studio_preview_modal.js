@@ -236,7 +236,7 @@
           .join("");
       }
       if (stageEl) {
-        stageEl.innerHTML = renderPreviewMarkup(activePlatform, payload || {}, activeDevice);
+        stageEl.innerHTML = renderPreviewMarkup(activePlatform, Object.assign({}, payload || {}, (payload && payload.platformData && payload.platformData[activePlatform]) || {}), activeDevice);
       }
       modal.querySelectorAll("[data-pv-device]").forEach((btn) => {
         const isCurrent = btn.getAttribute("data-pv-device") === activeDevice;
