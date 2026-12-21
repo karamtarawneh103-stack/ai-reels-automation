@@ -222,6 +222,21 @@
   background: #070b14;
 }
 
+.studio-pv-carousel-cover {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+}
+
+.studio-pv-carousel-label {
+  display: block;
+  padding: 8px 12px;
+  color: var(--studio-muted);
+  background: rgba(15, 23, 42, 0.08);
+  font-size: 12px;
+  text-align: center;
+}
+
 .studio-pv-empty {
   padding: 36px 16px;
   text-align: center;

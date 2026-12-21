@@ -14,7 +14,10 @@
       .map((node) => String(node.value || "").toLowerCase());
     const mediaTypeValue = value(doc, "studioMediaType").toLowerCase();
     const mediaUrl = mediaTypeValue === "none" ? "" : value(doc, "studioMediaUrl");
-    const mediaType = mediaTypeValue === "video" ? "video" : (mediaTypeValue === "carousel" ? "carousel" : "image"); const carouselItems = mediaTypeValue === "carousel" ? Math.max(0, Math.min(10, Number(value(doc, "studioMediaItems")) || 0)) : 0;
+    const mediaType = mediaTypeValue === "video" ? "video" : (mediaTypeValue === "carousel" ? "carousel" : "image");
+    const carouselItems = mediaTypeValue === "carousel"
+      ? Math.max(0, Math.min(10, Number(value(doc, "studioMediaItems")) || 0))
+      : 0;
     const masterText = value(doc, "studioMasterText");
     const platforms = [];
     const platformData = {};
@@ -26,7 +29,9 @@
         caption: value(doc, "studioFacebookMessage") || masterText,
         mediaUrl,
         mediaType,
-        carouselItems, postType: value(doc, "studioFacebookType").toLowerCase() || "text", externalLink: value(doc, "studioFacebookLink"),
+        carouselItems,
+        postType: value(doc, "studioFacebookType").toLowerCase() || "text",
+        externalLink: value(doc, "studioFacebookLink"),
       };
     }
 
@@ -41,6 +46,7 @@
           .split(/[,\s]+/).map((tag) => tag.trim().replace(/^#/, "")).filter(Boolean),
         mediaUrl,
         mediaType,
+        carouselItems,
         postType,
       };
     }
@@ -53,7 +59,9 @@
         caption: value(doc, "studioYoutubeDescription") || masterText,
         mediaUrl,
         mediaType,
-        keywords: value(doc, "studioYoutubeTags"), isShort: !!(doc.getElementById("studioYoutubeShort") && doc.getElementById("studioYoutubeShort").checked), carouselItems,
+        keywords: value(doc, "studioYoutubeTags"),
+        isShort: !!(doc.getElementById("studioYoutubeShort") && doc.getElementById("studioYoutubeShort").checked),
+        carouselItems,
       };
     }
 

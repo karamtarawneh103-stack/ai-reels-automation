@@ -9,6 +9,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 NAV_JS = ROOT / "control_api" / "static" / "js" / "studio_nav_v2.js"
 PREVIEW_JS = ROOT / "control_api" / "static" / "js" / "studio_preview_modal.js"
+BRIDGE_JS = ROOT / "control_api" / "static" / "js" / "studio_preview_bridge.js"
 UX_CSS = ROOT / "control_api" / "static" / "css" / "studio_ux_v2.css"
 
 
@@ -40,6 +41,15 @@ class TestStudioUXV2(unittest.TestCase):
             "عن المنصة والتواصل",
         ):
             self.assertIn(arabic_label, source)
+
+    def test_preview_bridge_maps_platform_fields_and_is_read_only(self) -> None:
+        source = BRIDGE_JS.read_text(encoding="utf-8")
+        for field in ("studioFacebookMessage", "studioFacebookLink", "studioInstagramCaption", "studioInstagramTags", "studioYoutubeTitle", "studioYoutubeDescription", "studioYoutubeTags", "studioYoutubeShort", "studioMediaItems"):
+            self.assertIn(field, source)
+        for platform in ("facebook_feed", "instagram_feed", "instagram_reels", "youtube_video"):
+            self.assertIn(platform, source)
+        for forbidden in ("fetch(", "XMLHttpRequest", "media_publish", "execute_live_publish_now", "/api/"):
+            self.assertNotIn(forbidden, source)
 
     def test_no_threads_or_draft_import_export_added(self) -> None:
         for path in (NAV_JS, PREVIEW_JS, UX_CSS):
@@ -79,6 +89,8 @@ class TestStudioUXV2(unittest.TestCase):
         self.assertIn('data-cols="4"', css)
         self.assertIn("studio-pv-phone", css)
         self.assertIn("studio-pv-wide", css)
+        self.assertIn(".studio-pv-carousel-cover", css)
+        self.assertIn(".studio-pv-carousel-label", css)
         self.assertIn("studio-topbar-logout", css)
 
     def test_nav_supports_topbar_logout_and_single_video_playback(self) -> None:
@@ -93,6 +105,7 @@ class TestStudioUXV2(unittest.TestCase):
 const assert = require('assert');
 const nav = require({str(NAV_JS)!r});
 const pv = require({str(PREVIEW_JS)!r});
+const bridge = require({str(BRIDGE_JS)!r});
 
 // Navigation hash & sections behavior
 assert.strictEqual(nav.STUDIO_SECTIONS.length, 8);
@@ -167,6 +180,81 @@ first.focused = false;
 last.focused = false;
 pv.trapFocus({{ key: 'Tab', shiftKey: true, preventDefault() {{ prevented = true; }} }}, fakeContainer, {{ activeElement: first }});
 assert.ok(prevented && last.focused);
+
+
+// Preview: Carousel cover/count and YouTube Shorts metadata
+const carouselHtml = pv.renderPreviewMarkup("instagram_feed", {{
+  mediaUrl: "https://cdn.example/cover.jpg",
+  mediaType: "carousel",
+  carouselItems: 4,
+  postType: "carousel",
+  caption: "مجموعة صور",
+}}, "phone");
+assert.ok(carouselHtml.includes("studio-pv-carousel-cover"));
+assert.ok(carouselHtml.includes("صورة الغلاف · 4 صور"));
+assert.ok(carouselHtml.includes("نوع المنشور: carousel"));
+
+const shortHtml = pv.renderPreviewMarkup("youtube_video", {{
+  title: "Short clip",
+  caption: "وصف الفيديو",
+  keywords: "news, tech",
+  isShort: true,
+  mediaUrl: "https://cdn.example/short.mp4",
+  mediaType: "video",
+}}, "phone");
+assert.ok(shortHtml.includes("9:16 عمودي · Shorts"));
+assert.ok(shortHtml.includes("الكلمات المفتاحية: news · tech"));
+
+// Bridge: existing form fields map independently to platform preview payloads.
+const bridgeValues = {{
+  studioMediaType: "carousel",
+  studioMediaUrl: "https://cdn.example/cover.jpg",
+  studioMediaItems: "4",
+  studioMasterText: "نص مشترك",
+  studioFacebookMessage: "نص فيسبوك",
+  studioFacebookType: "PHOTO",
+  studioFacebookLink: "https://example.com",
+  studioInstagramCaption: "نص انستغرام",
+  studioInstagramType: "CAROUSEL",
+  studioInstagramTags: "#tag1 #tag2,tag3",
+  studioYoutubeTitle: "عنوان يوتيوب",
+  studioYoutubeDescription: "وصف يوتيوب",
+  studioYoutubeTags: "news, tech",
+}};
+const bridgeDoc = {{
+  querySelectorAll() {{
+    return [{{ value: "facebook" }}, {{ value: "instagram" }}, {{ value: "youtube" }}];
+  }},
+  getElementById(id) {{
+    if (id === "studioYoutubeShort") return {{ checked: true }};
+    return Object.prototype.hasOwnProperty.call(bridgeValues, id)
+      ? {{ value: bridgeValues[id] }}
+      : null;
+  }},
+}};
+const adapted = bridge.collectPayload(bridgeDoc);
+assert.deepStrictEqual(adapted.platforms, ["facebook_feed", "instagram_feed", "youtube_video"]);
+assert.strictEqual(adapted.mediaType, "carousel");
+assert.strictEqual(adapted.platformData.facebook_feed.carouselItems, 4);
+assert.strictEqual(adapted.platformData.facebook_feed.postType, "photo");
+assert.strictEqual(adapted.platformData.instagram_feed.postType, "carousel");
+assert.strictEqual(adapted.platformData.instagram_feed.carouselItems, 4);
+assert.deepStrictEqual(adapted.platformData.instagram_feed.hashtags, ["tag1", "tag2", "tag3"]);
+assert.strictEqual(adapted.platformData.youtube_video.isShort, true);
+assert.strictEqual(adapted.platformData.youtube_video.carouselItems, 4);
+
+// Keyboard focus is returned to the recreated active platform tab.
+let platformFocusCalled = false;
+const platformTab = {{ focus() {{ platformFocusCalled = true; }} }};
+const fakeTabs = {{
+  querySelector(selector) {{
+    assert.ok(selector.includes("instagram_feed"));
+    return platformTab;
+  }},
+}};
+assert.strictEqual(pv.restorePlatformTabFocus(fakeTabs, "instagram_feed", true), true);
+assert.ok(platformFocusCalled);
+assert.strictEqual(pv.restorePlatformTabFocus(fakeTabs, "instagram_feed", false), false);
 
 console.log('NODE_BEHAVIORAL_TESTS_OK');
 """

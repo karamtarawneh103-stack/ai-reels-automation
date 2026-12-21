@@ -72,7 +72,17 @@
     const accountName = escapeText((data && data.accountName) || "HT STUDIO");
     const title = escapeText((data && data.title) || "");
     const caption = escapeText((data && data.caption) || "");
-    const hashtags = escapeText(formatHashtags(data && data.hashtags)); const keywords = platformKey === "youtube_video" && data && data.keywords ? escapeText(String(data.keywords).split(",").map((tag) => tag.trim()).filter(Boolean).join(" · ")) : ""; const externalLink = String((data && data.externalLink) || "").trim(); const safeExternalLink = /^https?:\/\//i.test(externalLink) ? escapeText(externalLink) : "";
+    const hashtags = escapeText(formatHashtags(data && data.hashtags));
+    const keywords = platformKey === "youtube_video" && data && data.keywords
+      ? escapeText(String(data.keywords).split(/[,\s]+/).map((tag) => tag.trim()).filter(Boolean).join(" · "))
+      : "";
+    const externalLink = String((data && data.externalLink) || "").trim();
+    const safeExternalLink = /^https?:\/\//i.test(externalLink) ? escapeText(externalLink) : "";
+    const carouselItems = Math.max(0, Math.min(10, Number(data && data.carouselItems) || 0));
+    const isShort = platformKey === "youtube_video" && !!(data && data.isShort);
+    const postType = String((data && data.postType) || "").trim().toLowerCase();
+    const postTypeText = postType ? escapeText(postType) : "";
+    const aspectHint = isShort ? "9:16 عمودي · Shorts" : cfg.aspectHint;
     const mediaUrl = String((data && data.mediaUrl) || "").trim();
     const mediaType = String((data && data.mediaType) || "image").toLowerCase();
     const warnings = collectWarnings(cfg.key, data);
@@ -83,6 +93,12 @@
       if (mediaType === "video") {
         mediaHtml =
           '<video class="studio-pv-media" src="' + safeUrl + '" controls preload="metadata" playsinline></video>';
+      } else if (mediaType === "carousel") {
+        const carouselLabel = carouselItems >= 2
+          ? "صورة الغلاف · " + carouselItems + " صور"
+          : "صورة الغلاف · عدد الصور غير محدد";
+        mediaHtml =
+          '<div class="studio-pv-carousel-cover"><img class="studio-pv-media" src="' + safeUrl + '" alt="' + (title || "صورة غلاف مجموعة الصور") + '" loading="lazy"><span class="studio-pv-carousel-label">' + escapeText(carouselLabel) + "</span></div>";
       } else {
         mediaHtml =
           '<img class="studio-pv-media" src="' + safeUrl + '" alt="' + (title || "معاينة الوسائط") + '" loading="lazy">';
@@ -99,13 +115,16 @@
       '<article class="studio-pv-card studio-pv-' + safeMode + ' studio-pv-platform-' + cfg.key + '">' +
       '<header class="studio-pv-head">' +
       '<strong class="studio-pv-account">' + accountName + "</strong>" +
-      '<span class="studio-pv-badge">' + escapeText(cfg.label) + " · " + escapeText(cfg.aspectHint) + "</span>" +
+      '<span class="studio-pv-badge">' + escapeText(cfg.label) + " · " + escapeText(aspectHint) + "</span>" +
       "</header>" +
       '<div class="studio-pv-media-wrap">' + mediaHtml + "</div>" +
       '<div class="studio-pv-body">' +
       (title ? '<h4 class="studio-pv-title">' + title + "</h4>" : "") +
       (caption ? '<p class="studio-pv-caption">' + caption + "</p>" : "") +
-      (hashtags ? '<p class="studio-pv-tags">' + hashtags + "</p>" : "") + (safeExternalLink ? '<p class="studio-pv-link">رابط خارجي: ' + safeExternalLink + "</p>" : "") + (keywords ? '<p class="studio-pv-tags">الكلمات المفتاحية: ' + keywords + "</p>" : "") +
+      (hashtags ? '<p class="studio-pv-tags">' + hashtags + "</p>" : "") +
+      (safeExternalLink ? '<p class="studio-pv-link">رابط خارجي: ' + safeExternalLink + "</p>" : "") +
+      (keywords ? '<p class="studio-pv-tags">الكلمات المفتاحية: ' + keywords + "</p>" : "") +
+      (postTypeText ? '<p class="studio-pv-tags">نوع المنشور: ' + postTypeText + "</p>" : "") +
       "</div>" +
       warningsHtml +
       "</article>"
@@ -161,6 +180,14 @@
     if (lastFocused && typeof lastFocused.focus === "function") {
       lastFocused.focus();
     }
+  }
+
+  function restorePlatformTabFocus(tabsEl, platformKey, shouldRestore) {
+    if (!shouldRestore || !tabsEl || typeof tabsEl.querySelector !== "function") return false;
+    const activeTab = tabsEl.querySelector('[data-pv-platform="' + platformKey + '"]');
+    if (!activeTab || typeof activeTab.focus !== "function") return false;
+    activeTab.focus();
+    return true;
   }
 
   function open(payload) {
@@ -220,7 +247,8 @@
     const tabsEl = modal.querySelector("[data-pv-tabs]");
     const stageEl = modal.querySelector("[data-pv-stage]");
 
-    function paint() {
+    function paint(options) {
+      const restoreTabFocus = !!(options && options.restorePlatformFocus);
       if (tabsEl) {
         tabsEl.innerHTML = platforms
           .map((key) => {
@@ -234,6 +262,7 @@
             );
           })
           .join("");
+        restorePlatformTabFocus(tabsEl, activePlatform, restoreTabFocus);
       }
       if (stageEl) {
         stageEl.innerHTML = renderPreviewMarkup(activePlatform, Object.assign({}, payload || {}, (payload && payload.platformData && payload.platformData[activePlatform]) || {}), activeDevice);
@@ -255,7 +284,7 @@
       const pBtn = typeof target.closest === "function" ? target.closest("[data-pv-platform]") : null;
       if (pBtn) {
         activePlatform = pBtn.getAttribute("data-pv-platform") || activePlatform;
-        paint();
+        paint({ restorePlatformFocus: true });
         return;
       }
       const dBtn = typeof target.closest === "function" ? target.closest("[data-pv-device]") : null;
@@ -295,6 +324,7 @@
     formatHashtags,
     escapeText,
     renderPreviewMarkup,
+    restorePlatformTabFocus,
     trapFocus,
     open,
     close: closeModal,
