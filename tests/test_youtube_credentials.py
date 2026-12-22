@@ -99,5 +99,66 @@ class YouTubeWorkerCredentialTests(unittest.TestCase):
         self.assertEqual(raised.exception.error_code, "owner_not_allowed")
 
 
+
+    def test_scheduled_youtube_live_factory_uses_worker_credential_loader(self):
+        from types import SimpleNamespace
+        from workers.publishers.factory import build_publish_handlers
+
+        fake_credential = SimpleNamespace(access_token="worker-live-token")
+        schedule = {
+            "owner_user_id": OWNER,
+            "target_key": "youtube_video_publish",
+            "enabled": True,
+            "execution_mode": "live",
+            "require_approval": True,
+            "timezone": "Asia/Amman",
+        }
+        job = {
+            "target_key": "youtube_video_publish",
+            "execution_mode": "live",
+            "_schedule_rows": [schedule],
+            "payload": {"title": "Scheduled video"},
+            "video_bytes": b"video",
+            "mime_type": "video/mp4",
+            "user_confirmed": True,
+        }
+        with patch(
+            "workers.publishers.factory.load_youtube_credential",
+            return_value=fake_credential,
+        ) as loader, patch(
+            "workers.publishers.factory.YouTubePublisher"
+        ) as publisher_class:
+            publisher = publisher_class.return_value
+            publisher.publish_video = AsyncMock(return_value={"status": "published"})
+            handler = build_publish_handlers(
+                object(), OWNER, allowed_owner_ids=[OWNER]
+            )["youtube_video_publish"]
+            result = handler(job)
+        loader.assert_called_once()
+        self.assertEqual(publisher_class.call_args.args[0](), "worker-live-token")
+        self.assertEqual(publisher_class.call_args.kwargs["execution_mode"], "live")
+        self.assertEqual(result["status"], "published")
+
+    def test_youtube_dry_run_does_not_load_live_credentials(self):
+        from workers.publishers.factory import build_publish_handlers
+
+        with patch("workers.publishers.factory.load_youtube_credential") as loader, patch(
+            "workers.publishers.factory.YouTubePublisher"
+        ) as publisher_class:
+            publisher = publisher_class.return_value
+            publisher.publish_video = AsyncMock(return_value={"status": "dry_run_completed"})
+            handler = build_publish_handlers(
+                object(), OWNER, allowed_owner_ids=[OWNER]
+            )["youtube_video_publish"]
+            result = handler({
+                "target_key": "youtube_video_publish",
+                "execution_mode": "dry_run",
+                "payload": {"title": "Dry run"},
+                "video_bytes": b"video",
+            })
+        loader.assert_not_called()
+        self.assertEqual(publisher_class.call_args.kwargs["execution_mode"], "dry_run")
+        self.assertEqual(result["status"], "dry_run_completed")
+
 if __name__ == "__main__":
     unittest.main()
