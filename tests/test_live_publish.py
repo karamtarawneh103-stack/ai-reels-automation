@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import struct
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -11,6 +12,7 @@ from control_api.live_publish import (
     execute_live_publish_now,
     verify_owner_authorized,
     _publish_instagram_live,
+    _validate_instagram_reel_media,
 )
 
 
@@ -138,24 +140,67 @@ class LivePublishTests(unittest.TestCase):
         http.post = AsyncMock(side_effect=[create_resp, pub_resp])
         http.get = AsyncMock(side_effect=[status_resp, meta_resp])
 
-        res = asyncio.run(
-            execute_live_publish_now(
-                supabase=sb,
-                owner_user_id=OWNER_ID,
-                platforms=["instagram"],
-                title="HT Studio",
-                caption="إعلان تجريبي",
-                media_asset_id="m1",
-                instagram_post_type="reel",
-                confirm_live=True,
-                allowed_owner_ids=[OWNER_ID],
-                vault=_FakeVault(),
-                http_client=http,
+        with patch("control_api.live_publish._probe_instagram_reel_metadata", return_value={
+            "width": 1080, "height": 1920, "duration_sec": 30,
+        }):
+            res = asyncio.run(
+                execute_live_publish_now(
+                    supabase=sb,
+                    owner_user_id=OWNER_ID,
+                    platforms=["instagram"],
+                    title="HT Studio",
+                    caption="إعلان تجريبي",
+                    media_asset_id="m1",
+                    instagram_post_type="reel",
+                    confirm_live=True,
+                    allowed_owner_ids=[OWNER_ID],
+                    vault=_FakeVault(),
+                    http_client=http,
+                )
             )
-        )
         self.assertEqual(res["status"], "published")
         self.assertEqual(res["results"][0]["url"], "https://www.instagram.com/reel/abc/")
 
+
+    def test_invalid_reel_aspect_ratio_is_rejected_before_meta_request(self):
+        sb = _make_fake_supabase(
+            {"instagram": {"id": "c2", "external_account_id": "17841403590067206", "access_token_ciphertext": "igtok"}},
+            media={"id": "m1", "storage_path": "owner/test.mp4", "mime_type": "video/mp4"},
+        )
+        http = MagicMock()
+        http.post = AsyncMock()
+        with patch("control_api.live_publish._probe_instagram_reel_metadata", return_value={
+            "width": 1920, "height": 1080, "duration_sec": 30,
+        }):
+            with self.assertRaises(LivePublishError) as ctx:
+                asyncio.run(execute_live_publish_now(
+                    supabase=sb, owner_user_id=OWNER_ID, platforms=["instagram"],
+                    title="Test", caption="Test", media_asset_id="m1",
+                    instagram_post_type="reel", confirm_live=True,
+                    allowed_owner_ids=[OWNER_ID], vault=_FakeVault(), http_client=http,
+                ))
+        self.assertEqual(ctx.exception.error_code, "instagram_reel_aspect_ratio_invalid")
+        http.post.assert_not_awaited()
+
+    def test_invalid_reel_duration_is_rejected_before_meta_request(self):
+        sb = _make_fake_supabase(
+            {"instagram": {"id": "c2", "external_account_id": "17841403590067206", "access_token_ciphertext": "igtok"}},
+            media={"id": "m1", "storage_path": "owner/test.mp4", "mime_type": "video/mp4"},
+        )
+        http = MagicMock()
+        http.post = AsyncMock()
+        with patch("control_api.live_publish._probe_instagram_reel_metadata", return_value={
+            "width": 1080, "height": 1920, "duration_sec": 95,
+        }):
+            with self.assertRaises(LivePublishError) as ctx:
+                asyncio.run(execute_live_publish_now(
+                    supabase=sb, owner_user_id=OWNER_ID, platforms=["instagram"],
+                    title="Test", caption="Test", media_asset_id="m1",
+                    instagram_post_type="reel", confirm_live=True,
+                    allowed_owner_ids=[OWNER_ID], vault=_FakeVault(), http_client=http,
+                ))
+        self.assertEqual(ctx.exception.error_code, "instagram_reel_duration_invalid")
+        http.post.assert_not_awaited()
 
     def test_live_publish_rejects_unapproved_instagram_account(self):
         sb = _make_fake_supabase({
@@ -173,6 +218,7 @@ class LivePublishTests(unittest.TestCase):
             platforms=["instagram"],
             title="Test",
             caption="Test",
+            instagram_post_type="image",
             confirm_live=True,
             allowed_owner_ids=[OWNER_ID],
             vault=_FakeVault(),
@@ -350,3 +396,75 @@ class StrictLiveConfirmationRouteTests(unittest.TestCase):
             )
 
         self.assertIs(execute.await_args.kwargs["confirm_live"], True)
+
+
+def _mp4_box(kind: bytes, payload: bytes) -> bytes:
+    return struct.pack(">I4s", len(payload) + 8, kind) + payload
+
+
+def _synthetic_mp4(width: int, height: int, duration_seconds: int, *, rotation: int = 0, brand: bytes = b"isom") -> bytes:
+    ftyp = _mp4_box(b"ftyp", brand + b"\x00\x00\x00\x00" + brand)
+    mvhd = bytearray(100)
+    mvhd[0] = 0
+    mvhd[12:16] = struct.pack(">I", 1000)
+    mvhd[16:20] = struct.pack(">I", duration_seconds * 1000)
+    mvhd_box = _mp4_box(b"mvhd", bytes(mvhd))
+
+    tkhd = bytearray(84)
+    tkhd[0] = 0
+    matrix_offset = 40
+    matrices = {
+        0: (65536, 0, 0, 0, 65536, 0, 0, 0, 1073741824),
+        90: (0, 65536, 0, -65536, 0, 0, 0, 0, 1073741824),
+        180: (-65536, 0, 0, 0, -65536, 0, 0, 0, 1073741824),
+        270: (0, -65536, 0, 65536, 0, 0, 0, 0, 1073741824),
+    }
+    for index, value in enumerate(matrices[rotation]):
+        tkhd[matrix_offset + index * 4:matrix_offset + (index + 1) * 4] = struct.pack(">i", value)
+    tkhd[76:80] = struct.pack(">I", width << 16)
+    tkhd[80:84] = struct.pack(">I", height << 16)
+    tkhd_box = _mp4_box(b"tkhd", bytes(tkhd))
+
+    hdlr = bytearray(24)
+    hdlr[8:12] = b"vide"
+    hdlr_box = _mp4_box(b"hdlr", bytes(hdlr))
+    mdia = _mp4_box(b"mdia", hdlr_box)
+    trak = _mp4_box(b"trak", tkhd_box + mdia)
+    moov = _mp4_box(b"moov", mvhd_box + trak)
+    return ftyp + moov
+
+
+class InstagramReelStdlibFallbackTests(unittest.TestCase):
+    def _validate_without_ffprobe(self, video: bytes) -> None:
+        with patch("control_api.live_publish.shutil.which", return_value=None):
+            _validate_instagram_reel_media(video)
+
+    def test_valid_mp4_and_mov_are_accepted_without_ffprobe(self):
+        for brand in (b"isom", b"qt  "):
+            with self.subTest(brand=brand):
+                self._validate_without_ffprobe(
+                    _synthetic_mp4(1080, 1920, 30, rotation=0, brand=brand)
+                )
+
+    def test_rotation_matrix_swaps_display_dimensions(self):
+        # Stored landscape track becomes portrait after a 90-degree tkhd rotation.
+        self._validate_without_ffprobe(_synthetic_mp4(1920, 1080, 30, rotation=90))
+
+    def test_16_by_9_video_is_rejected_without_ffprobe(self):
+        with self.assertRaises(LivePublishError) as ctx:
+            self._validate_without_ffprobe(_synthetic_mp4(1920, 1080, 30))
+        self.assertEqual(ctx.exception.error_code, "instagram_reel_aspect_ratio_invalid")
+
+    def test_duration_outside_range_is_rejected_without_ffprobe(self):
+        for duration in (2, 91):
+            with self.subTest(duration=duration):
+                with self.assertRaises(LivePublishError) as ctx:
+                    self._validate_without_ffprobe(_synthetic_mp4(1080, 1920, duration))
+                self.assertEqual(ctx.exception.error_code, "instagram_reel_duration_invalid")
+
+    def test_corrupt_or_truncated_header_is_rejected_without_ffprobe(self):
+        for video in (b"", b"\x00\x00\x00\x20ftyp", b"\x00\x00\x00\x08moov"):
+            with self.subTest(video=video):
+                with self.assertRaises(LivePublishError) as ctx:
+                    self._validate_without_ffprobe(video)
+                self.assertEqual(ctx.exception.error_code, "instagram_media_invalid")

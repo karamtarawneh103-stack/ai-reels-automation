@@ -26,6 +26,7 @@ ALLOWED_TARGET_KEYS = frozenset({
     "facebook_news_publish",
     "instagram_reels_generate",
     "instagram_reels_publish",
+    "youtube_video_publish",
 })
 GENERATION_TARGETS = frozenset({
     "facebook_news_generate",
@@ -34,6 +35,7 @@ GENERATION_TARGETS = frozenset({
 PUBLISH_TARGETS = frozenset({
     "facebook_news_publish",
     "instagram_reels_publish",
+    "youtube_video_publish",
 })
 SUPPORTED_TARGETS = ALLOWED_TARGET_KEYS
 ERROR_CODE_PATTERN = re.compile(r"^[a-z0-9_.:-]{1,64}$")
@@ -429,7 +431,7 @@ def run_job(
         finished = _finish_job(repository, owner_id, normalized_job_id, token, "failed_permanent", "unsupported_target")
         return {"status": "failed_permanent" if finished else "finish_rejected", "job_id": normalized_job_id, "error_code": "unsupported_target"}
 
-    expected_platform = "facebook" if target.startswith("facebook_") else "instagram"
+    expected_platform = ("facebook" if target.startswith("facebook_") else "youtube" if target == "youtube_video_publish" else "instagram")
     if job.get("platform") != expected_platform:
         finished = _finish_job(repository, owner_id, normalized_job_id, token, "failed_permanent", "target_platform_mismatch")
         return {"status": "failed_permanent" if finished else "finish_rejected", "job_id": normalized_job_id, "error_code": "target_platform_mismatch"}
@@ -1037,7 +1039,7 @@ def _run_manual_publish_override(
         if job.get("owner_user_id") is not None and str(job.get("owner_user_id")) != owner_id:
             continue
         expected_platform = (
-            "facebook" if target == "facebook_news_publish" else "instagram"
+            "facebook" if target == "facebook_news_publish" else "youtube" if target == "youtube_video_publish" else "instagram"
         )
         if job.get("platform") != expected_platform:
             continue
