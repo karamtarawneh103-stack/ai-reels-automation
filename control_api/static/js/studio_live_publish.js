@@ -58,7 +58,7 @@
     loading: (msg) => showToast(msg || 'جاري التنفيذ... يرجى الانتظار', 'loading', 0),
     success: (msg) => showToast(msg, 'success', 4500),
     error: (msg) => showToast(msg, 'error', 7000),
-  };
+  });
 
   // Global feedback for Studio async actions (save/sync, upload, preflight)
   const originalFetch = window.fetch.bind(window);
