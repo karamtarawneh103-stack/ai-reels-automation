@@ -206,7 +206,7 @@
         '<div class="studio-pv-dialog" dir="rtl">' +
         '<header class="studio-pv-dialog-head">' +
         '<h3 id="studioPreviewPopupTitle">معاينة المنشور (للقراءة فقط — لا ينشر)</h3>' +
-        '<button type="button" class="studio-pv-close" data-pv-close aria-label="إغلاق المعاينة">×</button>' +
+        '<button type="button" class="studio-pv-close" data-pv-close dir="ltr" aria-label="إغلاق المعاينة"><span aria-hidden="true">×</span></button>' +
         "</header>" +
         '<div class="studio-pv-toolbar">' +
         '<div class="studio-pv-tabs" data-pv-tabs role="tablist" aria-label="منصات المعاينة"></div>' +
