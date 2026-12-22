@@ -314,3 +314,17 @@
 .studio-media-library-actions{display:flex;gap:8px;flex-wrap:wrap}
 .studio-media-library-actions button{white-space:nowrap}
 @media(max-width:640px){.studio-media-library-item{align-items:flex-start;flex-direction:column}.studio-media-library-actions{width:100%}}
+
+/* HT STUDIO dark/gold RTL notifications and fail-closed confirmation */
+.ht-notify-stack{position:fixed;inset-block-start:max(16px,env(safe-area-inset-top));inset-inline-start:16px;z-index:1500;display:flex;flex-direction:column;gap:9px;width:min(420px,calc(100vw - 32px));pointer-events:none;direction:rtl;font-family:var(--studio-font)}
+.ht-notify-toast{display:flex;align-items:center;gap:10px;min-width:0;padding:12px 15px;border:1px solid rgba(216,169,86,.55);border-right:3px solid var(--studio-gold);border-radius:12px;background:rgba(17,27,43,.97);color:var(--studio-text);box-shadow:0 14px 36px rgba(0,0,0,.34);font-size:13px;line-height:1.7;pointer-events:auto;overflow-wrap:anywhere}
+.ht-notify-success{border-right-color:#34d399}.ht-notify-error{border-right-color:#fb7185}.ht-notify-warning{border-right-color:#fbbf24}.ht-notify-loading{border-right-color:var(--studio-gold)}.ht-notify-message{min-width:0}
+.ht-confirm-overlay{position:fixed;inset:0;z-index:1600;display:grid;place-items:center;padding:18px;background:rgba(3,8,18,.78);backdrop-filter:blur(5px);direction:rtl;font-family:var(--studio-font)}
+.ht-confirm-panel{width:min(460px,100%);padding:22px;border:1px solid rgba(216,169,86,.55);border-radius:17px;background:#172033;color:var(--studio-text);box-shadow:0 24px 70px rgba(0,0,0,.5)}
+.ht-confirm-title{margin:0 0 10px;color:var(--studio-gold);font-size:17px;font-weight:800}.ht-confirm-message{margin:0;color:#e4e8ef;font-size:14px;line-height:1.9;white-space:pre-line;overflow-wrap:anywhere}
+.ht-confirm-actions{display:flex;flex-wrap:wrap;gap:9px;justify-content:flex-start;margin-top:20px}.ht-confirm-button{min-height:40px;padding:8px 16px;border:1px solid rgba(255,255,255,.16);border-radius:9px;font:inherit;font-size:13px;font-weight:800;cursor:pointer}
+.ht-confirm-cancel{background:#243247;color:#e5e7eb}.ht-confirm-accept{background:var(--studio-gold);color:#161b26}.ht-confirm-accept.is-danger{background:#7f1d2d;border-color:#fb7185;color:#fff1f2}.ht-confirm-button:focus-visible{outline:2px solid #f5d38b;outline-offset:3px}
+.studio-pv-close{display:inline-flex;align-items:center;justify-content:center;flex:0 0 34px;padding:0;line-height:1;vertical-align:middle}.studio-pv-close>span{display:block;line-height:1;transform:translateY(-1px)}
+.studio-media-library-item{min-width:0}.studio-media-library-item>span{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.studio-media-library-actions{flex:0 0 auto;min-width:0}
+#accounts .platform,#accounts .platform-head,#accounts .platform-foot{min-width:0}#accounts .platform-foot{gap:10px}#accounts .platform-foot>.muted{display:block;flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#accounts #instagramMeta{direction:ltr;text-align:left;unicode-bidi:isolate}
+@media(max-width:640px){.studio-media-library-item>span{width:100%;white-space:normal;overflow-wrap:anywhere}#accounts .platform-foot>.muted{max-width:100%}}
