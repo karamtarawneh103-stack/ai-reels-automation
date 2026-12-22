@@ -3,14 +3,17 @@
 ## Current endpoints
 
 - `GET /health`: public liveness endpoint; returns no configuration or credentials.
-- `GET /api/v1/connections`: owner-authenticated connection metadata.
-- `DELETE /api/v1/connections/{connection_id}`: owner-scoped connection revocation.
-- `GET /api/v1/platform-stats`, `GET /api/v1/youtube/channel`, and `GET /api/v1/content`: read-only connected-account data.
-- `GET /api/v1/studio/capabilities`, `POST /api/v1/studio/preflight`, and `POST /api/v1/studio/dry-run`: content readiness checks and local-only publishing simulation.
-- `POST /api/v1/oauth/{platform}/start` and `GET /api/v1/oauth/{platform}/callback`: owner-bound OAuth connection flow.
+- `GET /` and `/static/*`: the dashboard and its assets.
+- Accounts: `GET /api/v1/connections`, `DELETE /api/v1/connections/{connection_id}`, `POST /api/v1/accounts/{platform}/verify` (read-only check), `POST /api/v1/oauth/{platform}/start` and `GET /api/v1/oauth/{platform}/callback`.
+- Read-only account data: `GET /api/v1/platform-stats`, `GET /api/v1/youtube/channel`, `GET /api/v1/content`.
+- Studio drafts and checks: `GET /api/v1/studio/capabilities`, `POST /api/v1/studio/preflight`, `POST /api/v1/studio/dry-run`, `GET|POST /api/v1/studio/drafts`, `DELETE /api/v1/studio/drafts/{draft_id}`.
+- Approvals and audit: `GET /api/v1/studio/approvals`, `POST /api/v1/studio/drafts/{draft_id}/approval`, `POST /api/v1/studio/approvals/{approval_id}/decision`, `POST /api/v1/studio/approvals/{approval_id}/dry-run`, `GET /api/v1/studio/workflow-state`, `GET /api/v1/studio/workflow-events`.
+- Automation: `GET /api/v1/studio/automation-schedules`, `PUT /api/v1/studio/automation-schedules/{target_key}`, `POST /api/v1/studio/automation-schedules/emergency-stop`, `GET /api/v1/studio/publish-jobs`.
+- Media library: `GET /api/v1/studio/media`, `POST /api/v1/studio/media/upload-url`, `POST /api/v1/studio/media/{asset_id}/complete`, `GET /api/v1/studio/media/{asset_id}/download-url`, `DELETE /api/v1/studio/media/{asset_id}`.
+- Live publishing: `POST /api/v1/studio/publish-now`. Requires `confirm_live: true`; accepts an `idempotency_key`; failures carry a machine-readable `X-HT-Error-Code` header.
 - API documentation: disabled by default. Set `HT_STUDIO_ENABLE_API_DOCS=1` on a private or local deployment to serve `/api/docs` and `/openapi.json`; leave it unset in production so the route map is not public.
 
-All `/api/v1` account and Studio operations require a verified Supabase Auth bearer token and an explicit owner allowlist match. OAuth callbacks are bound to a single-use owner/provider/redirect-URI state. The Studio dry-run does not publish, persist drafts, or write to the database. No live publishing endpoint is exposed.
+All `/api/v1` operations require a verified Supabase Auth bearer token and an explicit owner allowlist match. OAuth callbacks are bound to a single-use owner/provider/redirect-URI state. The Studio dry run does not publish or call any platform. Live publishing happens only through Publish Now, or through a schedule the owner has enabled in live mode with a recorded approval.
 
 ## Run locally
 
@@ -58,12 +61,8 @@ During key rotation, configure the new primary key and previous key(s) as fallba
 
 The existing Instagram publishing pipeline has its own token manager and encryption setting. This vault is a foundation for new unified connection flows; it does not silently migrate or replace existing Instagram credential handling. The existing YouTube publisher refreshes its OAuth token from server-side environment secrets.
 
-## Still to implement
+## Operating notes
 
-1. Read-only verification of YouTube channel identity and scopes.
-2. Read-only verification of Facebook Page and Instagram Professional identity and separate permissions.
-3. OAuth state/CSRF protection and callback handling with encrypted server-side credential storage.
-4. Unified connection-status UI.
-5. Human-approved publishing adapters and real-data analytics.
-
-No publishing or scheduling is enabled by this API. Do not run publishing or generation workflows as part of connection verification.
+- Run publishing or generation workflows only on purpose; a connection check never needs them.
+- The server uses one shared Supabase client per process, always with the service key and an explicit bearer token per call.
+- Blocking database reads are kept off the event loop; keep new read endpoints as plain `def` handlers or run their queries in the threadpool.

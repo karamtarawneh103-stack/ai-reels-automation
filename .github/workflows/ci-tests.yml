@@ -1,9 +1,11 @@
 name: CI Unit Tests
 
+# One test workflow for the development branch. Pull requests and pushes to main
+# are covered by validate.yml.
 on:
   push:
     branches:
-      - fix/ht-studio-scheduling-instagram-meta-allowlist
+      - feature/unified-four-platform-control
   pull_request:
     types: [opened, synchronize, reopened]
     branches:
@@ -35,7 +37,7 @@ jobs:
       - name: Install dependencies
         run: |
           python3 -m pip install --upgrade pip
-          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          pip install -r requirements.txt
 
       - name: Run unittest suite
         run: python3 -m unittest discover -s tests -v

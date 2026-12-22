@@ -57,7 +57,7 @@ jobs:
           fi
 
       - name: Validate Python syntax
-        run: python -m py_compile ai_content_generator.py video_source_manager.py video_generation_manager.py
+        run: python -m py_compile legacy/ai_content_generator.py legacy/video_source_manager.py legacy/video_generation_manager.py
 
       - name: Generate and store an AI-generated Reel
         id: generate_ai
@@ -69,7 +69,7 @@ jobs:
           ARABIC_TTS_VOICE: ar-SA-HamedNeural
           VIDEO_ENGINE: agnes
           CONTENT_PILLAR: ${{ github.event.schedule == '0 4 * * *' && 'technical' || (github.event.schedule == '0 10 * * *' && 'services_ad' || 'ai_tools') }}
-        run: python ai_content_generator.py
+        run: python legacy/ai_content_generator.py
 
       - name: Email video-created notification
         if: steps.generate_ai.outcome == 'success'
@@ -77,7 +77,7 @@ jobs:
         env:
           JOB_ID: ${{ steps.generate_ai.outputs.job_id }}
           GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: python email_notifier.py created
+        run: python legacy/email_notifier.py created
 
       - name: Email video-generation failure
         if: always() && steps.generate_ai.outcome == 'failure'
@@ -85,4 +85,4 @@ jobs:
         env:
           JOB_ID: ${{ steps.generate_ai.outputs.job_id }}
           GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: python email_notifier.py generation_failed
+        run: python legacy/email_notifier.py generation_failed

@@ -1,6 +1,12 @@
 import unittest
 from unittest.mock import patch
 
+import sys
+from pathlib import Path
+
+# The single-pipeline modules now live in legacy/; keep importing them by their original names.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "legacy"))
+
 from pipeline import build_caption, fetch_content_history, resolve_video_url
 from youtube_publisher import build_metadata
 

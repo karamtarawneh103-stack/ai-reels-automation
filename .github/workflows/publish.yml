@@ -39,7 +39,7 @@ jobs:
           python -m pip install -r requirements.txt
 
       - name: Validate Python syntax
-        run: python -m py_compile ai_content_generator.py pipeline.py youtube_publisher.py recovery_manager.py email_notifier.py
+        run: python -m py_compile legacy/ai_content_generator.py legacy/pipeline.py legacy/youtube_publisher.py legacy/recovery_manager.py legacy/email_notifier.py
 
       - name: Run Instagram Publishing Pipeline
         id: publish_instagram
@@ -55,7 +55,7 @@ jobs:
           PUBLISH_CATEGORY: ${{ github.event.schedule == '0 6 * * *' && 'technical' || (github.event.schedule == '0 12 * * *' && 'services_ad' || (github.event.schedule == '0 18 * * *' && 'ai_tools' || '') ) }}
         run: |
           python -c "import os; print('TOKEN_ENCRYPTION_KEY available:', bool(os.getenv('TOKEN_ENCRYPTION_KEY')))"
-          python pipeline.py
+          python legacy/pipeline.py
 
       - name: Publish YouTube Short
         id: publish_youtube
@@ -67,7 +67,7 @@ jobs:
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
           PUBLISH_CATEGORY: ${{ github.event.schedule == '0 6 * * *' && 'technical' || (github.event.schedule == '0 12 * * *' && 'services_ad' || (github.event.schedule == '0 18 * * *' && 'ai_tools' || '') ) }}
-        run: python youtube_publisher.py
+        run: python legacy/youtube_publisher.py
 
       - name: Email publication result
         if: always()
@@ -77,14 +77,14 @@ jobs:
           INSTAGRAM_POST_URL: ${{ steps.publish_instagram.outputs.instagram_post_url }}
           YOUTUBE_POST_URL: ${{ steps.publish_youtube.outputs.youtube_post_url }}
           GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: python email_notifier.py "${PUBLISH_OUTCOME}"
+        run: python legacy/email_notifier.py "${PUBLISH_OUTCOME}"
 
       - name: Email workflow setup failure
         if: failure() && steps.publish_instagram.outcome != 'failure' && steps.publish_youtube.outcome != 'failure'
         continue-on-error: true
         env:
           GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: python email_notifier.py failure
+        run: python legacy/email_notifier.py failure
 
       - name: Fail the workflow when a platform publishing operation fails
         if: always()
