@@ -74,19 +74,22 @@
     const button = doc.querySelector("[data-studio-preview-open]");
     if (!button || button.dataset.previewBridgeBound) return;
     button.dataset.previewBridgeBound = "true";
-    button.addEventListener("click", function () {
-      const status = doc.getElementById("studioPreviewPopupStatus");
-      const payload = collectPayload(doc);
-      if (!payload.platforms.length) {
-        if (status) status.textContent = "لم تُحدَّد منصة في النموذج. اختر منصة واحدة على الأقل لمعاينة المنشور.";
-        return;
-      }
-      if (status) status.textContent = "";
-      if (root.HTStudioPreviewModal && typeof root.HTStudioPreviewModal.open === "function") {
-        root.HTStudioPreviewModal.open(payload);
-      } else if (status) {
-        status.textContent = "تعذر تحميل وحدة المعاينة.";
-      }
+    button.addEventListener("click", async function () {
+      if (button.disabled) return;
+      button.disabled = true;
+      try {
+        const status = doc.getElementById("studioPreviewPopupStatus"), payload = collectPayload(doc);
+        if (!payload.platforms.length) { if (status) status.textContent = "لم تُحدَّد منصة في النموذج. اختر منصة واحدة على الأقل لمعاينة المنشور."; return; }
+        const composer = root.HTStudioComposer;
+        const signedMediaUrl = composer && typeof composer.getPreviewMediaUrl === "function" ? await composer.getPreviewMediaUrl() : "";
+        if (signedMediaUrl) { payload.mediaUrl = signedMediaUrl; Object.keys(payload.platformData).forEach(key => { if (payload.platformData[key]) payload.platformData[key].mediaUrl = signedMediaUrl; }); }
+        if (status) status.textContent = "";
+        if (root.HTStudioPreviewModal && typeof root.HTStudioPreviewModal.open === "function") root.HTStudioPreviewModal.open(payload);
+        else if (status) status.textContent = "تعذر تحميل وحدة المعاينة.";
+      } catch (error) {
+        const status = doc.getElementById("studioPreviewPopupStatus"); if (status) status.textContent = (error && error.message) || "تعذر تجهيز معاينة الوسيط.";
+        if (typeof root.htNotify === "function") root.htNotify((error && error.message) || "تعذر تجهيز معاينة الوسيط.", {type:"error"});
+      } finally { button.disabled = false; }
     });
   }
 
