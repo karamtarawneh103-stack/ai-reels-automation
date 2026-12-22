@@ -23,7 +23,7 @@ from control_api.studio_media import (
 
 def make_query(execute_side_effect=None, execute_return=None):
     query = MagicMock()
-    for method in ("select", "eq", "in_", "lt", "gte", "limit", "update", "order"):
+    for method in ("select", "eq", "in_", "is_", "lt", "gte", "limit", "update", "order"):
         getattr(query, method).return_value = query
     if execute_side_effect is not None:
         query.execute.side_effect = execute_side_effect
@@ -59,8 +59,14 @@ class StudioMediaSafetyTests(unittest.TestCase):
             "studio_publish_jobs": job_query,
         }[name]
         self.assertTrue(_studio_media_asset_is_referenced(client, "asset-1"))
-        draft_query.eq.assert_called_with("media_asset_id", "asset-1")
+        draft_query.eq.assert_any_call("media_asset_id", "asset-1")
+        draft_query.eq.assert_any_call("status", "draft")
+        draft_query.is_.assert_called_once_with("archived_at", "null")
         job_query.eq.assert_called_with("media_asset_id", "asset-1")
+        job_query.in_.assert_called_once_with("status", [
+            "queued", "preparing", "publishing", "skipped_waiting_approval",
+            "failed_retryable", "uncertain",
+        ])
 
     def test_media_cleanup_allows_unreferenced_asset(self):
         draft_query = make_query(execute_return=SimpleNamespace(data=[]))

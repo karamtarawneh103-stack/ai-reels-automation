@@ -1268,8 +1268,10 @@ async def list_studio_publish_jobs(
 
 
 
-def _studio_media_asset_is_referenced(supabase: Client, asset_id: str) -> str | None:
-    """Return the active reference reason, ignoring archived drafts and terminal jobs."""
+def _studio_media_asset_is_referenced(
+    supabase: Client, asset_id: str, *, with_reason: bool = False
+) -> bool | str | None:
+    """Check only active references; optionally return the reason for an API conflict."""
     active_draft = (
         supabase.table("studio_drafts")
         .select("id")
@@ -1280,7 +1282,7 @@ def _studio_media_asset_is_referenced(supabase: Client, asset_id: str) -> str | 
         .execute()
     )
     if getattr(active_draft, "data", None):
-        return "مرتبط بمسودة نشطة"
+        return "مرتبط بمسودة نشطة" if with_reason else True
 
     active_job = (
         supabase.table("studio_publish_jobs")
@@ -1294,8 +1296,8 @@ def _studio_media_asset_is_referenced(supabase: Client, asset_id: str) -> str | 
         .execute()
     )
     if getattr(active_job, "data", None):
-        return "مرتبط بمهمة نشر/جدولة قيد التنفيذ أو الانتظار"
-    return None
+        return "مرتبط بمهمة نشر/جدولة قيد التنفيذ أو الانتظار" if with_reason else True
+    return None if with_reason else False
 
 
 def _cleanup_stale_studio_media_assets(supabase: Client, owner_id: str, now_dt: datetime) -> None:
@@ -1675,7 +1677,7 @@ async def delete_studio_media(
         if asset.get("status") not in {"ready", "deleting"}:
             raise HTTPException(status_code=409, detail="لا يمكن حذف الملف أثناء الرفع أو التحقق منه.")
 
-        reference_reason = _studio_media_asset_is_referenced(supabase, asset_id)
+        reference_reason = _studio_media_asset_is_referenced(supabase, asset_id, with_reason=True)
         if reference_reason:
             raise HTTPException(status_code=409, detail=f"لا يمكن حذف الوسيط لأنه {reference_reason}.")
 
@@ -1693,7 +1695,7 @@ async def delete_studio_media(
                 raise HTTPException(status_code=409, detail="تغيرت حالة الوسيط أثناء الحذف. حدّث المكتبة ثم أعد المحاولة.")
 
         # Re-check after the atomic claim; a failed reference lookup blocks deletion.
-        reference_reason = _studio_media_asset_is_referenced(supabase, asset_id)
+        reference_reason = _studio_media_asset_is_referenced(supabase, asset_id, with_reason=True)
         if reference_reason:
             supabase.table("studio_media_assets").update({
                 "status": "ready", "updated_at": datetime.now(timezone.utc).isoformat()

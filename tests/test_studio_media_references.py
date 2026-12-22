@@ -25,7 +25,7 @@ class StudioMediaReferenceTests(unittest.TestCase):
 
     def test_archived_draft_does_not_block_deletion(self):
         client, draft, jobs = self._supabase()
-        self.assertIsNone(_studio_media_asset_is_referenced(client, "asset-1"))
+        self.assertIsNone(_studio_media_asset_is_referenced(client, "asset-1", with_reason=True))
         draft.is_.assert_called_once_with("archived_at", "null")
         jobs.in_.assert_called_once_with("status", [
             "queued", "preparing", "publishing", "skipped_waiting_approval",
@@ -34,19 +34,19 @@ class StudioMediaReferenceTests(unittest.TestCase):
 
     def test_terminal_job_does_not_block_deletion(self):
         client, _, _ = self._supabase()
-        self.assertIsNone(_studio_media_asset_is_referenced(client, "asset-1"))
+        self.assertIsNone(_studio_media_asset_is_referenced(client, "asset-1", with_reason=True))
 
     def test_active_draft_blocks_with_specific_arabic_reason(self):
         client, _, _ = self._supabase(draft_rows=[{"id": "draft-1"}])
         self.assertEqual(
-            _studio_media_asset_is_referenced(client, "asset-1"),
+            _studio_media_asset_is_referenced(client, "asset-1", with_reason=True),
             "مرتبط بمسودة نشطة",
         )
 
     def test_active_job_blocks_with_specific_arabic_reason(self):
         client, _, _ = self._supabase(job_rows=[{"id": "job-1"}])
         self.assertEqual(
-            _studio_media_asset_is_referenced(client, "asset-1"),
+            _studio_media_asset_is_referenced(client, "asset-1", with_reason=True),
             "مرتبط بمهمة نشر/جدولة قيد التنفيذ أو الانتظار",
         )
 
