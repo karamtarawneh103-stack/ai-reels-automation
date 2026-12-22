@@ -53,7 +53,7 @@ class TestStudioUXV2(unittest.TestCase):
         self.assertIn('accept.addEventListener("click",()=>finish(true))', dialogs)
         for script in js_dir.glob("*.js"):
             source = script.read_text(encoding="utf-8")
-            self.assertNotRegex(source, r"\\b(?:alert|confirm)\\s*\\(")
+            self.assertNotRegex(source, r"\b(?:alert|confirm)\s*\(")
         workflow = (js_dir / "studio_workflow.js").read_text(encoding="utf-8")
         self.assertIn("executionMode==='live'&&card.dataset.currentMode!=='live'&&!(await window.htConfirm", workflow)
         composer = (js_dir / "studio_composer.js").read_text(encoding="utf-8")
