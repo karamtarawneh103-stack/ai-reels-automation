@@ -216,6 +216,7 @@ class LivePublishTests(unittest.TestCase):
             platforms=["instagram"],
             title="Test",
             caption="Test",
+            instagram_post_type="image",
             confirm_live=True,
             allowed_owner_ids=[OWNER_ID],
             vault=_FakeVault(),
