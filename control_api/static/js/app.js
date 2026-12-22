@@ -88,7 +88,10 @@ function storedConnectionState(row){
  if(row.connection_status==='revoked')return 'disconnected';
  if(row.connection_status==='reauthorization_required'||['invalid_or_expired_token','missing_access_token','youtube_token_expired_refresh_unsupported'].includes(row.last_error_code))return 'needs_reconnect';
  const expiry=Date.parse(row.token_expires_at||'');
- if(Number.isFinite(expiry)&&expiry<=Date.now()+60000)return 'needs_reconnect';
+ // YouTube connections are refreshed server-side when a refresh token is available.
+ // Do not infer that reauthorization is required from access-token expiry alone.
+ const youtubeCanRefresh=row.platform==='youtube'&&row.connection_status==='connected'&&row.last_error_code!=='youtube_token_expired_refresh_unsupported';
+ if(Number.isFinite(expiry)&&expiry<=Date.now()+60000&&!youtubeCanRefresh)return 'needs_reconnect';
  const checked=Date.parse(row.last_verified_at||''),fresh=Number.isFinite(checked)&&Date.now()-checked>=0&&Date.now()-checked<connectionVerificationTtlMs;
  if(row.connection_status==='pending')return 'pending';
  if(fresh&&row.last_error_code==='provider_permission_denied')return 'permission_missing';
