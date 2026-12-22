@@ -331,6 +331,62 @@ class SharedSupabaseClientTests(unittest.TestCase):
         self.assertNotIn("service-key-one", repr(api_main._supabase_client_config))
 
 
+class WorkflowStateParallelReadsTests(unittest.TestCase):
+    def setUp(self):
+        self.supabase = MagicMock()
+        app.dependency_overrides[get_authenticated_context] = lambda: (SimpleNamespace(id=OWNER_ID), self.supabase)
+        self.addCleanup(app.dependency_overrides.pop, get_authenticated_context, None)
+
+    def _repository(self, delay=0.0, failing=None):
+        import time
+
+        calls = []
+
+        def read(name, value):
+            def run(*args):
+                calls.append((name, args))
+                time.sleep(delay)
+                if name == failing:
+                    raise RuntimeError("database unavailable")
+                return value
+            return run
+
+        repository = MagicMock()
+        repository.list_approvals.side_effect = read("approvals", [{"id": "a1"}])
+        repository.list_events.side_effect = read("events", [{"id": "e1"}])
+        repository.list_schedules.side_effect = read("schedules", [])
+        repository.list_publish_jobs.side_effect = read("publish_jobs", [{"id": "j1"}])
+        return repository, calls
+
+    def test_reads_run_side_by_side_after_reconciliation_and_keep_their_arguments(self):
+        import time
+
+        repository, calls = self._repository(delay=0.25)
+        with patch.object(api_main, "SupabaseStudioRepository", return_value=repository):
+            started = time.perf_counter()
+            response = TestClient(app).get("/api/v1/studio/workflow-state", headers={"Authorization": "Bearer t"})
+            elapsed = time.perf_counter() - started
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["approvals"], [{"id": "a1"}])
+        self.assertEqual(body["events"], [{"id": "e1"}])
+        self.assertEqual(body["schedules"], [])
+        self.assertEqual(body["publish_jobs"], [{"id": "j1"}])
+        self.assertEqual(sorted(calls), sorted([
+            ("approvals", (OWNER_ID,)), ("events", (OWNER_ID, 200)),
+            ("schedules", (OWNER_ID,)), ("publish_jobs", (OWNER_ID, 200)),
+        ]))
+        self.assertLess(elapsed, 0.75, "four 0.25s reads must not run one after another")
+        self.supabase.rpc.assert_called_once_with("reconcile_stale_studio_publish_jobs", {"p_owner_user_id": OWNER_ID})
+
+    def test_a_failed_read_still_returns_the_safe_503(self):
+        repository, _calls = self._repository(failing="events")
+        with patch.object(api_main, "SupabaseStudioRepository", return_value=repository):
+            response = TestClient(app).get("/api/v1/studio/workflow-state", headers={"Authorization": "Bearer t"})
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn("database unavailable", response.text)
+
+
 class BlockingReadsLeaveTheEventLoopTests(unittest.TestCase):
     def test_initial_dashboard_reads_are_plain_functions_run_in_the_threadpool(self):
         import inspect
