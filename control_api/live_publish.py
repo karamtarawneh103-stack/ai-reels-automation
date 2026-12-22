@@ -89,7 +89,7 @@ def _claim_durable_publish(
         "response_json": None,
     }
     try:
-        inserted = table.insert(row).execute()
+        inserted = table.insert(row).select("idempotency_key").execute()
         if len(getattr(inserted, "data", None) or []) == 1:
             return None
     except Exception:
