@@ -1,6 +1,6 @@
 # HT STUDIO OAuth deployment setup
 
-The control API supports read-only OAuth account discovery for YouTube, Facebook Pages, and Instagram Professional. It does not publish or modify social content.
+The control API connects YouTube, a Facebook Page and an Instagram Professional account through OAuth. Connecting or verifying an account never publishes or modifies content; publishing is a separate, owner-confirmed action.
 
 ## Render environment
 
@@ -30,7 +30,7 @@ Keep the existing `SUPABASE_URL` and `SUPABASE_SERVICE_KEY` settings. Never set 
 5. Add the exact YouTube callback URL above to **Authorized redirect URIs**.
 6. Copy the client ID and client secret into the two Google Render variables.
 
-The app requests the read-only `youtube.readonly` scope.
+The app requests `youtube.readonly`, `youtube.upload` and `yt-analytics.readonly` (see `PROVIDER_SCOPES` in `control_api/oauth_providers.py`).
 
 ## Meta / Facebook Pages / Instagram
 

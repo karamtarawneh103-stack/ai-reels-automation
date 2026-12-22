@@ -1,5 +1,7 @@
 # HT STUDIO CONTROL — unified three-platform integration
 
+> Historical design note. It was written before publishing was implemented and describes the plan phase by phase. For what the system does today, see `README.md` and `docs/CONTROL_API_BOOTSTRAP.md`.
+
 ## Scope
 
 This phase covers exactly:

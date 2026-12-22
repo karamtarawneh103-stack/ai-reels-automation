@@ -1,85 +1,62 @@
-# AI Reels Automation
+# HT STUDIO
 
-A zero-billing automated short-video pipeline for Arabic educational and technology content. The existing publisher currently supports Instagram Reels and YouTube Shorts; Facebook Pages integration is planned in HT STUDIO CONTROL and is not implemented yet.
+An owner-only Arabic studio for preparing content once and publishing it to
+YouTube, a Facebook Page and Instagram, immediately or on a schedule.
 
-## Zero-billing design
+## What is in this repository
 
-- **No Google Flow, Google Vids automation, Veo, Gemini video API, or paid video-generation API.**
-- Scripts always use the built-in offline Arabic content templates. The generator does not call Gemini or any metered text-generation API, even if a Gemini key exists in repository settings.
-- Visuals come from free stock footage. The default source is Wikimedia Commons with license checks; optional Pixabay and Pexels keys can enable their free API tiers. The pipeline rejects unsupported licenses and records attribution.
-- Edge TTS creates Arabic narration; FFmpeg renders portrait H.264 video with overlays, transitions, and locally synthesized background music.
-- Supabase stores the finished MP4 and content metadata.
-- Instagram Graph API and YouTube Data API publish the same generated video independently. YouTube upload uses OAuth refresh credentials; the API has a published default quota and does not require enabling Cloud Billing for ordinary Data API use.
+| Path | What it is |
+| --- | --- |
+| `control_api/` | FastAPI service: the dashboard (`dashboard.html`, `static/`) and the `/api/v1` endpoints behind it |
+| `workers/` | Scheduled automation: content generators, platform publishers and the job runner |
+| `supabase/migrations/` | Database schema, functions and access rules |
+| `tests/` | Python unit tests and Node runtime tests for the dashboard scripts |
+| `docs/` | Setup and security notes |
+| `legacy/` | The original single-pipeline Reels automation, kept for its manual workflows |
 
-Free external services can change their quotas or terms. The project does not enable billing, add a payment method, or automatically fall back to a paid provider.
+## How it works
 
-## Video workflow
+- **Dashboard and API.** The browser signs in with Supabase Auth. Every API call
+  carries that bearer token and is checked against `HT_STUDIO_ALLOWED_USER_IDS`.
+  Platform tokens are encrypted at rest and never leave the server.
+- **Publish Now.** `POST /api/v1/studio/publish-now` publishes to the selected
+  platforms inside one request. It requires `confirm_live: true`, and each request
+  carries an idempotency key that is recorded permanently, so a retry returns the
+  recorded result instead of publishing twice.
+- **Scheduled publishing.** Drafts go through preflight, approval and a dry run.
+  `.github/workflows/ht-studio-automation.yml` runs `python -m workers.runner`
+  on a schedule from the default branch; a schedule is disabled, `dry_run` and
+  manually approved until the owner changes it in the dashboard.
+- **Generators.** `workers/generators/` prepares Facebook news posts from a fixed
+  news source and Instagram Reels from built-in scripts, free stock footage and
+  generated narration. Generated items are drafts until they are approved.
 
-1. Choose a content pillar and produce an Arabic script with diacritics using the local offline templates.
-2. Generate Arabic narration.
-3. Find five relevant stock clips from Wikimedia Commons (or optional Pixabay/Pexels sources), validate duration and reuse license, and save attribution metadata.
-4. Render a 9:16 1080×1920 video with FFmpeg.
-5. Upload the MP4 to Supabase Storage and create a content record.
-6. Publish independently to Instagram and YouTube. Each platform has its own `platform_publications` record so a failure on one platform does not block the other.
-
-The generated narration is 25–60 seconds, portrait 9:16, and therefore fits YouTube Shorts eligibility when the final file remains under three minutes. YouTube may classify qualifying square or vertical uploads as Shorts.
-
-## GitHub Actions
-
-- Generation: `.github/workflows/generate-reels.yml` (daily at 07:00, 13:00, and 19:00 Jordan time, plus manual dispatch; each slot selects its assigned content pillar).
-- Publishing: `.github/workflows/publish.yml` (manual `workflow_dispatch` only; scheduled publishing is disabled). A manual run can publish real content, so do not run it as a connection test.
-- Python validation and unit tests run through `.github/workflows/validate.yml`.
-
-The generation workflow still has scheduled runs at 07:00, 13:00, and 19:00 Jordan time. Do not run or rely on those scheduled runs until the current provider cost/credit status has been confirmed. The publisher uses per-platform database claims and will not blindly retry ambiguous uploads.
-
-## Required repository secrets
-
-Existing generation/storage/Instagram configuration:
-
-- `SUPABASE_URL`
-- `SUPABASE_SERVICE_KEY`
-- `IG_USER_ID`
-- `IG_INITIAL_TOKEN`
-- `INSTAGRAM_APP_ID`
-- `INSTAGRAM_APP_SECRET`
-- `TOKEN_ENCRYPTION_KEY`
-
-Optional free stock provider keys:
-
-- `PIXABAY_API_KEY`
-- `PEXELS_API_KEY`
-
-YouTube publishing (one-time OAuth authorization required):
-
-- `YOUTUBE_CLIENT_ID`
-- `YOUTUBE_CLIENT_SECRET`
-- `YOUTUBE_REFRESH_TOKEN`
-
-The YouTube OAuth app must request the `https://www.googleapis.com/auth/youtube.upload` scope and offline access. For a personal channel, prefer Google's **Personal** OAuth app audience mode where available; Google says Personal-mode apps are not subject to the seven-day testing-token expiry. Store the returned refresh token only as a GitHub Actions secret. Never commit credentials or paste them into source files. If these three YouTube secrets are absent, the YouTube step safely skips without affecting Instagram.
-
-## YouTube setup
-
-1. Create or select a Google Cloud project.
-2. Enable **YouTube Data API v3**. Do not enable Cloud Billing and do not attach a payment method.
-3. Configure the OAuth consent screen and create an OAuth client.
-4. Authorize the YouTube channel once with the `youtube.upload` scope and offline access; obtain a refresh token.
-5. Add the three YouTube secrets listed above to the repository.
-6. Run the publishing workflow. The publisher uploads as public, with a title and description from the generated content, and records the YouTube video URL in `platform_publications`.
-
-Google OAuth refresh tokens can be revoked or expire under Google's policies (for example, OAuth apps left in Testing mode may have short-lived refresh tokens). A reauthorization may occasionally be required; this is an account authorization constraint, not a paid API requirement.
-
-## Technical details
-
-- Python 3.11, requests, Supabase Python client, Edge TTS, Pillow, FFmpeg.
-- Wikimedia Commons retrieval accepts public domain, CC0, and supported CC BY licenses. Attribution is included in the description/caption.
-- Pixabay/Pexels API keys are optional. Without them, Wikimedia Commons is the default source.
-- The video generator has no Flow branch; the GitHub workflow does not restore or use Google browser sessions.
-- YouTube uploads use resumable upload and a separate publication state. If the result of an upload request is ambiguous, the record remains `PUBLISHING` to prevent duplicate uploads.
-
-## Local validation
+## Run locally
 
 ```bash
-python -m pip install -r requirements.txt
-python -m py_compile ai_content_generator.py pipeline.py youtube_publisher.py video_source_manager.py
-python -m unittest discover -s tests -v
+pip install -r requirements.txt
+uvicorn control_api.main:app --host 127.0.0.1 --port 8000
 ```
+
+Server settings are listed in `docs/CONTROL_API_BOOTSTRAP.md` and
+`docs/HT_STUDIO_OAUTH_SETUP.md`. Do not put secrets in source files.
+
+## Tests
+
+```bash
+python -m unittest discover -s tests
+```
+
+Node.js is used for the dashboard runtime tests; they are skipped when it is not installed.
+
+## Deployment
+
+- The web service runs `uvicorn control_api.main:app --host 0.0.0.0 --port $PORT`
+  after `pip install -r requirements.txt`. Python is pinned in `.python-version`
+  and dependencies are pinned in `requirements.txt`.
+- The dashboard loads no script from an outside host; third-party browser
+  libraries are vendored in `control_api/static/vendor/`.
+- Apply files in `supabase/migrations/` deliberately and take a database backup
+  first. `20261221000100_studio_ai_programs_foundation.sql` is not applied yet.
+- GitHub runs scheduled workflows from the default branch only, and may delay or
+  skip runs; do not rely on a slot being picked up at its exact minute.

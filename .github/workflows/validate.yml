@@ -58,13 +58,13 @@ jobs:
       - name: Compile Python modules
         run: |
           python -m py_compile \
-            ai_content_generator.py \
-            pipeline.py \
-            youtube_publisher.py \
-            recovery_manager.py \
-            email_notifier.py \
-            video_source_manager.py \
-            video_generation_manager.py \
+            legacy/ai_content_generator.py \
+            legacy/pipeline.py \
+            legacy/youtube_publisher.py \
+            legacy/recovery_manager.py \
+            legacy/email_notifier.py \
+            legacy/video_source_manager.py \
+            legacy/video_generation_manager.py \
             control_api/main.py \
             control_api/token_vault.py \
             control_api/provider_verification.py \
