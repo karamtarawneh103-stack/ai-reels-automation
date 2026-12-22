@@ -49,8 +49,16 @@ async function dryRun(approvalId){
  }finally{inFlightDryRuns.delete(approvalId)}
 }
 function node(tag,cls,text){const el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el}
+// The post exists on the platform; only a follow-up step (first comment or read-back) failed.
+const PUBLISHED_FOLLOWUP_CODES = new Set(['facebook_post_created_followup_failed', 'instagram_publish_succeeded_readback_failed']);
+function publishedWithWarning(job) {
+ return !!job && typeof job === 'object' && job.status === 'failed_permanent' && PUBLISHED_FOLLOWUP_CODES.has(job.error_code);
+}
 function jobWarning(job, now = Date.now()) {
  if (!job || typeof job !== 'object') return null;
+ if (publishedWithWarning(job)) {
+  return 'نُشر المنشور فعلاً، لكن خطوة لاحقة لم تكتمل (التعليق الأول أو قراءة رابط المنشور). افتح المنصة وتحقق، وأضف التعليق يدوياً إن لزم؛ لا تعاود النشر.';
+ }
  if (job.status === 'uncertain') {
   return '\u0646\u062a\u064a\u062c\u0629 \u0627\u0644\u0646\u0634\u0631 \u063a\u064a\u0631 \u0645\u0624\u0643\u062f\u0629 \u0648\u0642\u062f \u064a\u0643\u0648\u0646 \u0627\u0644\u0645\u0646\u0634\u0648\u0631 \u0642\u062f \u0646\u064f\u0634\u0631 \u0641\u0639\u0644\u0627\u064b. \u062a\u062d\u0642\u0642 \u064a\u062f\u0648\u064a\u0627\u064b \u0645\u0646 \u0627\u0644\u0645\u0646\u0635\u0629 \u0642\u0628\u0644 \u0623\u064a \u0625\u0639\u0627\u062f\u0629 \u0645\u062d\u0627\u0648\u0644\u0629\u061b \u0644\u0627 \u062a\u0639\u0627\u0648\u062f \u0627\u0644\u0646\u0634\u0631.';
  }
@@ -219,7 +227,7 @@ function renderAutomation(){
  jobs.slice(0,20).forEach(job=>{
   const row=node('article','automation-job-row'),top=node('div','automation-status-head');
   top.appendChild(node('strong','',(labels[job.target_key]||job.platform||'\u0645\u0647\u0645\u0629')+' \u00b7 '+String(job.id||'').slice(0,8)));
-  top.appendChild(node('span','workflow-status status-'+(job.status||'queued'),statusLabel(job.status)));
+  top.appendChild(node('span','workflow-status status-'+(job.status||'queued'),publishedWithWarning(job)?'نُشر مع تحذير':statusLabel(job.status)));
   row.appendChild(top);
   row.appendChild(node('p','automation-status-meta','\u0645\u0648\u0639\u062f \u0627\u0644\u0645\u0647\u0645\u0629: '+(job.scheduled_for?new Date(job.scheduled_for).toLocaleString('ar'):'\u063a\u064a\u0631 \u0645\u062d\u062f\u062f')+' \u00b7 \u0623\u064f\u0646\u0634\u0626\u062a: '+(job.created_at?new Date(job.created_at).toLocaleString('ar'):'\u2014')));
   const warning=jobWarning(job);if(warning){const warningNode=node('p','automation-job-warning',warning);warningNode.setAttribute('role','alert');row.appendChild(warningNode)}if(job.error_code)row.appendChild(node('p','automation-error','\u0631\u0645\u0632 \u0627\u0644\u062e\u0637\u0623: '+job.error_code));
@@ -230,5 +238,5 @@ function renderAutomation(){
  });
 }
 function render(){if(!ownerId){clearUI();return}const state=read();renderCalendar(state);renderQueue(state);renderAutomation();if($('workflowStorageNotice'))$('workflowStorageNotice').textContent=storageWarning||''}function init(){if(!$('calendarGrid'))return;$('calendarPrev').addEventListener('click',()=>{monthCursor=new Date(monthCursor.getFullYear(),monthCursor.getMonth()-1,1);render()});$('calendarNext').addEventListener('click',()=>{monthCursor=new Date(monthCursor.getFullYear(),monthCursor.getMonth()+1,1);render()});$('workflowRefresh')?.addEventListener('click',async event=>{const button=event.currentTarget;button.disabled=true;button.textContent='جارٍ التحديث…';try{await loadRemoteWorkflow()}finally{button.disabled=false;button.textContent='تحديث الحالة'}});render()}
-window.HTStudioWorkflow={init,setUser(id){ownerId=typeof id==='string'&&id?id:null;if(!ownerId){storageWarning=null;remoteState={schedules:[],publish_jobs:[]}}render();if(ownerId)loadRemoteWorkflow()},refresh:render,refreshRemote:loadRemoteWorkflow,recordPreflight,requestApproval,approve,reject,dryRun,removeDraft,jobWarning,remoteState:()=>remoteState};
+window.HTStudioWorkflow={init,setUser(id){ownerId=typeof id==='string'&&id?id:null;if(!ownerId){storageWarning=null;remoteState={schedules:[],publish_jobs:[]}}render();if(ownerId)loadRemoteWorkflow()},refresh:render,refreshRemote:loadRemoteWorkflow,recordPreflight,requestApproval,approve,reject,dryRun,removeDraft,jobWarning,publishedWithWarning,remoteState:()=>remoteState};
 })();
