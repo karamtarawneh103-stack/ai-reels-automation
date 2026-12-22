@@ -1236,6 +1236,7 @@ async def studio_publish_now(
             instagram_post_type=str(payload.get("instagram_post_type") or "reel"),
             youtube_privacy_status=str(payload.get("youtube_privacy_status") or "private"),
             confirm_live=payload.get("confirm_live") is True,
+            idempotency_key=str(payload.get("idempotency_key") or "") or None,
         )
     except LivePublishError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
