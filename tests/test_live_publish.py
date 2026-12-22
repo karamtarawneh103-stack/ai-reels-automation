@@ -30,8 +30,47 @@ class _FakeVault:
 def _make_fake_supabase(connections: dict[str, dict], media: dict | None = None) -> MagicMock:
     sb = MagicMock()
 
+    idempotency_rows: dict[tuple[str, str], dict] = {}
+
     def table_side_effect(name: str):
         tbl = MagicMock()
+        if name == "studio_publish_idempotency":
+            filters: dict[str, str] = {}
+            operation = {"kind": "select", "values": {}}
+            def eq(col: str, val: str):
+                filters[col] = val
+                return tbl
+            def insert(values):
+                operation["kind"] = "insert"
+                operation["values"] = values
+                return tbl
+            def update(values):
+                operation["kind"] = "update"
+                operation["values"] = values
+                return tbl
+            def execute():
+                key = (operation["values"].get("owner_user_id", filters.get("owner_user_id")),
+                       operation["values"].get("idempotency_key", filters.get("idempotency_key")))
+                if operation["kind"] == "insert":
+                    if key in idempotency_rows:
+                        raise RuntimeError("duplicate key")
+                    idempotency_rows[key] = dict(operation["values"])
+                    return SimpleNamespace(data=[dict(idempotency_rows[key])])
+                if operation["kind"] == "update":
+                    current = idempotency_rows.get(key)
+                    if current and all(current.get(k) == v for k, v in filters.items()):
+                        current.update(operation["values"])
+                        return SimpleNamespace(data=[dict(current)])
+                    return SimpleNamespace(data=[])
+                current = idempotency_rows.get(key)
+                return SimpleNamespace(data=[dict(current)] if current else [])
+            tbl.eq.side_effect = eq
+            tbl.insert.side_effect = insert
+            tbl.update.side_effect = update
+            tbl.select.return_value = tbl
+            tbl.limit.return_value = tbl
+            tbl.execute.side_effect = execute
+            return tbl
         filters: dict[str, str] = {}
 
         def eq(col: str, val: str):
