@@ -14,6 +14,10 @@ import hashlib
 import time
 import logging
 import os
+import json
+import shutil
+import subprocess
+import tempfile
 from typing import Any, Mapping, Sequence
 from uuid import UUID
 
@@ -188,6 +192,64 @@ def _download_media_bytes(supabase: Any, storage_path: str) -> bytes:
     if not isinstance(data, (bytes, bytearray)) or not data:
         raise LivePublishError("media_download_failed", "تعذّر قراءة بيانات ملف الوسائط.", status_code=502)
     return bytes(data)
+
+def _probe_instagram_reel_metadata(video_bytes: bytes) -> dict[str, float]:
+    """Read actual video dimensions/duration before any Instagram Reels API request."""
+    if not isinstance(video_bytes, (bytes, bytearray)) or not video_bytes:
+        raise LivePublishError("instagram_media_invalid", "ملف Reel فارغ أو غير صالح.")
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        raise LivePublishError(
+            "instagram_media_probe_unavailable",
+            "تعذّر فحص أبعاد ومدة الفيديو؛ أداة فحص الفيديو غير متاحة على الخادم.",
+            status_code=503,
+        )
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".mp4") as media_file:
+            media_file.write(bytes(video_bytes))
+            media_file.flush()
+            completed = subprocess.run(
+                [
+                    ffprobe, "-v", "error", "-select_streams", "v:0",
+                    "-show_entries", "stream=width,height,duration:format=duration",
+                    "-of", "json", media_file.name,
+                ],
+                check=True, capture_output=True, text=True, timeout=15,
+            )
+        payload = json.loads(completed.stdout or "{}")
+        streams = payload.get("streams") or []
+        if not streams:
+            raise ValueError("missing_video_stream")
+        stream = streams[0]
+        width = int(stream.get("width") or 0)
+        height = int(stream.get("height") or 0)
+        raw_duration = stream.get("duration") or (payload.get("format") or {}).get("duration")
+        duration = float(raw_duration)
+        if width <= 0 or height <= 0 or duration <= 0:
+            raise ValueError("invalid_video_metadata")
+        return {"width": width, "height": height, "duration_sec": duration}
+    except Exception:
+        raise LivePublishError(
+            "instagram_media_invalid",
+            "تعذّر قراءة أبعاد ومدة الفيديو. يرجى رفع ملف MP4 صالح ثم المحاولة.",
+        ) from None
+
+
+def _validate_instagram_reel_media(video_bytes: bytes) -> None:
+    metadata = _probe_instagram_reel_metadata(video_bytes)
+    width, height = metadata["width"], metadata["height"]
+    duration = metadata["duration_sec"]
+    ratio = width / height if height else 0
+    if abs(ratio - (9 / 16)) > 0.01:
+        raise LivePublishError(
+            "instagram_reel_aspect_ratio_invalid",
+            "أبعاد Reel غير مناسبة؛ يجب أن تكون نسبة الفيديو العمودية 9:16.",
+        )
+    if not 3 <= duration <= 90:
+        raise LivePublishError(
+            "instagram_reel_duration_invalid",
+            "مدة Reel غير مناسبة؛ يجب أن تكون بين 3 و90 ثانية.",
+        )
 
 
 async def _publish_facebook_live(
@@ -546,8 +608,18 @@ async def execute_live_publish_now(
         mime_type = str(media_asset.get("mime_type") or "video/mp4")
         if any(p in normalized_platforms for p in ("facebook", "instagram")):
             media_url = _create_signed_media_url(supabase, storage_path)
-        if "youtube" in normalized_platforms:
+        if "youtube" in normalized_platforms or (
+            "instagram" in normalized_platforms and instagram_post_type.strip().lower() == "reel"
+        ):
             media_bytes = _download_media_bytes(supabase, storage_path)
+    elif "instagram" in normalized_platforms and instagram_post_type.strip().lower() == "reel":
+        raise LivePublishError("missing_media_url", "نشر Instagram Reel يتطلب ملف فيديو.")
+
+    # Validate Reels before opening any Meta publishing request, including mixed-platform requests.
+    if "instagram" in normalized_platforms and instagram_post_type.strip().lower() == "reel":
+        if mime_type != "video/mp4":
+            raise LivePublishError("instagram_media_invalid", "يجب أن يكون ملف Reel بصيغة MP4.")
+        _validate_instagram_reel_media(media_bytes or b"")
 
     async def run_all(http: httpx.AsyncClient) -> list[dict[str, Any]]:
         results: list[dict[str, Any]] = []

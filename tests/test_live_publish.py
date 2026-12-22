@@ -138,24 +138,67 @@ class LivePublishTests(unittest.TestCase):
         http.post = AsyncMock(side_effect=[create_resp, pub_resp])
         http.get = AsyncMock(side_effect=[status_resp, meta_resp])
 
-        res = asyncio.run(
-            execute_live_publish_now(
-                supabase=sb,
-                owner_user_id=OWNER_ID,
-                platforms=["instagram"],
-                title="HT Studio",
-                caption="إعلان تجريبي",
-                media_asset_id="m1",
-                instagram_post_type="reel",
-                confirm_live=True,
-                allowed_owner_ids=[OWNER_ID],
-                vault=_FakeVault(),
-                http_client=http,
+        with patch("control_api.live_publish._probe_instagram_reel_metadata", return_value={
+            "width": 1080, "height": 1920, "duration_sec": 30,
+        }):
+            res = asyncio.run(
+                execute_live_publish_now(
+                    supabase=sb,
+                    owner_user_id=OWNER_ID,
+                    platforms=["instagram"],
+                    title="HT Studio",
+                    caption="إعلان تجريبي",
+                    media_asset_id="m1",
+                    instagram_post_type="reel",
+                    confirm_live=True,
+                    allowed_owner_ids=[OWNER_ID],
+                    vault=_FakeVault(),
+                    http_client=http,
+                )
             )
-        )
         self.assertEqual(res["status"], "published")
         self.assertEqual(res["results"][0]["url"], "https://www.instagram.com/reel/abc/")
 
+
+    def test_invalid_reel_aspect_ratio_is_rejected_before_meta_request(self):
+        sb = _make_fake_supabase(
+            {"instagram": {"id": "c2", "external_account_id": "17841403590067206", "access_token_ciphertext": "igtok"}},
+            media={"id": "m1", "storage_path": "owner/test.mp4", "mime_type": "video/mp4"},
+        )
+        http = MagicMock()
+        http.post = AsyncMock()
+        with patch("control_api.live_publish._probe_instagram_reel_metadata", return_value={
+            "width": 1920, "height": 1080, "duration_sec": 30,
+        }):
+            with self.assertRaises(LivePublishError) as ctx:
+                asyncio.run(execute_live_publish_now(
+                    supabase=sb, owner_user_id=OWNER_ID, platforms=["instagram"],
+                    title="Test", caption="Test", media_asset_id="m1",
+                    instagram_post_type="reel", confirm_live=True,
+                    allowed_owner_ids=[OWNER_ID], vault=_FakeVault(), http_client=http,
+                ))
+        self.assertEqual(ctx.exception.error_code, "instagram_reel_aspect_ratio_invalid")
+        http.post.assert_not_awaited()
+
+    def test_invalid_reel_duration_is_rejected_before_meta_request(self):
+        sb = _make_fake_supabase(
+            {"instagram": {"id": "c2", "external_account_id": "17841403590067206", "access_token_ciphertext": "igtok"}},
+            media={"id": "m1", "storage_path": "owner/test.mp4", "mime_type": "video/mp4"},
+        )
+        http = MagicMock()
+        http.post = AsyncMock()
+        with patch("control_api.live_publish._probe_instagram_reel_metadata", return_value={
+            "width": 1080, "height": 1920, "duration_sec": 95,
+        }):
+            with self.assertRaises(LivePublishError) as ctx:
+                asyncio.run(execute_live_publish_now(
+                    supabase=sb, owner_user_id=OWNER_ID, platforms=["instagram"],
+                    title="Test", caption="Test", media_asset_id="m1",
+                    instagram_post_type="reel", confirm_live=True,
+                    allowed_owner_ids=[OWNER_ID], vault=_FakeVault(), http_client=http,
+                ))
+        self.assertEqual(ctx.exception.error_code, "instagram_reel_duration_invalid")
+        http.post.assert_not_awaited()
 
     def test_live_publish_rejects_unapproved_instagram_account(self):
         sb = _make_fake_supabase({
