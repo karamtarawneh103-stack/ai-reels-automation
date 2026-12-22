@@ -594,8 +594,6 @@ async def execute_live_publish_now(
     if cached is not None:
         _, prior_result = cached
         return {**prior_result, "duplicate_prevented": True, "idempotency_key": idem_key}
-    _IN_FLIGHT_KEYS.add(idem_key)
-
     token_vault = vault or TokenVault()
     media_asset: dict[str, Any] | None = None
     media_url: str | None = None
@@ -620,6 +618,8 @@ async def execute_live_publish_now(
         if mime_type != "video/mp4":
             raise LivePublishError("instagram_media_invalid", "يجب أن يكون ملف Reel بصيغة MP4.")
         _validate_instagram_reel_media(media_bytes or b"")
+
+    _IN_FLIGHT_KEYS.add(idem_key)
 
     async def run_all(http: httpx.AsyncClient) -> list[dict[str, Any]]:
         results: list[dict[str, Any]] = []
