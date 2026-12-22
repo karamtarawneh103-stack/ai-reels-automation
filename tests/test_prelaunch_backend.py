@@ -255,6 +255,82 @@ class PublishNowErrorCodeTests(unittest.TestCase):
         self.assertEqual(execute.await_args.kwargs["idempotency_key"], "3f0c1d1e-5a1b-4c7e-9a43-0c5d2b9e7f10")
 
 
+class SharedSupabaseClientTests(unittest.TestCase):
+    ENV = {"SUPABASE_URL": "https://example.supabase.co", "SUPABASE_SERVICE_KEY": "service-key-one", "SUPABASE_SERVICE_ROLE_KEY": ""}
+
+    def setUp(self):
+        self._reset()
+        self.addCleanup(self._reset)
+
+    @staticmethod
+    def _reset():
+        api_main._supabase_client = None
+        api_main._supabase_client_config = None
+
+    def test_one_client_is_built_and_reused_across_requests(self):
+        built = []
+        def factory(url, key):
+            built.append((url, key))
+            return object()
+        with patch.dict("os.environ", self.ENV), patch.object(api_main, "create_client", side_effect=factory):
+            first = api_main.get_supabase_client()
+            second = api_main.get_supabase_client()
+        self.assertIs(first, second)
+        self.assertEqual(built, [("https://example.supabase.co", "service-key-one")])
+
+    def test_concurrent_first_use_builds_exactly_one_client(self):
+        import threading
+        import time
+
+        built = []
+        def factory(url, key):
+            time.sleep(0.05)
+            built.append(1)
+            return object()
+        results = []
+        with patch.dict("os.environ", self.ENV), patch.object(api_main, "create_client", side_effect=factory):
+            threads = [threading.Thread(target=lambda: results.append(api_main.get_supabase_client())) for _ in range(8)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        self.assertEqual(len(built), 1)
+        self.assertEqual(len({id(client) for client in results}), 1)
+
+    def test_rotated_credentials_build_a_new_client(self):
+        with patch.dict("os.environ", self.ENV), patch.object(api_main, "create_client", side_effect=lambda u, k: object()):
+            first = api_main.get_supabase_client()
+            with patch.dict("os.environ", {"SUPABASE_SERVICE_KEY": "service-key-two"}):
+                second = api_main.get_supabase_client()
+        self.assertIsNot(first, second)
+
+    def test_failed_initialisation_is_not_cached_and_does_not_leak_the_key(self):
+        from fastapi import HTTPException
+
+        with patch.dict("os.environ", self.ENV):
+            with patch.object(api_main, "create_client", side_effect=RuntimeError("service-key-one")):
+                with self.assertRaises(HTTPException) as raised:
+                    api_main.get_supabase_client()
+            self.assertEqual(raised.exception.status_code, 503)
+            self.assertNotIn("service-key-one", str(raised.exception.detail))
+            self.assertIsNone(api_main._supabase_client)
+            with patch.object(api_main, "create_client", return_value="client"):
+                self.assertEqual(api_main.get_supabase_client(), "client")
+
+    def test_missing_configuration_still_fails_closed(self):
+        from fastapi import HTTPException
+
+        with patch.dict("os.environ", {"SUPABASE_URL": "", "SUPABASE_SERVICE_KEY": "", "SUPABASE_SERVICE_ROLE_KEY": ""}):
+            with self.assertRaises(HTTPException) as raised:
+                api_main.get_supabase_client()
+        self.assertEqual(raised.exception.status_code, 503)
+
+    def test_only_a_digest_of_the_key_is_kept_for_comparison(self):
+        with patch.dict("os.environ", self.ENV), patch.object(api_main, "create_client", return_value=object()):
+            api_main.get_supabase_client()
+        self.assertNotIn("service-key-one", repr(api_main._supabase_client_config))
+
+
 class BlockingReadsLeaveTheEventLoopTests(unittest.TestCase):
     def test_initial_dashboard_reads_are_plain_functions_run_in_the_threadpool(self):
         import inspect

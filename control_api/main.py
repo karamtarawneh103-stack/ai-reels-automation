@@ -10,6 +10,7 @@ import logging
 import hashlib
 import os
 import re
+import threading
 import uuid
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -210,8 +211,18 @@ def normalize_auth_user_id(value: Any) -> str:
         return ""
 
 
+# One server-side client per process. Building a client and opening fresh TLS
+# connections for every request dominated response time on a small instance; a
+# shared client keeps its connections warm. It is only ever used with the service
+# key and an explicit bearer token per call, so it holds no per-user state.
+_supabase_client: Client | None = None
+_supabase_client_config: tuple[str, str] | None = None
+_supabase_client_lock = threading.Lock()
+
+
 def get_supabase_client() -> Client:
-    """Create a server-side Supabase client; never return its credentials."""
+    """Return the shared server-side Supabase client; never return its credentials."""
+    global _supabase_client, _supabase_client_config
     url = os.getenv("SUPABASE_URL", "").strip()
     service_key = (
         os.getenv("SUPABASE_SERVICE_KEY", "").strip()
@@ -222,14 +233,23 @@ def get_supabase_client() -> Client:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Account service is not configured.",
         )
-    try:
-        return create_client(url, service_key)
-    except Exception as exc:
-        logger.error("Supabase client initialization failed: %s", type(exc).__name__)
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Account service is unavailable.",
-        ) from exc
+    config = (url, hashlib.sha256(service_key.encode("utf-8")).hexdigest())
+    client = _supabase_client
+    if client is not None and _supabase_client_config == config:
+        return client
+    with _supabase_client_lock:
+        if _supabase_client is not None and _supabase_client_config == config:
+            return _supabase_client
+        try:
+            client = create_client(url, service_key)
+        except Exception as exc:
+            logger.error("Supabase client initialization failed: %s", type(exc).__name__)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Account service is unavailable.",
+            ) from exc
+        _supabase_client, _supabase_client_config = client, config
+        return client
 
 
 def get_authenticated_context(request: Request) -> tuple[Any, Client]:
