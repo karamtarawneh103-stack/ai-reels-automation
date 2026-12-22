@@ -1223,7 +1223,9 @@ class InMemoryStudioRepository:
             )
             if not slot_enabled:
                 return {"status": "slot_not_enabled", "job_ids": []}
-            if abs((self._now() - canonical).total_seconds()) > 1500:
+            # Same window as enqueue_scheduled_studio_job: up to 25 minutes early, 6 hours late.
+            slot_age = (self._now() - canonical).total_seconds()
+            if slot_age < -1500 or slot_age > 21600:
                 return {"status": "outside_dispatch_window", "job_ids": []}
 
             if target in {"facebook_news_publish", "instagram_reels_publish"}:

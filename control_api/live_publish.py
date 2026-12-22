@@ -19,6 +19,7 @@ import subprocess
 import tempfile
 from datetime import datetime, timezone
 from typing import Any, Mapping, Sequence
+from urllib.parse import urlsplit
 from uuid import UUID
 
 import httpx
@@ -53,22 +54,31 @@ def _build_idempotency_key(
     instagram_post_type: str,
     youtube_privacy_status: str,
     explicit_key: str | None = None,
+    extra: str = "",
 ) -> str:
+    parts = [
+        owner_id,
+        ",".join(sorted(platforms)),
+        (title or "").strip(),
+        (caption or "").strip(),
+        str(media_asset_id or ""),
+        (facebook_post_type or "").strip().lower(),
+        (instagram_post_type or "").strip().lower(),
+        (youtube_privacy_status or "").strip().lower(),
+    ]
+    if extra:
+        parts.append(extra)
     raw = (
         f"{owner_id}|explicit:{explicit_key.strip()}"
         if explicit_key and explicit_key.strip()
-        else "|".join([
-            owner_id,
-            ",".join(sorted(platforms)),
-            (title or "").strip(),
-            (caption or "").strip(),
-            str(media_asset_id or ""),
-            (facebook_post_type or "").strip().lower(),
-            (instagram_post_type or "").strip().lower(),
-            (youtube_privacy_status or "").strip().lower(),
-        ])
+        else "|".join(parts)
     )
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _safe_https_url(value: str) -> bool:
+    parsed = urlsplit(value)
+    return parsed.scheme == "https" and bool(parsed.netloc) and not parsed.username and not parsed.password
 
 
 def _claim_durable_publish(
@@ -441,6 +451,7 @@ async def _publish_facebook_live(
     caption: str,
     media_url: str | None,
     http: httpx.AsyncClient,
+    link_url: str | None = None,
 ) -> dict[str, Any]:
     page_id = str(account.get("external_account_id") or "").strip()
     if not page_id:
@@ -454,6 +465,8 @@ async def _publish_facebook_live(
     if ptype == "text":
         endpoint = f"https://graph.facebook.com/{ver}/{page_id}/feed"
         data = {"message": caption, "access_token": access_token}
+        if link_url:
+            data["link"] = link_url
     elif ptype == "photo":
         if not media_url:
             raise LivePublishError("missing_media_url", "منشور الصورة على Facebook يحتاج ملف صورة.")
@@ -730,11 +743,19 @@ async def execute_live_publish_now(
     youtube_privacy_status: str = "private",
     confirm_live: bool = False,
     idempotency_key: str | None = None,
+    platform_texts: Mapping[str, str] | None = None,
+    youtube_tags: Sequence[str] | None = None,
+    facebook_link_url: str | None = None,
     allowed_owner_ids: Sequence[str] | None = None,
     vault: TokenVault | None = None,
     http_client: httpx.AsyncClient | None = None,
 ) -> dict[str, Any]:
-    """Execute explicit owner-confirmed live publishing across requested platforms."""
+    """Execute explicit owner-confirmed live publishing across requested platforms.
+
+    ``caption`` is the text for every platform. ``platform_texts`` may override it per
+    platform (the editor's per-platform copies); ``youtube_tags`` and
+    ``facebook_link_url`` (text posts only) are optional.
+    """
     owner_id = verify_owner_authorized(owner_user_id, allowed_owner_ids=allowed_owner_ids)
     if confirm_live is not True:
         raise LivePublishError(
@@ -757,6 +778,49 @@ async def execute_live_publish_now(
         # touching storage, so a server misconfiguration never burns a publish attempt.
         _graph_version()
 
+    # Per-platform text: the editor's copy when given, otherwise the shared caption.
+    overrides = {
+        str(key).strip().lower(): str(value).strip()
+        for key, value in (platform_texts or {}).items()
+        if isinstance(value, str) and value.strip()
+    }
+    texts = {platform: overrides.get(platform) or (caption or "").strip() for platform in normalized_platforms}
+    tags = [str(tag).strip() for tag in (youtube_tags or []) if isinstance(tag, str) and tag.strip()]
+    link_url = (facebook_link_url or "").strip() or None
+
+    # Reject what a platform would refuse before any platform is called, so one bad
+    # field cannot leave the request half published.
+    if "instagram" in normalized_platforms and len(texts["instagram"]) > 2200:
+        raise LivePublishError("instagram_caption_too_long", "نص Instagram يتجاوز 2200 حرف.")
+    if "youtube" in normalized_platforms:
+        if len(texts["youtube"]) > 5000:
+            raise LivePublishError("youtube_description_too_long", "وصف YouTube يتجاوز 5000 حرف.")
+        if sum(len(tag) for tag in tags) > 500:
+            raise LivePublishError("youtube_tags_too_long", "مجموع أطوال الكلمات المفتاحية لـYouTube يتجاوز 500 حرف.")
+    if link_url is not None:
+        if not _safe_https_url(link_url) or len(link_url) > 2048:
+            raise LivePublishError("facebook_link_invalid", "رابط Facebook يجب أن يكون رابط HTTPS صالحاً.")
+        if "facebook" not in normalized_platforms or (facebook_post_type or "").strip().lower() != "text":
+            link_url = None
+    if (
+        "facebook" in normalized_platforms
+        and (facebook_post_type or "").strip().lower() == "text"
+        and not texts["facebook"]
+        and not link_url
+    ):
+        raise LivePublishError("facebook_text_required", "المنشور النصي على Facebook يحتاج نصاً أو رابطاً.")
+
+    extra_parts = {
+        "texts": {platform: text for platform, text in sorted(texts.items()) if platform in overrides},
+        "youtube_tags": tags if "youtube" in normalized_platforms else [],
+        "facebook_link_url": link_url or "",
+    }
+    fingerprint_extra = (
+        json.dumps(extra_parts, ensure_ascii=False, sort_keys=True)
+        if extra_parts["texts"] or extra_parts["youtube_tags"] or extra_parts["facebook_link_url"]
+        else ""
+    )
+
     idem_key = _build_idempotency_key(
         owner_id=owner_id,
         platforms=normalized_platforms,
@@ -767,6 +831,7 @@ async def execute_live_publish_now(
         instagram_post_type=instagram_post_type,
         youtube_privacy_status=yt_privacy,
         explicit_key=idempotency_key,
+        extra=fingerprint_extra,
     )
     request_fingerprint = _build_idempotency_key(
         owner_id=owner_id,
@@ -778,6 +843,7 @@ async def execute_live_publish_now(
         instagram_post_type=instagram_post_type,
         youtube_privacy_status=yt_privacy,
         explicit_key=None,
+        extra=fingerprint_extra,
     )
     token_vault = vault or TokenVault()
     media_asset: dict[str, Any] | None = None
@@ -827,9 +893,10 @@ async def execute_live_publish_now(
                     publisher = YouTubePublisher(lambda tok=access_token: tok, execution_mode="live")
                     yt_res = await publisher.publish_video(
                         payload={
-                            "title": (title or caption or "HT Studio").strip()[:100],
-                            "description": caption or "",
+                            "title": (title or texts["youtube"] or "HT Studio").strip()[:100],
+                            "description": texts["youtube"],
                             "privacy_status": yt_privacy,
+                            "tags": tags,
                         },
                         video_bytes=media_bytes,
                         mime_type=mime_type,
@@ -853,9 +920,10 @@ async def execute_live_publish_now(
                             account=account,
                             access_token=token_vault.decrypt(account["access_token_ciphertext"]),
                             post_type=facebook_post_type,
-                            caption=caption,
+                            caption=texts["facebook"],
                             media_url=media_url,
                             http=http,
+                            link_url=link_url,
                         )
                     )
                 elif platform == "instagram":
@@ -864,7 +932,7 @@ async def execute_live_publish_now(
                             account=account,
                             access_token=token_vault.decrypt(account["access_token_ciphertext"]),
                             post_type=instagram_post_type,
-                            caption=caption,
+                            caption=texts["instagram"],
                             media_url=media_url,
                             http=http,
                         )

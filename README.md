@@ -19,14 +19,20 @@ YouTube, a Facebook Page and Instagram, immediately or on a schedule.
 - **Dashboard and API.** The browser signs in with Supabase Auth. Every API call
   carries that bearer token and is checked against `HT_STUDIO_ALLOWED_USER_IDS`.
   Platform tokens are encrypted at rest and never leave the server.
-- **Publish Now.** `POST /api/v1/studio/publish-now` publishes to the selected
-  platforms inside one request. It requires `confirm_live: true`, and each request
-  carries an idempotency key that is recorded permanently, so a retry returns the
-  recorded result instead of publishing twice.
+- **Publish Now.** The panel under the editor publishes what the editor holds:
+  each platform's own text and type and the selected media file.
+  `POST /api/v1/studio/publish-now` publishes to the selected platforms inside one
+  request. It requires `confirm_live: true`, and each request carries an
+  idempotency key that is recorded permanently, so a retry returns the recorded
+  result instead of publishing twice.
 - **Scheduled publishing.** Drafts go through preflight, approval and a dry run.
   `.github/workflows/ht-studio-automation.yml` runs `python -m workers.runner`
   on a schedule from the default branch; a schedule is disabled, `dry_run` and
-  manually approved until the owner changes it in the dashboard.
+  manually approved until the owner changes it in the dashboard. GitHub delivers
+  scheduled runs late, often by hours, so a slot is handled by the first run that
+  reaches it on the same day within the catch-up time (the repository variable
+  `HT_STUDIO_CATCH_UP_MINUTES`, 25 to 360, default 360), once per schedule. This
+  needs the migration `20261223000100_studio_schedule_catch_up.sql`.
 - **Generators.** `workers/generators/` prepares Facebook news posts from a fixed
   news source and Instagram Reels from built-in scripts, free stock footage and
   generated narration. Generated items are drafts until they are approved.
