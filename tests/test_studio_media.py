@@ -11,6 +11,7 @@ from control_api.main import (
     _studio_media_asset_is_referenced,
     complete_studio_media_upload,
     create_studio_media_upload_url,
+    delete_studio_media,
     get_studio_media_download_url,
 )
 from control_api.studio_media import (
@@ -371,6 +372,74 @@ class StudioMediaSafetyTests(unittest.TestCase):
         self.assertEqual(errors_client.storage.from_.return_value.remove.call_count, 2)
         self.assertEqual(error_claim.update.call_args.args[0]["status"], "failed")
         self.assertEqual(errors_client.table.call_count, 7)
+
+
+class StudioMediaDeleteTests(unittest.TestCase):
+    def _asset(self):
+        return {"id": "asset-1", "owner_user_id": "owner-A",
+                "storage_path": "owner-A/asset-1.jpg", "status": "ready"}
+
+    def _run(self, client):
+        return asyncio.run(delete_studio_media("asset-1", (SimpleNamespace(id="owner-A"), client)))
+
+    def test_delete_ready_unreferenced_asset_and_mark_deleted(self):
+        lookup = make_query(execute_return=SimpleNamespace(data=[self._asset()]))
+        draft_ref = make_query(execute_return=SimpleNamespace(data=[]))
+        job_ref = make_query(execute_return=SimpleNamespace(data=[]))
+        claim = make_query(execute_return=SimpleNamespace(data=[{"id": "asset-1"}]))
+        draft_ref_after = make_query(execute_return=SimpleNamespace(data=[]))
+        job_ref_after = make_query(execute_return=SimpleNamespace(data=[]))
+        retire = make_query(execute_return=SimpleNamespace(data=[{"id": "asset-1"}]))
+        client = MagicMock()
+        client.table.side_effect = [lookup, draft_ref, job_ref, claim, draft_ref_after, job_ref_after, retire]
+        bucket = client.storage.from_.return_value
+        bucket.remove.return_value = [{"name": "owner-A/asset-1.jpg"}]
+        result = self._run(client)
+        self.assertEqual(result["status"], "deleted")
+        self.assertFalse(result["storage_already_missing"])
+        bucket.remove.assert_called_once_with(["owner-A/asset-1.jpg"])
+        self.assertEqual(retire.update.call_args.args[0]["status"], "deleted")
+
+    def test_delete_rejects_asset_owned_by_another_user(self):
+        lookup = make_query(execute_return=SimpleNamespace(data=[]))
+        client = MagicMock()
+        client.table.return_value = lookup
+        with self.assertRaises(HTTPException) as raised:
+            self._run(client)
+        self.assertEqual(raised.exception.status_code, 404)
+        client.storage.from_.assert_not_called()
+
+    def test_delete_rejects_asset_referenced_by_draft_or_publish_job(self):
+        for table_name in ("studio_drafts", "studio_publish_jobs"):
+            with self.subTest(table_name=table_name):
+                lookup = make_query(execute_return=SimpleNamespace(data=[self._asset()]))
+                draft_ref = make_query(execute_return=SimpleNamespace(
+                    data=[{"id": "draft-1"}] if table_name == "studio_drafts" else []))
+                job_ref = make_query(execute_return=SimpleNamespace(
+                    data=[{"id": "job-1"}] if table_name == "studio_publish_jobs" else []))
+                client = MagicMock()
+                client.table.side_effect = [lookup, draft_ref, job_ref]
+                with self.assertRaises(HTTPException) as raised:
+                    self._run(client)
+                self.assertEqual(raised.exception.status_code, 409)
+                client.storage.from_.assert_not_called()
+
+    def test_delete_marks_row_when_storage_object_was_already_missing(self):
+        lookup = make_query(execute_return=SimpleNamespace(data=[self._asset()]))
+        draft_ref = make_query(execute_return=SimpleNamespace(data=[]))
+        job_ref = make_query(execute_return=SimpleNamespace(data=[]))
+        claim = make_query(execute_return=SimpleNamespace(data=[{"id": "asset-1"}]))
+        draft_ref_after = make_query(execute_return=SimpleNamespace(data=[]))
+        job_ref_after = make_query(execute_return=SimpleNamespace(data=[]))
+        retire = make_query(execute_return=SimpleNamespace(data=[{"id": "asset-1"}]))
+        client = MagicMock()
+        client.table.side_effect = [lookup, draft_ref, job_ref, claim, draft_ref_after, job_ref_after, retire]
+        client.storage.from_.return_value.remove.return_value = []
+        result = self._run(client)
+        self.assertTrue(result["storage_already_missing"])
+        self.assertEqual(result["status"], "deleted")
+        self.assertEqual(retire.update.call_args.args[0]["status"], "deleted")
+
 
 
 if __name__ == "__main__":
