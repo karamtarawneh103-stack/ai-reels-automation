@@ -87,6 +87,84 @@ def _prune_idempotency_cache(now: float) -> None:
         _RECENT_PUBLISH_RESULTS.pop(k, None)
 
 
+def _claim_durable_publish(
+    supabase: Any, owner_id: str, idempotency_key: str, request_fingerprint: str
+) -> dict[str, Any] | None:
+    """Atomically reserve a permanent owner/key pair; return a completed prior result."""
+    table = supabase.table("studio_publish_idempotency")
+    row = {
+        "owner_user_id": owner_id,
+        "idempotency_key": idempotency_key,
+        "request_fingerprint": request_fingerprint,
+        "status": "in_progress",
+        "response_json": None,
+    }
+    try:
+        inserted = table.insert(row).execute()
+        if len(getattr(inserted, "data", None) or []) == 1:
+            return None
+    except Exception:
+        pass
+
+    try:
+        existing_result = (
+            supabase.table("studio_publish_idempotency")
+            .select("request_fingerprint,status,response_json")
+            .eq("owner_user_id", owner_id)
+            .eq("idempotency_key", idempotency_key)
+            .limit(1)
+            .execute()
+        )
+        rows = getattr(existing_result, "data", None) or []
+    except Exception:
+        rows = []
+    if len(rows) != 1 or not isinstance(rows[0], dict):
+        raise LivePublishError(
+            "idempotency_store_unavailable",
+            "تعذر تثبيت منع التكرار في قاعدة البيانات؛ لم يبدأ النشر.",
+            status_code=503,
+        )
+    existing = rows[0]
+    if existing.get("request_fingerprint") != request_fingerprint:
+        raise LivePublishError(
+            "idempotency_key_conflict",
+            "مفتاح منع التكرار مستخدم مسبقاً مع محتوى مختلف.",
+            status_code=409,
+        )
+    if existing.get("status") == "completed" and isinstance(existing.get("response_json"), dict):
+        return {**existing["response_json"], "duplicate_prevented": True, "idempotency_key": idempotency_key}
+    raise LivePublishError(
+        "duplicate_publish_in_flight",
+        "هذا الطلب سبق تسجيله أو ما زال قيد المعالجة؛ لن نعيد إرساله تلقائياً لتجنب النشر المكرر.",
+        status_code=409,
+    )
+
+
+def _complete_durable_publish(
+    supabase: Any, owner_id: str, idempotency_key: str,
+    status: str, response: dict[str, Any] | None = None,
+) -> None:
+    result = (
+        supabase.table("studio_publish_idempotency")
+        .update({
+            "status": status,
+            "response_json": response,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        })
+        .eq("owner_user_id", owner_id)
+        .eq("idempotency_key", idempotency_key)
+        .eq("status", "in_progress")
+        .select("idempotency_key")
+        .execute()
+    )
+    if len(getattr(result, "data", None) or []) != 1:
+        raise LivePublishError(
+            "idempotency_persist_failed",
+            "تعذر تثبيت نتيجة النشر في سجل منع التكرار؛ لن نعيد محاولة النشر تلقائياً.",
+            status_code=503,
+        )
+
+
 class LivePublishError(RuntimeError):
     """Safe, redacted error raised for live publish validation/auth failures."""
 
@@ -683,8 +761,6 @@ async def execute_live_publish_now(
     if yt_privacy not in ALLOWED_YOUTUBE_PRIVACY:
         raise LivePublishError("invalid_youtube_privacy", "خصوصية YouTube يجب أن تكون private أو unlisted أو public.")
 
-    now_ts = time.monotonic()
-    _prune_idempotency_cache(now_ts)
     idem_key = _build_idempotency_key(
         owner_id=owner_id,
         platforms=normalized_platforms,
@@ -696,16 +772,17 @@ async def execute_live_publish_now(
         youtube_privacy_status=yt_privacy,
         explicit_key=idempotency_key,
     )
-    if idem_key in _IN_FLIGHT_KEYS:
-        raise LivePublishError(
-            "duplicate_publish_in_flight",
-            "هذا الطلب قيد التنفيذ حالياً بالفعل؛ تجنّب الإرسال المكرر.",
-            status_code=409,
-        )
-    cached = _RECENT_PUBLISH_RESULTS.get(idem_key)
-    if cached is not None:
-        _, prior_result = cached
-        return {**prior_result, "duplicate_prevented": True, "idempotency_key": idem_key}
+    request_fingerprint = _build_idempotency_key(
+        owner_id=owner_id,
+        platforms=normalized_platforms,
+        title=title,
+        caption=caption,
+        media_asset_id=media_asset_id,
+        facebook_post_type=facebook_post_type,
+        instagram_post_type=instagram_post_type,
+        youtube_privacy_status=yt_privacy,
+        explicit_key=None,
+    )
     token_vault = vault or TokenVault()
     media_asset: dict[str, Any] | None = None
     media_url: str | None = None
@@ -731,7 +808,10 @@ async def execute_live_publish_now(
             raise LivePublishError("instagram_media_invalid", "يجب أن يكون ملف Reel بصيغة MP4.")
         _validate_instagram_reel_media(media_bytes or b"")
 
-    _IN_FLIGHT_KEYS.add(idem_key)
+    prior_result = _claim_durable_publish(supabase, owner_id, idem_key, request_fingerprint)
+    if prior_result is not None:
+        return prior_result
+
 
     async def run_all(http: httpx.AsyncClient) -> list[dict[str, Any]]:
         results: list[dict[str, Any]] = []
@@ -836,8 +916,9 @@ async def execute_live_publish_now(
         else:
             async with httpx.AsyncClient(timeout=120.0) as http:
                 platform_results = await run_all(http)
-    finally:
-        _IN_FLIGHT_KEYS.discard(idem_key)
+    except Exception:
+        _complete_durable_publish(supabase, owner_id, idem_key, "uncertain")
+        raise
 
     published_count = sum(1 for r in platform_results if r["status"] == "published")
     failed_count = sum(1 for r in platform_results if r["status"] != "published")
@@ -850,6 +931,5 @@ async def execute_live_publish_now(
         "idempotency_key": idem_key,
         "results": platform_results,
     }
-    if published_count > 0:
-        _RECENT_PUBLISH_RESULTS[idem_key] = (time.monotonic(), result_payload)
+    _complete_durable_publish(supabase, owner_id, idem_key, "completed", result_payload)
     return result_payload
