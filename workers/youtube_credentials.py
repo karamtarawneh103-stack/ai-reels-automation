@@ -98,6 +98,8 @@ def load_youtube_credential(
                 raise YouTubeCredentialError("youtube_token_persist_failed", retryable=True)
         except YouTubeTokenRefreshError as error:
             raise YouTubeCredentialError(error.error_code, retryable=error.retryable) from None
+        except YouTubeCredentialError:
+            raise
         except Exception:
             raise YouTubeCredentialError("youtube_token_refresh_failed", retryable=True) from None
 
