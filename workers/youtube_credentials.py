@@ -88,12 +88,14 @@ def load_youtube_credential(
                 now=now,
             ))
             access_token = str(refreshed["access_token"])
-            repository.update_youtube_credentials(
+            persisted = repository.update_youtube_credentials(
                 owner,
                 str(row["id"]),
                 access_token_ciphertext=token_vault.encrypt(access_token),
                 token_expires_at=str(refreshed["token_expires_at"]),
             )
+            if persisted is not True:
+                raise YouTubeCredentialError("youtube_token_persist_failed", retryable=True)
         except YouTubeTokenRefreshError as error:
             raise YouTubeCredentialError(error.error_code, retryable=error.retryable) from None
         except Exception:
