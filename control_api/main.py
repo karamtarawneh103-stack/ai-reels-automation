@@ -1,6 +1,8 @@
 """HT STUDIO CONTROL API.
 
-Read-only account status API. Platform credentials remain server-side.
+Owner-only studio API: account status, content library, drafts and approvals,
+automation schedules, and confirmed live publishing. Platform credentials
+remain server-side.
 """
 from __future__ import annotations
 
@@ -17,6 +19,7 @@ from pathlib import Path
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
+from fastapi.concurrency import run_in_threadpool
 import httpx
 from supabase import Client, create_client
 
@@ -26,12 +29,9 @@ from .provider_verification import verify_instagram_unified_assets, verify_meta_
 from .content_utils import normalize_post_metrics, strip_legacy_credits
 from .emergency_stop import EmergencyStopError, pause_all_schedules
 from .live_publish import LivePublishError, execute_live_publish_now
+from .meta_graph import configured_graph_version
 from .token_vault import TokenVault
-from .youtube_auth import (
-    YouTubeTokenRefreshError,
-    is_token_expiring,
-    refresh_youtube_access_token,
-)
+from .youtube_auth import YouTubeTokenRefreshError, ensure_fresh_youtube_access_token
 from .account_verification import invalidate_verification_cache, verify_account_connection
 from .preflight import build_platform_capabilities, evaluate_studio_preflight
 from .studio_models import (
@@ -140,15 +140,24 @@ def _compute_next_run_safe(
         raise ScheduleTimezoneError("No next schedule occurrence could be calculated.")
     return min(candidates)
 
+def _api_docs_enabled() -> bool:
+    """Interactive API docs are off unless a deployment opts in explicitly."""
+    return os.getenv("HT_STUDIO_ENABLE_API_DOCS", "").strip().lower() in {"1", "true", "yes"}
+
+
 app = FastAPI(
     title="HT STUDIO CONTROL API",
-    version="0.3.0",
+    version="0.4.0",
     description=(
-        "Authenticated, owner-scoped account status and on-demand read-only provider verification "
-        "for YouTube, Facebook Pages, and Instagram. Verification updates connection metadata only; no publishing actions are exposed."
+        "Authenticated, owner-scoped studio API for YouTube, Facebook Pages, and Instagram: "
+        "account status and read-only verification, content library, drafts, approvals, "
+        "automation schedules, and owner-confirmed live publishing."
     ),
-    docs_url="/api/docs",
+    # The route map is not public: /api/docs and /openapi.json stay disabled in
+    # production and are served only when HT_STUDIO_ENABLE_API_DOCS is set.
+    docs_url="/api/docs" if _api_docs_enabled() else None,
     redoc_url=None,
+    openapi_url="/openapi.json" if _api_docs_enabled() else None,
 )
 
 
@@ -159,6 +168,9 @@ async def security_headers_middleware(request: Request, call_next):
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    if request.url.path.startswith("/static/vendor/") and response.status_code == 200:
+        # Vendored libraries carry their version in the file name, so they never change in place.
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     return response
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -272,9 +284,13 @@ async def dashboard() -> FileResponse:
 
 
 @app.get("/favicon.ico", include_in_schema=False)
-async def favicon() -> Response:
-    """Suppress noisy 404 logs for browser favicon requests."""
-    return Response(status_code=204)
+async def favicon() -> FileResponse:
+    """Serve the HT STUDIO mark for browsers that request the legacy icon path."""
+    return FileResponse(
+        STATIC_DIR / "assets" / "favicon.svg",
+        media_type="image/svg+xml",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
 
 
 @app.get("/health", tags=["system"])
@@ -283,12 +299,12 @@ async def health() -> dict[str, str]:
     return {
         "status": "ok",
         "service": "ht-studio-control-api",
-        "mode": "read-only",
+        "mode": "publishing",
     }
 
 
 @app.get("/api/v1/connections", tags=["connections"])
-async def list_connections(
+def list_connections(
     context: tuple[Any, Client] = Depends(get_authenticated_context),
 ) -> dict[str, Any]:
     """List only the authenticated user's platform connections.
@@ -377,8 +393,8 @@ async def get_platform_stats(
     """Fetch only provider-exposed, real account counters; missing permissions stay explicit."""
     user, supabase = context
     try:
-        result = (
-            supabase.table("platform_connections")
+        result = await run_in_threadpool(
+            lambda: supabase.table("platform_connections")
             .select("id,platform,external_account_id,account_name,access_token_ciphertext")
             .eq("owner_user_id", user.id)
             .eq("connection_status", "connected")
@@ -390,13 +406,16 @@ async def get_platform_stats(
         logger.error("Platform stats connection lookup failed: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="تعذر تحميل الاتصالات.") from exc
 
-    version = os.getenv("META_GRAPH_VERSION", "").strip()
+    version = configured_graph_version()
     stats: dict[str, Any] = {}
     async with httpx.AsyncClient(timeout=20.0) as http:
         for connection in connections:
             platform = connection.get("platform")
             account_id = str(connection.get("external_account_id") or "")
             if platform in {"facebook", "instagram"} and not _is_approved_meta_account(str(platform), account_id):
+                continue
+            if version is None:
+                stats[platform] = {"status": "unavailable", "reason": "meta_graph_version_not_configured"}
                 continue
             try:
                 token = TokenVault().decrypt(str(connection.get("access_token_ciphertext") or ""))
@@ -432,8 +451,8 @@ async def get_youtube_channel(
     """Return read-only YouTube channel identity and statistics."""
     user, supabase = context
     try:
-        result = (
-            supabase.table("platform_connections")
+        result = await run_in_threadpool(
+            lambda: supabase.table("platform_connections")
             .select("id,external_account_id,account_name,access_token_ciphertext,refresh_token_ciphertext,token_expires_at")
             .eq("owner_user_id", user.id)
             .eq("platform", "youtube")
@@ -446,24 +465,16 @@ async def get_youtube_channel(
         if not rows:
             raise HTTPException(status_code=404, detail="لا يوجد اتصال YouTube محفوظ لهذا المستخدم.")
         connection = rows[0]
-        vault = TokenVault()
-        access_token = vault.decrypt(connection["access_token_ciphertext"])
-        if is_token_expiring(connection.get("token_expires_at")) and connection.get("refresh_token_ciphertext"):
-            try:
-                yt_config = load_provider_config("youtube")
-                refreshed = await refresh_youtube_access_token(
-                    yt_config,
-                    refresh_token=vault.decrypt(connection["refresh_token_ciphertext"]),
-                )
-                access_token = refreshed["access_token"]
-                supabase.table("platform_connections").update({
-                    "access_token_ciphertext": vault.encrypt(access_token),
-                    "token_expires_at": refreshed["token_expires_at"],
-                    "last_error_code": None,
-                }).eq("id", connection["id"]).eq("owner_user_id", user.id).execute()
-            except (RuntimeError, YouTubeTokenRefreshError) as refresh_exc:
-                logger.warning("YouTube token refresh failed: %s", getattr(refresh_exc, "error_code", type(refresh_exc).__name__))
-                raise HTTPException(status_code=401, detail="انتهت صلاحية اتصال YouTube وتعذر تجديده. أعد ربط القناة.") from refresh_exc
+        try:
+            access_token = await ensure_fresh_youtube_access_token(
+                supabase=supabase,
+                vault=TokenVault(),
+                connection=connection,
+                owner_user_id=str(user.id),
+            )
+        except YouTubeTokenRefreshError as refresh_exc:
+            logger.warning("YouTube token refresh failed: %s", refresh_exc.error_code)
+            raise HTTPException(status_code=401, detail="انتهت صلاحية اتصال YouTube وتعذر تجديده. أعد ربط القناة.") from refresh_exc
         async with httpx.AsyncClient(timeout=20.0) as http:
             response = await http.get(
                 "https://youtube.googleapis.com/youtube/v3/channels",
@@ -508,9 +519,12 @@ async def list_platform_content(
     """Aggregate real, read-only recent content from connected YouTube, Facebook and Instagram accounts."""
     user, supabase = context
     try:
-        result = (
-            supabase.table("platform_connections")
-            .select("id,platform,external_account_id,account_name,access_token_ciphertext,connection_status")
+        result = await run_in_threadpool(
+            lambda: supabase.table("platform_connections")
+            .select(
+                "id,platform,external_account_id,account_name,access_token_ciphertext,"
+                "refresh_token_ciphertext,token_expires_at,connection_status"
+            )
             .eq("owner_user_id", user.id)
             .eq("connection_status", "connected")
             .in_("platform", ["youtube", "facebook", "instagram"])
@@ -523,7 +537,7 @@ async def list_platform_content(
         raise HTTPException(status_code=503, detail="Unable to load connected content sources.") from exc
 
     vault = TokenVault()
-    graph_version = os.getenv("META_GRAPH_VERSION", "").strip()
+    graph_version = configured_graph_version()
     items: list[dict[str, Any]] = []
     sources: list[dict[str, Any]] = []
     async with httpx.AsyncClient(timeout=20.0) as http:
@@ -533,8 +547,20 @@ async def list_platform_content(
             account_name = str(connection.get("account_name") or account_id)
             source = {"platform": platform, "account_id": account_id, "account_name": account_name}
             try:
-                token = vault.decrypt(str(connection.get("access_token_ciphertext") or ""))
                 if platform == "youtube":
+                    # Renew an expiring access token exactly as the channel and publish paths do.
+                    try:
+                        token = await ensure_fresh_youtube_access_token(
+                            supabase=supabase,
+                            vault=vault,
+                            connection=connection,
+                            owner_user_id=str(user.id),
+                            client=http,
+                        )
+                    except YouTubeTokenRefreshError as refresh_exc:
+                        logger.warning("YouTube content token refresh failed: %s", refresh_exc.error_code)
+                        sources.append({**source, "status": "reauthorization_required"})
+                        continue
                     # Use the channel's uploads playlist; this requires only youtube.readonly.
                     channel_response = await http.get(
                         "https://youtube.googleapis.com/youtube/v3/channels",
@@ -612,8 +638,9 @@ async def list_platform_content(
 
                 if platform not in {"facebook", "instagram"}:
                     continue
-                if platform in {"facebook", "instagram"} and not _is_approved_meta_account(str(platform), account_id):
+                if not _is_approved_meta_account(str(platform), account_id):
                     continue
+                token = vault.decrypt(str(connection.get("access_token_ciphertext") or ""))
                 if not graph_version:
                     sources.append({**source, "status": "unavailable", "reason": "meta_graph_version_not_configured"})
                     continue
@@ -678,7 +705,7 @@ async def list_platform_content(
 
 
 
-async def _load_studio_connections(supabase: Client, owner_user_id: str) -> list[dict[str, Any]]:
+def _load_studio_connections_blocking(supabase: Client, owner_user_id: str) -> list[dict[str, Any]]:
     """Read only safe connection metadata for studio readiness; never select token fields."""
     result = (
         supabase.table("platform_connections")
@@ -690,6 +717,11 @@ async def _load_studio_connections(supabase: Client, owner_user_id: str) -> list
     )
     rows = getattr(result, "data", None) or []
     return [row for row in rows if isinstance(row, dict)]
+
+
+async def _load_studio_connections(supabase: Client, owner_user_id: str) -> list[dict[str, Any]]:
+    """Run the blocking Supabase lookup off the event loop."""
+    return await run_in_threadpool(_load_studio_connections_blocking, supabase, owner_user_id)
 
 
 async def _validate_studio_media_asset(supabase: Client, owner_user_id: str, payload: StudioPostPayload) -> None:
@@ -764,7 +796,7 @@ async def studio_dry_run(
 
 
 @app.get("/api/v1/studio/drafts", tags=["studio-drafts"])
-async def list_studio_drafts(
+def list_studio_drafts(
     response: Response,
     context: tuple[Any, Client] = Depends(get_authenticated_context),
 ) -> dict[str, Any]:
@@ -820,7 +852,7 @@ async def archive_studio_draft(
 
 
 @app.get("/api/v1/studio/approvals", tags=["studio-workflow"])
-async def list_studio_approvals(
+def list_studio_approvals(
     response: Response,
     draft_id: str | None = None,
     context: tuple[Any, Client] = Depends(get_authenticated_context),
@@ -1059,7 +1091,7 @@ def _decorate_studio_schedules(items: list[dict[str, Any]]) -> list[dict[str, An
 
 
 @app.get("/api/v1/studio/workflow-state", tags=["studio-workflow"])
-async def get_studio_workflow_state(
+def get_studio_workflow_state(
     response: Response,
     context: tuple[Any, Client] = Depends(get_authenticated_context),
 ) -> dict[str, Any]:
@@ -1087,7 +1119,7 @@ async def get_studio_workflow_state(
 
 
 @app.get("/api/v1/studio/workflow-events", tags=["studio-workflow"])
-async def list_studio_workflow_events(
+def list_studio_workflow_events(
     response: Response,
     limit: int = 100,
     context: tuple[Any, Client] = Depends(get_authenticated_context),
@@ -1104,7 +1136,7 @@ async def list_studio_workflow_events(
 
 
 @app.get("/api/v1/studio/automation-schedules", tags=["studio-automation"])
-async def list_studio_automation_schedules(
+def list_studio_automation_schedules(
     response: Response,
     context: tuple[Any, Client] = Depends(get_authenticated_context),
 ) -> dict[str, Any]:
@@ -1194,27 +1226,6 @@ async def emergency_stop_studio_schedules(
         raise HTTPException(status_code=503, detail="تعذر تنفيذ الإيقاف الطارئ حالياً.") from exc
 
 
-@app.get("/api/v1/studio/media-assets/recent", tags=["studio-media"])
-async def list_recent_studio_media_assets(
-    context: tuple[Any, Client] = Depends(get_authenticated_context),
-) -> dict[str, Any]:
-    """List the owner's latest uploaded media assets for quick Live Publish selection."""
-    user, supabase = context
-    try:
-        res = (
-            supabase.table("studio_media_assets")
-            .select("id,original_filename,media_type,mime_type,size_bytes,status,created_at")
-            .eq("owner_user_id", user.id)
-            .order("created_at", desc=True)
-            .limit(20)
-            .execute()
-        )
-        return {"items": list(res.data or [])}
-    except Exception as exc:
-        logger.warning("Failed to list recent studio media assets: %s", type(exc).__name__)
-        raise HTTPException(status_code=503, detail="تعذر قراءة قائمة ملفات الوسائط.") from exc
-
-
 @app.post("/api/v1/studio/publish-now", tags=["studio-automation"])
 async def studio_publish_now(
     payload: dict[str, Any],
@@ -1239,14 +1250,20 @@ async def studio_publish_now(
             idempotency_key=str(payload.get("idempotency_key") or "") or None,
         )
     except LivePublishError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        # The machine-readable code lets the dashboard tell "already in flight" from a
+        # validation failure without parsing the localized message.
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=str(exc),
+            headers={"X-HT-Error-Code": exc.error_code},
+        ) from exc
     except Exception as exc:
         logger.error("Live publish endpoint failed: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="تعذر تنفيذ النشر الحي حالياً.") from exc
 
 
 @app.get("/api/v1/studio/publish-jobs", tags=["studio-automation"])
-async def list_studio_publish_jobs(
+def list_studio_publish_jobs(
     response: Response,
     limit: int = 100,
     context: tuple[Any, Client] = Depends(get_authenticated_context),
@@ -1598,7 +1615,7 @@ async def complete_studio_media_upload(
 
 
 @app.get("/api/v1/studio/media", tags=["studio-media"])
-async def list_studio_media(
+def list_studio_media(
     context: tuple[Any, Client] = Depends(get_authenticated_context),
 ) -> dict[str, Any]:
     """List only ready media belonging to the authenticated owner."""

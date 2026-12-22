@@ -1,0 +1,83 @@
+"""Pre-launch front-end contract: local assets, editor fields, truthful copy."""
+from __future__ import annotations
+
+import base64
+import hashlib
+import re
+import unittest
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from control_api.main import app
+
+ROOT = Path(__file__).resolve().parents[1]
+VENDOR = ROOT / "control_api" / "static" / "vendor"
+
+
+class PrelaunchFrontendTests(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(app)
+        self.html = self.client.get("/").text
+
+    def test_supabase_library_is_served_by_the_platform_at_a_pinned_version(self):
+        scripts = re.findall(r'<script[^>]+src="([^"]+)"', self.html)
+        self.assertTrue(scripts)
+        for src in scripts:
+            self.assertTrue(src.startswith("/static/"), src)
+        self.assertNotIn("jsdelivr", self.html)
+        self.assertIn('<script src="/static/vendor/supabase-js-2.121.0.umd.js"></script>', self.html)
+        response = self.client.get("/static/vendor/supabase-js-2.121.0.umd.js")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("javascript", response.headers.get("content-type", ""))
+        self.assertEqual(response.headers.get("cache-control"), "public, max-age=31536000, immutable")
+        digest = "sha384-" + base64.b64encode(hashlib.sha384(response.content).digest()).decode()
+        self.assertIn(digest, (VENDOR / "README.md").read_text(encoding="utf-8"))
+        self.assertIn("MIT License", (VENDOR / "supabase-js.LICENSE").read_text(encoding="utf-8"))
+        # The library must load before the scripts that create the client.
+        self.assertLess(self.html.index("/static/vendor/supabase-js-2.121.0.umd.js"), self.html.index("/static/js/app.js"))
+
+    def test_editor_has_draft_title_and_master_text_before_the_schedule_field(self):
+        for element in ("studioDraftTitle", "studioMasterText", "studioMasterCount", "studioMasterLimitNote"):
+            self.assertEqual(self.html.count(f'id="{element}"'), 1, element)
+        self.assertLess(self.html.index('id="studioDraftTitle"'), self.html.index('id="studioMasterText"'))
+        self.assertLess(self.html.index('id="studioMasterText"'), self.html.index('id="studioScheduleFor"'))
+        composer = self.client.get("/static/js/studio_composer.js").text
+        for marker in ("syncMasterText", "derivedTitle", "htstudio:composer-change", "htstudio:media-library", "failure.errorCode", "snapshot(){"):
+            self.assertIn(marker, composer)
+
+    def test_options_the_scheduler_cannot_run_are_labelled(self):
+        self.assertIn('<option value="reel">Reel (النشر الفوري فقط)</option>', self.html)
+        self.assertIn('<option value="feed">Feed · صورة (النشر الفوري فقط)</option>', self.html)
+        self.assertIn('<option value="carousel">Carousel (غير مدعوم حالياً)</option>', self.html)
+        self.assertIn('<input id="studioFacebookComment" type="url"', self.html)
+        self.assertIn("رابط التعليق الأول HTTPS", self.html)
+
+    def test_page_has_icon_description_and_per_screen_titles(self):
+        self.assertIn('<link rel="icon" href="/static/assets/favicon.svg" type="image/svg+xml">', self.html)
+        self.assertIn('<meta name="description" content="', self.html)
+        js = self.client.get("/static/js/app.js").text
+        self.assertIn("document.title=workspaceTitles[target]+' | HT STUDIO'", js)
+        for workspace in ("dashboard", "studio", "contentLibrary", "calendar", "queue", "accounts", "platformInfo"):
+            self.assertRegex(js, rf"workspaceTitles=\{{[^}}]*\b{workspace}:")
+
+    def test_content_library_is_loaded_on_demand(self):
+        js = self.client.get("/static/js/app.js").text
+        self.assertIn("target==='contentLibrary'&&contentLoadState==='idle'", js)
+        load = js.split("async function loadConnections(token){", 1)[1].split("async function disconnectConnection", 1)[0]
+        self.assertIn("libraryOpen&&contentLoadState==='idle'?loadContent(token)", load)
+        self.assertNotIn("\n   loadContent(token)\n", load)
+
+    def test_desktop_sidebar_scrolls_on_short_screens(self):
+        css = self.client.get("/static/css/studio_ux_v2.css").text
+        self.assertIn("@media(min-width:801px){\n .app-sidebar{overflow-y:auto", css)
+
+    def test_publish_card_styles_have_no_dead_toast_rules(self):
+        css = self.client.get("/static/css/live_publish.css").text
+        self.assertNotIn(".ht-toast", css)
+        self.assertNotIn(".ht-spinner", css)
+        self.assertIn('.ht-live-card input[type="checkbox"]', css)
+
+
+if __name__ == "__main__":
+    unittest.main()

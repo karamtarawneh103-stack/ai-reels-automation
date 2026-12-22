@@ -32,7 +32,11 @@ class DashboardUiTests(unittest.TestCase):
   self.assertIn('.mobile-more-menu:not([hidden])',css)
   self.assertIn('id="homeDraftSummary"',html); self.assertIn('id="homeDraftAction"',html)
   self.assertIn('id="homeUpcomingSummary"',html)
-  self.assertIn('حفظ على الخادم — النشر الحي غير مفعّل',html)
+  self.assertIn('النشر الفعلي يتم بتأكيدك من الاستوديو',html)
+  for stale in ('النشر الحي غير مفعّل','DRY_RUN فقط','Dry Run فقط','لا توجد عملية نشر حي','لا توجد عمليات نشر محتوى','خارج نطاق هذا الإصدار'): self.assertNotIn(stale,html)
+  for platform in ('Youtube','Facebook','Instagram'): self.assertIn(f'id="home{platform}Status" data-state="loading">جارٍ التحميل…',html)
+  self.assertIn('id="homeAccountsNotice"',html); self.assertIn("loading:'جارٍ التحميل…'",js); self.assertIn('fetchWhileServerWakes',js); self.assertIn('tokenExpiryDaysLeft',js)
+  self.assertNotIn('النشر غير مفعّل',re.sub(r'\\u([0-9a-fA-F]{4})',lambda m:chr(int(m.group(1),16)),js))
   self.assertIn('فحص جاهزية المنشور',html)
   self.assertIn('disabled>فحص جاهزية المنشور',html)
   self.assertIn('activateWorkspace',js); self.assertIn('renderHomeFocus',js)
@@ -123,7 +127,7 @@ class DashboardUiTests(unittest.TestCase):
   previews=self.client.get('/static/js/studio_previews.js').text
   payload=self.client.get('/static/js/studio_payload.js').text
   self.assertIn('localStorage',drafts); self.assertIn('ht_studio_drafts_v1:',drafts); self.assertIn('QuotaExceededError',drafts); self.assertIn('prototype',drafts); self.assertIn('duplicate',drafts); self.assertIn('1 MB',drafts)
-  self.assertIn('/api/v1/studio/preflight',composer); self.assertIn('buildPreflightPayload',composer); self.assertIn('HTStudioPayload.normalize',composer); self.assertIn('status===401',composer); self.assertIn('النشر غير مفعّل',composer); self.assertIn('status===422',composer); self.assertIn('status===503',composer); self.assertIn('currentAccessToken(true)',composer); self.assertIn('requestEpoch',composer); self.assertIn('requestEpoch++',composer); self.assertIn("studioPreflight').disabled=true",composer); self.assertIn('ownerId!==ownerAtStart',composer); self.assertIn('initialFingerprint',composer); self.assertIn('payloadFingerprint',composer); self.assertIn('/api/v1/studio/approvals/',composer); self.assertIn('/dry-run',composer); self.assertNotIn('/api/v1/studio/dry-run',composer); self.assertIn('/api/v1/studio/drafts',composer); self.assertIn('requestApi',composer); self.assertIn('mergeRemote',composer); self.assertIn('persistence_mode',composer); self.assertIn('runDryRun',composer); self.assertIn('simulation_status',composer); self.assertIn('saved.asset_url===current.asset_url',composer)
+  self.assertIn('/api/v1/studio/preflight',composer); self.assertIn('buildPreflightPayload',composer); self.assertIn('HTStudioPayload.normalize',composer); self.assertIn('status===401',composer); self.assertNotIn('النشر غير مفعّل',composer); self.assertIn('صلاحيات النشر مكتملة',composer); self.assertIn('status===422',composer); self.assertIn('status===503',composer); self.assertIn('currentAccessToken(true)',composer); self.assertIn('requestEpoch',composer); self.assertIn('requestEpoch++',composer); self.assertIn("studioPreflight').disabled=true",composer); self.assertIn('ownerId!==ownerAtStart',composer); self.assertIn('initialFingerprint',composer); self.assertIn('payloadFingerprint',composer); self.assertIn('/api/v1/studio/approvals/',composer); self.assertIn('/dry-run',composer); self.assertNotIn('/api/v1/studio/dry-run',composer); self.assertIn('/api/v1/studio/drafts',composer); self.assertIn('requestApi',composer); self.assertIn('mergeRemote',composer); self.assertIn('persistence_mode',composer); self.assertIn('runDryRun',composer); self.assertIn('simulation_status',composer); self.assertIn('saved.asset_url===current.asset_url',composer)
   self.assertIn('normalize',payload); self.assertIn('fingerprint',payload); self.assertIn('asset_url:stableAssetUrl',payload); self.assertIn('assetUrl.trim()',payload); self.assertIn('/storage/v1/object/sign/',payload)
   self.assertIn('textContent',previews); self.assertNotIn('innerHTML',previews); self.assertIn('aspectRatio',previews)
   self.assertNotIn('/api/v1/publish',composer); self.assertNotIn('publishNow',html)

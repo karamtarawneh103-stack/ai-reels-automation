@@ -3,8 +3,9 @@
 -- DO NOT apply to production until PR-A is reviewed and approved by the owner.
 --
 -- SECURITY NOTE ON service_role:
---   Supabase service_role bypasses RLS by design. Backend APIs using service_role
---   MUST explicitly scope every query by owner_user_id and enforce
+--   These tables are service_role-only: anon and authenticated have no privileges
+--   and no RLS policies exist. Supabase service_role bypasses RLS by design, so
+--   backend APIs MUST explicitly scope every query by owner_user_id and enforce
 --   evaluate_publish_authorization() before any live publish. Composite foreign
 --   keys (owner_user_id, program_id) provide an additional database-level guard
 --   against accidental cross-owner linking even under service_role.
@@ -15,9 +16,10 @@ BEGIN;
 CREATE OR REPLACE FUNCTION public.set_studio_ai_updated_at()
 RETURNS trigger
 LANGUAGE plpgsql
+SET search_path = pg_catalog
 AS $$
 BEGIN
-    NEW.updated_at := now();
+    NEW.updated_at := pg_catalog.now();
     RETURN NEW;
 END;
 $$;
@@ -139,70 +141,24 @@ CREATE TRIGGER trg_studio_topic_queue_updated_at
     FOR EACH ROW
     EXECUTE FUNCTION public.set_studio_ai_updated_at();
 
--- Enable strict owner-scoped RLS on all three tables
+-- Enable RLS on all three tables and create NO policies, exactly like every other
+-- HT STUDIO table. These tables are reachable only through the control API and the
+-- worker, both of which use service_role (which bypasses RLS) and scope every query
+-- by owner_user_id. Browser roles get no direct access, so the owner allowlist
+-- enforced by the API cannot be bypassed through PostgREST by any signed-in user.
 ALTER TABLE public.studio_ai_programs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.studio_topic_queue ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.studio_program_execution_logs ENABLE ROW LEVEL SECURITY;
 
--- Explicitly revoke direct access from anon role (defense-in-depth)
-REVOKE ALL ON TABLE public.studio_ai_programs FROM anon;
-REVOKE ALL ON TABLE public.studio_topic_queue FROM anon;
-REVOKE ALL ON TABLE public.studio_program_execution_logs FROM anon;
+REVOKE ALL ON TABLE public.studio_ai_programs FROM anon, authenticated;
+REVOKE ALL ON TABLE public.studio_topic_queue FROM anon, authenticated;
+REVOKE ALL ON TABLE public.studio_program_execution_logs FROM anon, authenticated;
 
--- Ensure authenticated role cannot UPDATE or DELETE execution logs at privilege level either
-REVOKE UPDATE, DELETE ON TABLE public.studio_program_execution_logs FROM authenticated;
-GRANT SELECT, INSERT ON TABLE public.studio_program_execution_logs TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.studio_ai_programs TO service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.studio_topic_queue TO service_role;
 
-DO $$
-BEGIN
-    -- studio_ai_programs: owner-only for authenticated users
-    IF NOT EXISTS (
-        SELECT 1 FROM pg_policies
-        WHERE schemaname = 'public' AND tablename = 'studio_ai_programs' AND policyname = 'studio_ai_programs_owner_all'
-    ) THEN
-        CREATE POLICY studio_ai_programs_owner_all
-            ON public.studio_ai_programs
-            FOR ALL
-            TO authenticated
-            USING (auth.uid() = owner_user_id)
-            WITH CHECK (auth.uid() = owner_user_id);
-    END IF;
-
-    -- studio_topic_queue: owner-only for authenticated users
-    IF NOT EXISTS (
-        SELECT 1 FROM pg_policies
-        WHERE schemaname = 'public' AND tablename = 'studio_topic_queue' AND policyname = 'studio_topic_queue_owner_all'
-    ) THEN
-        CREATE POLICY studio_topic_queue_owner_all
-            ON public.studio_topic_queue
-            FOR ALL
-            TO authenticated
-            USING (auth.uid() = owner_user_id)
-            WITH CHECK (auth.uid() = owner_user_id);
-    END IF;
-
-    -- studio_program_execution_logs: append-only (SELECT + INSERT only for authenticated owner)
-    IF NOT EXISTS (
-        SELECT 1 FROM pg_policies
-        WHERE schemaname = 'public' AND tablename = 'studio_program_execution_logs' AND policyname = 'studio_program_execution_logs_owner_select'
-    ) THEN
-        CREATE POLICY studio_program_execution_logs_owner_select
-            ON public.studio_program_execution_logs
-            FOR SELECT
-            TO authenticated
-            USING (auth.uid() = owner_user_id);
-    END IF;
-
-    IF NOT EXISTS (
-        SELECT 1 FROM pg_policies
-        WHERE schemaname = 'public' AND tablename = 'studio_program_execution_logs' AND policyname = 'studio_program_execution_logs_owner_insert'
-    ) THEN
-        CREATE POLICY studio_program_execution_logs_owner_insert
-            ON public.studio_program_execution_logs
-            FOR INSERT
-            TO authenticated
-            WITH CHECK (auth.uid() = owner_user_id);
-    END IF;
-END $$;
+-- Execution logs stay append-only at the privilege level, even for the backend.
+REVOKE ALL ON TABLE public.studio_program_execution_logs FROM service_role;
+GRANT SELECT, INSERT ON TABLE public.studio_program_execution_logs TO service_role;
 
 COMMIT;

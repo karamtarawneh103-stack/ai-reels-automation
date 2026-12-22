@@ -18,6 +18,18 @@ from control_api.live_publish import (
 
 OWNER_ID = "b969d0e5-035d-40db-a38f-3e3dda783936"
 
+# Publish Now resolves the Graph API version from the environment only and fails
+# closed without it, so the whole module runs with an explicit configured version.
+_GRAPH_VERSION_ENV = patch.dict("os.environ", {"META_GRAPH_VERSION": "v27.0"})
+
+
+def setUpModule() -> None:
+    _GRAPH_VERSION_ENV.start()
+
+
+def tearDownModule() -> None:
+    _GRAPH_VERSION_ENV.stop()
+
 
 class _FakeVault:
     def decrypt(self, value: str) -> str:

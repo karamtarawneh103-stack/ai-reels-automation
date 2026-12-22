@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
-import re
 import threading
 import time
 import uuid
@@ -12,6 +10,7 @@ from typing import Any
 import httpx
 from fastapi import HTTPException, status
 
+from .meta_graph import configured_graph_version
 from .provider_verification import (
     verify_facebook_page_identity,
     verify_instagram_account_identity,
@@ -280,8 +279,8 @@ async def _provider_check(
                 return {"connection_state": "asset_unavailable", "error_code": "asset_not_found"}
             return {"connection_state": "temp_error", "error_code": result.get("error_code") or "provider_request_failed"}
 
-        graph_version = os.getenv("META_GRAPH_VERSION", "").strip()
-        if not re.fullmatch(r"v\d+\.\d+", graph_version):
+        graph_version = configured_graph_version()
+        if graph_version is None:
             return {"connection_state": "temp_error", "error_code": "provider_config_missing"}
 
         if platform == "facebook":

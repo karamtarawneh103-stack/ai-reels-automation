@@ -44,8 +44,20 @@ class ControlApiTests(unittest.TestCase):
         self.assertEqual(response.json(), {
             "status": "ok",
             "service": "ht-studio-control-api",
-            "mode": "read-only",
+            "mode": "publishing",
         })
+
+    def test_api_docs_and_schema_are_not_public_by_default(self):
+        client = TestClient(app)
+        self.assertEqual(client.get("/api/docs").status_code, 404)
+        self.assertEqual(client.get("/openapi.json").status_code, 404)
+        self.assertEqual(client.get("/redoc").status_code, 404)
+
+    def test_favicon_is_a_real_icon(self):
+        response = TestClient(app).get("/favicon.ico")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("image/svg+xml", response.headers.get("content-type", ""))
+        self.assertIn("<svg", response.text)
 
     def test_health_endpoint_does_not_expose_platform_credentials(self):
         response = TestClient(app).get("/health")

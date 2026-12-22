@@ -1,46 +1,4 @@
-/* HT STUDIO — Live Publish Now, Schedule Mode Toggle & Global Toast/Wait Feedback */
-.ht-toast-stack {
-  position: fixed;
-  top: calc(74px + env(safe-area-inset-top));
-  left: 14px;
-  right: 14px;
-  z-index: 9999;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  pointer-events: none;
-  max-width: 460px;
-  margin-inline: auto;
-}
-.ht-toast {
-  pointer-events: auto;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: rgba(15, 23, 38, 0.96);
-  border: 1px solid rgba(212, 160, 23, 0.45);
-  color: #f8fafc;
-  font-size: 13px;
-  font-weight: 700;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(8px);
-}
-.ht-toast.is-success { border-color: rgba(34, 197, 94, 0.6); color: #dcfce7; }
-.ht-toast.is-error   { border-color: rgba(239, 68, 68, 0.65); color: #fee2e2; }
-.ht-toast.is-loading { border-color: rgba(212, 160, 23, 0.75); color: #fef3c7; }
-.ht-spinner {
-  width: 16px;
-  height: 16px;
-  border: 2px solid rgba(255, 255, 255, 0.2);
-  border-top-color: #d8a956;
-  border-radius: 50%;
-  flex: 0 0 auto;
-  animation: ht-spin 0.8s linear infinite;
-}
-@keyframes ht-spin { to { transform: rotate(360deg); } }
-
+/* HT STUDIO — owner-confirmed Publish Now card (notifications live in studio_ux_v2.css) */
 .ht-live-card {
   margin-top: 18px;
   padding: 16px;
@@ -151,3 +109,52 @@
 .ht-live-result-item.published { border-color: rgba(34, 197, 94, 0.55); background: rgba(34, 197, 94, 0.08); }
 .ht-live-result-item.failed    { border-color: rgba(239, 68, 68, 0.55); background: rgba(239, 68, 68, 0.08); }
 .ht-live-result-item a { color: #fde68a; font-weight: 700; text-decoration: underline; }
+.ht-live-result-item.notice    { border-color: rgba(234, 179, 8, 0.5); background: rgba(234, 179, 8, 0.08); color: #fde68a; }
+.ht-live-result-item strong { color: #f8fafc; }
+
+/* Editor bridge, notes and helper text */
+.ht-live-card [hidden] { display: none !important; }
+.ht-live-bridge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.ht-live-follow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #e2e8f0;
+  cursor: pointer;
+}
+.ht-live-note {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(234, 179, 8, 0.5);
+  background: rgba(234, 179, 8, 0.08);
+  color: #fde68a;
+  font-size: 12.5px;
+  line-height: 1.8;
+}
+.ht-live-note p { margin: 0; }
+.ht-live-note p + p { margin-top: 4px; }
+.ht-live-hint { margin: 0 0 10px; font-size: 12.5px; line-height: 1.8; color: #cbd5e1; }
+.ht-live-count { font-size: 11.5px; color: #94a3b8; }
+.ht-live-release { align-self: flex-start; }
+.ht-timing-btn:focus-visible,
+.ht-live-submit:focus-visible,
+.ht-platform-check:focus-within,
+.ht-live-follow:focus-within { outline: 2px solid #f5d38b; outline-offset: 2px; }
+
+/* The dashboard's global input rule (full width, LTR) must not apply to this card's
+   checkboxes or to its Arabic text fields. */
+.ht-live-card input[type="checkbox"] { width: auto; flex: 0 0 auto; margin: 0; padding: 0; accent-color: #d8a956; }
+.ht-live-field input[type="text"],
+.ht-live-field textarea { direction: rtl; text-align: start; unicode-bidi: plaintext; }
+.ht-live-follow,
+.ht-live-confirm { line-height: 1.6; }

@@ -6,10 +6,11 @@ or log messages.
 """
 from __future__ import annotations
 
-import re
 from typing import Any, Callable
 
 import httpx
+
+from .meta_graph import is_valid_graph_version
 
 YOUTUBE_CHANNELS_URL = "https://youtube.googleapis.com/youtube/v3/channels"
 META_GRAPH_BASE = "https://graph.facebook.com"
@@ -110,7 +111,7 @@ async def verify_meta_assets(
     """
     if not isinstance(access_token, str) or not access_token.strip():
         raise ValueError("A non-empty access token is required.")
-    if not re.fullmatch(r"v\d+\.\d+", graph_version or ""):
+    if not is_valid_graph_version(graph_version):
         raise ValueError("A valid Meta Graph API version is required.")
 
     async def request(http: httpx.AsyncClient) -> dict[str, Any]:
@@ -213,7 +214,7 @@ async def verify_instagram_unified_assets(
     """
     if not isinstance(access_token, str) or not access_token.strip():
         raise ValueError("A non-empty access token is required.")
-    if not re.fullmatch(r"v[0-9]+[.][0-9]+", graph_version or ""):
+    if not is_valid_graph_version(graph_version):
         raise ValueError("A valid Meta Graph API version is required.")
 
     async def request(http: httpx.AsyncClient) -> dict[str, Any]:
@@ -280,7 +281,7 @@ async def _verify_meta_object_identity(
     """Verify one known Meta object with exactly one read-only Graph request."""
     if not isinstance(access_token, str) or not access_token.strip():
         raise ValueError("A non-empty access token is required.")
-    if not re.fullmatch(r"v\d+\.\d+", graph_version or ""):
+    if not is_valid_graph_version(graph_version):
         raise ValueError("A valid Meta Graph API version is required.")
     if not isinstance(object_id, str) or not object_id.strip():
         raise ValueError("A non-empty Meta object ID is required.")

@@ -23,13 +23,9 @@ from uuid import UUID
 
 import httpx
 
-from .oauth_providers import load_provider_config
+from .meta_graph import configured_graph_version
 from .token_vault import TokenVault
-from .youtube_auth import (
-    YouTubeTokenRefreshError,
-    is_token_expiring,
-    refresh_youtube_access_token,
-)
+from .youtube_auth import YouTubeTokenRefreshError, ensure_fresh_youtube_access_token
 from workers.publishers.youtube_publisher import YouTubePublishError, YouTubePublisher
 
 logger = logging.getLogger(__name__)
@@ -38,7 +34,6 @@ ALLOWED_PLATFORMS = frozenset({"youtube", "facebook", "instagram"})
 ALLOWED_YOUTUBE_PRIVACY = frozenset({"private", "unlisted", "public"})
 ALLOWED_FB_TYPES = frozenset({"text", "photo", "video", "reel"})
 ALLOWED_IG_TYPES = frozenset({"image", "reel", "video"})
-DEFAULT_GRAPH_VERSION = "v21.0"
 DEFAULT_MEDIA_BUCKET = "studio-media"
 APPROVED_META_ACCOUNT_IDS = {
     "facebook": "1626432154290530",
@@ -192,8 +187,15 @@ def verify_owner_authorized(
 
 
 def _graph_version() -> str:
-    ver = (os.getenv("META_GRAPH_VERSION") or DEFAULT_GRAPH_VERSION).strip()
-    return ver if ver.startswith("v") else f"v{ver}"
+    """Return the configured Graph API version; fail closed instead of guessing one."""
+    version = configured_graph_version()
+    if version is None:
+        raise LivePublishError(
+            "meta_graph_version_missing",
+            "إصدار Meta Graph API غير مضبوط على الخادم؛ لم يبدأ النشر.",
+            status_code=503,
+        )
+    return version
 
 
 def _media_bucket() -> str:
@@ -750,6 +752,11 @@ async def execute_live_publish_now(
     if yt_privacy not in ALLOWED_YOUTUBE_PRIVACY:
         raise LivePublishError("invalid_youtube_privacy", "خصوصية YouTube يجب أن تكون private أو unlisted أو public.")
 
+    if any(platform in ("facebook", "instagram") for platform in normalized_platforms):
+        # Resolve the Graph API version before reserving the idempotency key or
+        # touching storage, so a server misconfiguration never burns a publish attempt.
+        _graph_version()
+
     idem_key = _build_idempotency_key(
         owner_id=owner_id,
         platforms=normalized_platforms,
@@ -807,28 +814,16 @@ async def execute_live_publish_now(
         for platform in normalized_platforms:
             try:
                 account = _fetch_connected_account(supabase, owner_id, platform)
-                access_token = token_vault.decrypt(account["access_token_ciphertext"])
 
                 if platform == "youtube":
-                    if is_token_expiring(account.get("token_expires_at")):
-                        refresh_cipher = account.get("refresh_token_ciphertext")
-                        if not refresh_cipher:
-                            raise YouTubeTokenRefreshError("missing_refresh_token", "رمز تجديد YouTube غير متوفر.")
-                        yt_cfg = load_provider_config("youtube")
-                        refreshed = await refresh_youtube_access_token(
-                            yt_cfg,
-                            refresh_token=token_vault.decrypt(refresh_cipher),
-                            client=http,
-                        )
-                        access_token = refreshed["access_token"]
-                        supabase.table("platform_connections").update(
-                            {
-                                "access_token_ciphertext": token_vault.encrypt(access_token),
-                                "token_expires_at": refreshed["token_expires_at"],
-                                "last_error_code": None,
-                            }
-                        ).eq("id", account["id"]).eq("owner_user_id", owner_id).execute()
-
+                    access_token = await ensure_fresh_youtube_access_token(
+                        supabase=supabase,
+                        vault=token_vault,
+                        connection=account,
+                        owner_user_id=owner_id,
+                        client=http,
+                        require_refresh_token=True,
+                    )
                     publisher = YouTubePublisher(lambda tok=access_token: tok, execution_mode="live")
                     yt_res = await publisher.publish_video(
                         payload={
@@ -856,7 +851,7 @@ async def execute_live_publish_now(
                     results.append(
                         await _publish_facebook_live(
                             account=account,
-                            access_token=access_token,
+                            access_token=token_vault.decrypt(account["access_token_ciphertext"]),
                             post_type=facebook_post_type,
                             caption=caption,
                             media_url=media_url,
@@ -867,7 +862,7 @@ async def execute_live_publish_now(
                     results.append(
                         await _publish_instagram_live(
                             account=account,
-                            access_token=access_token,
+                            access_token=token_vault.decrypt(account["access_token_ciphertext"]),
                             post_type=instagram_post_type,
                             caption=caption,
                             media_url=media_url,
