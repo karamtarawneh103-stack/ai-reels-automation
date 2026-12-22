@@ -306,6 +306,44 @@ class LivePublishTests(unittest.TestCase):
         self.assertEqual(res["results"][0]["privacy_status"], "private")
 
 
+    def test_publish_now_duplicate_is_blocked_after_process_cache_loss(self):
+        sb = _make_fake_supabase({
+            "facebook": {
+                "id": "c1",
+                "external_account_id": "1626432154290530",
+                "access_token_ciphertext": "fbtok",
+            }
+        })
+        first_response = MagicMock(status_code=200)
+        first_response.json.return_value = {"id": "durable-post-1"}
+        first_http = MagicMock()
+        first_http.post = AsyncMock(return_value=first_response)
+        kwargs = dict(
+            supabase=sb,
+            owner_user_id=OWNER_ID,
+            platforms=["facebook"],
+            title="Durable idempotency",
+            caption="same request after restart",
+            facebook_post_type="text",
+            confirm_live=True,
+            allowed_owner_ids=[OWNER_ID],
+            vault=_FakeVault(),
+        )
+        first = asyncio.run(execute_live_publish_now(http_client=first_http, **kwargs))
+        self.assertEqual(first["status"], "published")
+        self.assertEqual(first_http.post.await_count, 1)
+
+        # A second call uses the same persistent Supabase ledger but a fresh HTTP
+        # client and a fresh invocation, simulating process memory loss/restart.
+        second_http = MagicMock()
+        second_http.post = AsyncMock()
+        second = asyncio.run(execute_live_publish_now(http_client=second_http, **kwargs))
+        self.assertTrue(second["duplicate_prevented"])
+        self.assertEqual(second["results"][0]["external_id"], "durable-post-1")
+        second_http.post.assert_not_awaited()
+
+
+
 class InstagramContainerReadinessTests(unittest.TestCase):
     @staticmethod
     def response(payload, status_code=200):
