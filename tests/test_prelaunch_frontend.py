@@ -76,7 +76,24 @@ class PrelaunchFrontendTests(unittest.TestCase):
         css = self.client.get("/static/css/live_publish.css").text
         self.assertNotIn(".ht-toast", css)
         self.assertNotIn(".ht-spinner", css)
-        self.assertIn('.ht-live-card input[type="checkbox"]', css)
+
+    def test_publish_now_is_a_panel_of_the_editor_without_its_own_fields(self):
+        js = self.client.get("/static/js/studio_live_publish.js").text
+        css = self.client.get("/static/css/live_publish.css").text
+        html = self.client.get("/").text
+        self.assertIn("const anchor = $('studioPreflightResult');", js)
+        self.assertIn("anchor.insertAdjacentElement('afterend', card);", js)
+        for duplicated in ("htLiveCaption", "htLiveTitle", "htLiveMediaId", "htPubYT", "htFbType", "htIgType",
+                           "htYtPrivacy", "htLiveConfirm", "htLiveFollowEditor", "<textarea", "<select"):
+            self.assertNotIn(duplicated, js)
+        for dead in (".ht-timing", ".ht-live-field", ".ht-platform-check", ".ht-live-follow", ".ht-live-confirm"):
+            self.assertNotIn(dead, css)
+        self.assertIn(".ht-live-summary", css)
+        self.assertIn(".ht-live-note.is-blocking", css)
+        self.assertIn("studio_live_publish.js?v=4", html)
+        self.assertIn("live_publish.css?v=3", html)
+        self.assertNotIn("النشر الحي المباشر", html)
+        self.assertNotIn("النشر الحي المباشر", self.client.get("/static/js/studio_composer.js").text)
 
 
 if __name__ == "__main__":

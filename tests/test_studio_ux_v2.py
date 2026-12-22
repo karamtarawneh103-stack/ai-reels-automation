@@ -28,7 +28,7 @@ class TestStudioUXV2(unittest.TestCase):
         self.assertIn('data-library-cols="2"', html)
         self.assertIn('data-library-cols="4"', html)
         self.assertIn("studio_nav_v2.js?v=2", html)
-        self.assertIn('<link rel="stylesheet" href="/static/css/app.css?v=44"><link rel="stylesheet" href="/static/css/live_publish.css?v=2">' + chr(10) + '<link rel="stylesheet" href="/static/css/studio_ux_v2.css?v=3"></head>', html)
+        self.assertIn('<link rel="stylesheet" href="/static/css/app.css?v=44"><link rel="stylesheet" href="/static/css/live_publish.css?v=3">' + chr(10) + '<link rel="stylesheet" href="/static/css/studio_ux_v2.css?v=3"></head>', html)
         self.assertNotIn("data-studio-section", html)
         self.assertIn('id="platformInfo"', html)
         self.assertIn("workspaceAliases={about:'platformInfo',contact:'platformInfo'}", app_source)

@@ -1,8 +1,10 @@
-/* HT STUDIO — owner-confirmed "Publish Now" card, bridged to the studio editor.
+/* HT STUDIO — "Publish Now" from the editor.
  *
- * - Authentication and requests go through HTStudioComposer.requestApi (one
- *   Supabase client for the whole dashboard).
- * - Fields follow the open draft until the owner edits the card by hand.
+ * There is one place to write a post: the editor. This panel sits under it and
+ * publishes exactly what the editor holds — each platform's own text, type and
+ * the selected media file — after one confirmation that lists what will go out.
+ *
+ * - Requests go through HTStudioComposer.requestApi (one Supabase client).
  * - Every publish intent carries its own idempotency key. A request whose
  *   outcome is unknown keeps its key, so pressing the button again asks the
  *   server for the recorded result instead of publishing twice.
@@ -11,12 +13,10 @@
   'use strict';
 
   const $ = (id) => document.getElementById(id);
-  const PLATFORM_INPUTS = { youtube: 'htPubYT', facebook: 'htPubFB', instagram: 'htPubIG' };
+
   const PLATFORM_LABELS = { youtube: 'YouTube', facebook: 'Facebook', instagram: 'Instagram' };
   const FB_TYPE_LABELS = { text: 'نص', photo: 'صورة', video: 'فيديو', reel: 'Reel' };
-  const IG_TYPE_LABELS = { reel: 'Reel', image: 'صورة' };
   const PRIVACY_LABELS = { private: 'خاص', unlisted: 'غير مدرج', public: 'عام' };
-
   // Server error codes (X-HT-Error-Code) raised before any platform request is made.
   const NOTHING_SENT_CODES = new Set([
     'idempotency_store_unavailable', 'meta_graph_version_missing', 'media_url_unavailable', 'media_download_failed',
@@ -41,11 +41,132 @@
   function reserveIdempotencyKey(pending, signature, createKey) {
     return pending && pending.signature === signature ? pending : { key: createKey(), signature };
   }
+
+  /* Turn the editor's snapshot into one Publish Now request.
+   * Returns { request, problems, notes, lines }:
+   *   problems — reasons the request must not be sent (shown; the button stays disabled);
+   *   notes    — things the editor holds that this path does not send;
+   *   lines    — one plain-language line per platform for the summary and the confirmation. */
+  function buildPublishRequest(snapshot, mediaItems, libraryReady) {
+    const payload = (snapshot && snapshot.payload) || {};
+    const variants = payload.variants || {};
+    const media = payload.media || {};
+    const master = String(payload.master_text || '').trim();
+    const targets = (Array.isArray(payload.target_platforms) ? payload.target_platforms : []).filter((p) => PLATFORM_LABELS[p]);
+    const assetId = typeof media.asset_id === 'string' ? media.asset_id : '';
+    const asset = (Array.isArray(mediaItems) ? mediaItems : []).find((item) => item.id === assetId) || null;
+    const problems = [];
+    const notes = [];
+    const lines = [];
+    const kindLabel = (kind) => (kind === 'video' ? 'فيديو' : 'صورة');
+    const needs = (label, kind) => {
+      if (assetId && !asset) return; // reported once below
+      if (!asset) problems.push(`${label} يحتاج ملف ${kindLabel(kind)} من مكتبة الوسائط.`);
+      else if (asset.media_type !== kind) problems.push(`${label} يحتاج ${kindLabel(kind)}، والوسيط المختار ${kindLabel(asset.media_type)}.`);
+    };
+    const excerpt = (text) => {
+      const flat = text.replace(/\s+/g, ' ').trim();
+      if (!flat) return 'بدون نص';
+      return `«${flat.length > 70 ? `${flat.slice(0, 69)}…` : flat}» (عدد الأحرف: ${text.length})`;
+    };
+    const request = {
+      platforms: targets.slice(),
+      title: '',
+      caption: master,
+      media_asset_id: asset ? asset.id : null,
+      youtube_privacy_status: 'private',
+      facebook_post_type: 'text',
+      instagram_post_type: 'reel',
+      confirm_live: true,
+    };
+
+    if (!targets.length) problems.push('اختر منصة واحدة على الأقل من «المنصات المستهدفة».');
+    if (assetId && !asset) {
+      problems.push(libraryReady === false
+        ? 'جارٍ تحميل مكتبة الوسائط…'
+        : 'وسيط المسودة غير موجود في مكتبة الوسائط الجاهزة؛ اختر ملفاً من المكتبة.');
+    }
+    if (!assetId && media.has_public_url) notes.push('رابط الوسيط العام لا يُستخدم في النشر الفوري؛ ارفع الملف إلى مكتبة الوسائط.');
+
+    if (targets.includes('youtube')) {
+      const youtube = variants.youtube || {};
+      const title = String(youtube.title || '').trim();
+      const description = String(youtube.description || master).trim();
+      const tags = (Array.isArray(youtube.tags) ? youtube.tags : []).map((tag) => String(tag).trim()).filter(Boolean);
+      const privacy = PRIVACY_LABELS[youtube.privacy_status] ? youtube.privacy_status : 'private';
+      if (!title) problems.push('اكتب عنوان فيديو YouTube.');
+      else if (title.length > 100) problems.push('عنوان YouTube يتجاوز 100 حرف.');
+      if (description.length > 5000) problems.push('وصف YouTube يتجاوز 5000 حرف.');
+      if (tags.reduce((total, tag) => total + tag.length, 0) > 500) problems.push('مجموع أطوال الكلمات المفتاحية لـYouTube يتجاوز 500 حرف.');
+      needs('YouTube', 'video');
+      request.title = title;
+      request.youtube_privacy_status = privacy;
+      request.youtube_description = description;
+      if (tags.length) request.youtube_tags = tags;
+      lines.push(`YouTube — فيديو ${PRIVACY_LABELS[privacy]} — العنوان «${title || '؟'}» — الوصف ${excerpt(description)}${tags.length ? ` — الكلمات المفتاحية: ${tags.length}` : ''}`);
+    }
+
+    if (targets.includes('facebook')) {
+      const facebook = variants.facebook || {};
+      const type = FB_TYPE_LABELS[facebook.post_type] ? facebook.post_type : 'text';
+      const message = String(facebook.message || master).trim();
+      if (type === 'text') {
+        if (!message) problems.push('المنشور النصي على Facebook يحتاج نصاً.');
+      } else {
+        needs(`Facebook (${FB_TYPE_LABELS[type]})`, type === 'photo' ? 'image' : 'video');
+      }
+      request.facebook_post_type = type;
+      request.facebook_message = message;
+      let linkNote = '';
+      if (facebook.link_url) {
+        if (type === 'text') {
+          request.facebook_link_url = String(facebook.link_url);
+          linkNote = ' — مع الرابط';
+        } else {
+          notes.push('رابط Facebook يُرفق بالمنشور النصي فقط؛ لن يُرسل مع هذا النوع.');
+        }
+      }
+      if (facebook.first_comment) notes.push('التعليق الأول لا يُضاف في النشر الفوري؛ أضفه يدوياً بعد النشر.');
+      lines.push(`Facebook — ${FB_TYPE_LABELS[type]} — ${excerpt(message)}${linkNote}`);
+    }
+
+    if (targets.includes('instagram')) {
+      const instagram = variants.instagram || {};
+      let caption = String(instagram.caption || master).trim();
+      const lower = caption.toLocaleLowerCase();
+      const extra = (Array.isArray(instagram.hashtags) ? instagram.hashtags : [])
+        .map((tag) => String(tag).trim().replace(/^#/, ''))
+        .filter((tag) => tag && !lower.includes(`#${tag.toLocaleLowerCase()}`));
+      if (extra.length) caption = `${caption}\n\n${extra.map((tag) => `#${tag}`).join(' ')}`.trim();
+      if (instagram.post_type === 'carousel') {
+        problems.push('Instagram Carousel غير مدعوم في النشر حالياً؛ اختر Reel أو صورة، أو أزل Instagram من المنصات.');
+        lines.push('Instagram — Carousel (غير مدعوم)');
+      } else {
+        const type = instagram.post_type === 'feed' && (!asset || asset.media_type === 'image') ? 'image' : 'reel';
+        needs(`Instagram (${type === 'image' ? 'صورة' : 'Reel'})`, type === 'image' ? 'image' : 'video');
+        if (instagram.post_type === 'feed' && type === 'reel') notes.push('فيديو Instagram يُنشر كـReel.');
+        if (caption.length > 2200) problems.push('نص Instagram مع الهاشتاغات يتجاوز 2200 حرف.');
+        request.instagram_post_type = type;
+        request.instagram_caption = caption;
+        lines.push(`Instagram — ${type === 'image' ? 'صورة' : 'Reel'} — ${excerpt(caption)}${extra.length ? ` — هاشتاغات مضافة: ${extra.length}` : ''}`);
+      }
+    }
+
+    if (!request.caption) {
+      request.caption = request.facebook_message || request.instagram_caption || request.youtube_description || '';
+    }
+    if (targets.length) {
+      lines.push(asset ? `الوسيط: ${asset.original_filename || 'ملف بدون اسم'} (${kindLabel(asset.media_type)})` : 'الوسيط: بدون وسائط');
+    }
+    return { request, problems, notes, lines };
+  }
   // end of publish decision helpers
 
   let mediaItems = [];
+  let libraryReady = false;
   // { key, signature }: kept while the outcome of the last request is unknown.
   let pendingPublish = null;
+  let publishing = false;
 
   function notify(message, type) {
     return typeof window.htNotify === 'function' ? window.htNotify(message, { type }) : null;
@@ -66,161 +187,39 @@
     return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
   }
 
-  function selectedPlatforms() {
-    return Object.keys(PLATFORM_INPUTS).filter((platform) => $(PLATFORM_INPUTS[platform]).checked);
+  function currentPlan() {
+    const composer = window.HTStudioComposer;
+    const snapshot = composer && typeof composer.snapshot === 'function' ? composer.snapshot() : null;
+    return buildPublishRequest(snapshot, mediaItems, libraryReady);
   }
 
-  function selectedMedia() {
-    const id = $('htLiveMediaId').value;
-    return mediaItems.find((item) => item.id === id) || null;
-  }
-
-  function setNotes(notes) {
-    const host = $('htLiveBridgeNote');
+  function fillList(host, items) {
+    const isSummary = host.tagName === 'UL';
     host.replaceChildren();
-    notes.forEach((text) => {
-      const line = document.createElement('p');
-      line.textContent = text;
+    items.forEach((text) => {
+      const line = document.createElement(isSummary ? 'li' : 'p');
+      const cut = isSummary ? text.indexOf(' — ') : -1;
+      if (cut > 0) {
+        // "Platform — details": the platform name leads the line in bold.
+        const name = document.createElement('strong');
+        name.textContent = text.slice(0, cut);
+        line.append(name, document.createTextNode(text.slice(cut)));
+      } else {
+        line.textContent = text;
+      }
       host.appendChild(line);
     });
-    host.hidden = notes.length === 0;
+    host.hidden = items.length === 0;
   }
 
-  function renderMediaOptions(keepValue) {
-    const select = $('htLiveMediaId');
-    const wanted = keepValue === undefined ? select.value : keepValue;
-    select.replaceChildren();
-    const none = document.createElement('option');
-    none.value = '';
-    none.textContent = mediaItems.length ? 'بدون وسائط (منشور نصي على Facebook فقط)' : 'لا توجد وسائط مرفوعة بعد';
-    select.appendChild(none);
-    mediaItems.forEach((item) => {
-      const option = document.createElement('option');
-      option.value = item.id;
-      option.textContent = `${item.original_filename || 'ملف بدون اسم'} (${item.media_type === 'video' ? 'فيديو' : 'صورة'})`;
-      select.appendChild(option);
-    });
-    select.value = mediaItems.some((item) => item.id === wanted) ? wanted : '';
-  }
-
-  /* Copy the open draft into the card. Publish Now sends one text and one media
-   * file to every selected platform, so anything the editor holds that this path
-   * cannot send is listed as a note instead of being dropped silently. */
-  function fillFromEditor() {
-    const composer = window.HTStudioComposer;
-    if (!composer || typeof composer.snapshot !== 'function') return;
-    const snapshot = composer.snapshot();
-    const payload = (snapshot && snapshot.payload) || {};
-    const variants = payload.variants || {};
-    const master = String(payload.master_text || '').trim();
-    let targets = (payload.target_platforms || []).filter((platform) => PLATFORM_INPUTS[platform]);
-    const notes = [];
-
-    const youtube = variants.youtube || {};
-    const facebook = variants.facebook || {};
-    const instagram = variants.instagram || {};
-    const media = payload.media || {};
-
-    if (targets.includes('instagram') && instagram.post_type === 'carousel') {
-      targets = targets.filter((platform) => platform !== 'instagram');
-      notes.push('Instagram Carousel غير مدعوم في النشر الفوري؛ أُزيل Instagram من التحديد.');
-    }
-    Object.keys(PLATFORM_INPUTS).forEach((platform) => {
-      $(PLATFORM_INPUTS[platform]).checked = targets.includes(platform);
-    });
-
-    const texts = {
-      youtube: String(youtube.description || master || '').trim(),
-      facebook: String(facebook.message || master || '').trim(),
-      instagram: String(instagram.caption || master || '').trim(),
-    };
-    const distinct = [...new Set(targets.map((platform) => texts[platform]).filter(Boolean))];
-    let caption = distinct.length === 1 ? distinct[0] : master || distinct[0] || '';
-    if (distinct.length > 1) {
-      notes.push('نصوص المنصات مختلفة في المحرر، والنشر الفوري يرسل نصاً واحداً لكل المنصات المحددة. راجع النص هنا، أو انشر كل منصة على حدة.');
-    }
-    const hashtags = Array.isArray(instagram.hashtags) ? instagram.hashtags.filter(Boolean) : [];
-    if (targets.includes('instagram') && hashtags.length) {
-      if (targets.length === 1) {
-        caption = `${caption}\n\n${hashtags.map((tag) => `#${String(tag).replace(/^#/, '')}`).join(' ')}`.trim();
-      } else {
-        notes.push('هاشتاغات Instagram الإضافية لا تُضاف عند النشر على أكثر من منصة؛ أضفها إلى النص إن أردتها.');
-      }
-    }
-    $('htLiveCaption').value = caption;
-    $('htLiveTitle').value = targets.includes('youtube') ? String(youtube.title || '') : '';
-
-    if (targets.includes('youtube') && PRIVACY_LABELS[youtube.privacy_status]) $('htYtPrivacy').value = youtube.privacy_status;
-    if (targets.includes('facebook') && FB_TYPE_LABELS[facebook.post_type]) $('htFbType').value = facebook.post_type;
-    if (targets.includes('instagram')) {
-      if (instagram.post_type === 'feed' && media.media_type === 'image') {
-        $('htIgType').value = 'image';
-      } else {
-        $('htIgType').value = 'reel';
-        if (instagram.post_type === 'feed' && media.media_type === 'video') {
-          notes.push('فيديو Instagram يُنشر كـReel في النشر الفوري.');
-        }
-      }
-    }
-
-    const assetId = typeof media.asset_id === 'string' ? media.asset_id : '';
-    renderMediaOptions(assetId);
-    if (assetId && $('htLiveMediaId').value !== assetId) {
-      notes.push('وسيط المسودة غير موجود في مكتبة الوسائط الجاهزة؛ اختر ملفاً من القائمة.');
-    }
-    if (targets.includes('facebook') && (facebook.link_url || facebook.first_comment)) {
-      notes.push('رابط Facebook والتعليق الأول لا يُرسلان في النشر الفوري.');
-    }
-    if (targets.includes('youtube') && Array.isArray(youtube.tags) && youtube.tags.length) {
-      notes.push('الكلمات المفتاحية لـYouTube لا تُرسل في النشر الفوري.');
-    }
-    setNotes(notes);
-    updateCaptionCount();
-  }
-
-  function updateCaptionCount() {
-    $('htLiveCaptionCount').textContent = String($('htLiveCaption').value.trim().length);
-  }
-
-  /* Checks that would otherwise only fail on one platform after another one
-   * has already published. Returns a list of Arabic problems; empty means go. */
-  function validateSelection(platforms) {
-    const problems = [];
-    const media = selectedMedia();
-    const caption = $('htLiveCaption').value.trim();
-    const fbType = $('htFbType').value;
-    const igType = $('htIgType').value;
-    const needs = (label, kind) => {
-      if (!media) problems.push(`${label} يحتاج ${kind === 'video' ? 'ملف فيديو' : 'ملف صورة'}؛ اختر وسيطاً من القائمة.`);
-      else if (media.media_type !== kind) problems.push(`${label} يحتاج ${kind === 'video' ? 'فيديو' : 'صورة'}، والوسيط المختار ${media.media_type === 'video' ? 'فيديو' : 'صورة'}.`);
-    };
-    if (platforms.includes('youtube')) needs('YouTube', 'video');
-    if (platforms.includes('facebook')) {
-      if (fbType === 'text') {
-        if (!caption) problems.push('المنشور النصي على Facebook يحتاج نصاً.');
-      } else {
-        needs(`Facebook (${FB_TYPE_LABELS[fbType]})`, fbType === 'photo' ? 'image' : 'video');
-      }
-    }
-    if (platforms.includes('instagram')) needs(`Instagram (${IG_TYPE_LABELS[igType]})`, igType === 'image' ? 'image' : 'video');
-    return problems;
-  }
-
-  function describePublish(platforms) {
-    const parts = platforms.map((platform) => {
-      if (platform === 'youtube') return `YouTube (${PRIVACY_LABELS[$('htYtPrivacy').value]})`;
-      if (platform === 'facebook') return `Facebook (${FB_TYPE_LABELS[$('htFbType').value]})`;
-      return `Instagram (${IG_TYPE_LABELS[$('htIgType').value]})`;
-    });
-    const media = selectedMedia();
-    const caption = $('htLiveCaption').value.trim();
-    const excerpt = caption.length > 140 ? `${caption.slice(0, 139)}…` : caption;
-    return [
-      `سيُنشر الآن فعلياً على: ${parts.join('، ')}.`,
-      `الوسيط: ${media ? media.original_filename || 'ملف بدون اسم' : 'بدون وسائط'}`,
-      `النص: ${excerpt || '(بدون نص)'}`,
-      'لا يمكن التراجع عن النشر من هذه اللوحة.',
-    ].join('\n');
+  /* Keep the summary in step with the editor, so the owner sees what the button would send. */
+  function refresh() {
+    if (!$('htLivePublishCard')) return;
+    const plan = currentPlan();
+    fillList($('htLiveSummary'), plan.lines);
+    fillList($('htLiveProblems'), plan.problems);
+    fillList($('htLiveBridgeNote'), plan.notes);
+    $('htLivePublishBtn').disabled = publishing || plan.problems.length > 0;
   }
 
   function resultLine(text, className) {
@@ -254,9 +253,22 @@
     });
   }
 
+  /* After a partial result the platforms that already published leave the editor's
+   * targets, so a second press cannot publish to them again. */
+  function untargetPublished(results) {
+    (Array.isArray(results) ? results : []).forEach((row) => {
+      if (row.status !== 'published' || !PLATFORM_LABELS[row.platform]) return;
+      const input = document.querySelector(`input[name="studioPlatform"][value="${row.platform}"]`);
+      if (input && input.checked) {
+        input.checked = false;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
+  }
+
   /* The server recorded this request but no result reached the browser (restart,
    * timeout, or the first attempt is still running). Never auto-retry: the owner
-   * checks the platforms, then explicitly releases the card for a new request. */
+   * checks the platforms, then explicitly releases the panel for a new request. */
   function renderInFlight(message) {
     const box = $('htLiveResults');
     box.replaceChildren();
@@ -276,40 +288,33 @@
       );
       if (accepted !== true) return;
       pendingPublish = null;
-      box.replaceChildren(resultLine('أُفرج عن الطلب السابق. فعّل مربع التأكيد واضغط «نشر الآن» لإرسال طلب جديد.', 'notice'));
+      box.replaceChildren(resultLine('أُفرج عن الطلب السابق. اضغط «نشر الآن» لإرسال طلب جديد.', 'notice'));
     });
     box.appendChild(release);
   }
 
   async function publishNow() {
-    const button = $('htLivePublishBtn');
-    const platforms = selectedPlatforms();
-    if (!platforms.length) { notify('اختر منصة واحدة على الأقل.', 'error'); return; }
-    if (!$('htLiveConfirm').checked) { notify('فعّل مربع التأكيد قبل النشر الحي.', 'error'); return; }
-    const problems = validateSelection(platforms);
-    if (problems.length) { notify(problems.join('\n'), 'error'); return; }
+    if (publishing) return;
     const composer = window.HTStudioComposer;
     if (!composer || typeof composer.requestApi !== 'function') { notify('واجهة الاستوديو غير جاهزة بعد؛ أعد تحميل الصفحة.', 'error'); return; }
+    const plan = currentPlan();
+    if (plan.problems.length) { notify(plan.problems.join('\n'), 'error'); refresh(); return; }
 
-    const accepted = typeof window.htConfirm === 'function' && await window.htConfirm(describePublish(platforms), {
+    const summary = ['سيُنشر الآن فعلياً:', ...plan.lines.map((line) => `• ${line}`)];
+    if (plan.notes.length) summary.push('', ...plan.notes.map((note) => `تنبيه: ${note}`));
+    summary.push('', 'لا يمكن التراجع عن النشر من هذه اللوحة.');
+    const accepted = typeof window.htConfirm === 'function' && await window.htConfirm(summary.join('\n'), {
       title: 'تأكيد النشر الحي', confirmText: 'نشر الآن', cancelText: 'تراجع', danger: true,
     });
     if (accepted !== true) return;
 
-    const request = {
-      platforms,
-      title: $('htLiveTitle').value.trim(),
-      caption: $('htLiveCaption').value.trim(),
-      media_asset_id: $('htLiveMediaId').value || null,
-      youtube_privacy_status: $('htYtPrivacy').value,
-      facebook_post_type: $('htFbType').value,
-      instagram_post_type: $('htIgType').value,
-      confirm_live: true,
-    };
+    // What was confirmed is what is sent, even if the editor changed while the dialog was open.
+    const request = plan.request;
     const signature = JSON.stringify(request);
     pendingPublish = reserveIdempotencyKey(pendingPublish, signature, newIdempotencyKey);
 
-    button.disabled = true;
+    publishing = true;
+    $('htLivePublishBtn').disabled = true;
     const notice = loadingNotice('جارٍ النشر الحي على المنصات المحددة… قد يستغرق الفيديو دقيقة أو أكثر.');
     try {
       const data = await composer.requestApi('/api/v1/studio/publish-now', {
@@ -321,11 +326,8 @@
       if (data.status === 'published') {
         notice.update('تم النشر بنجاح على جميع المنصات المحددة ✓', 'success', 6000);
       } else if (data.status === 'partial') {
-        (data.results || []).forEach((row) => {
-          if (row.status === 'published' && PLATFORM_INPUTS[row.platform]) $(PLATFORM_INPUTS[row.platform]).checked = false;
-        });
-        $('htLiveFollowEditor').checked = false;
-        notice.update('نُشر جزئياً. أُزيل تحديد المنصات التي نُشر عليها؛ راجع السبب ثم أعد المحاولة للمنصات المتبقية فقط.', 'warning', 9000);
+        untargetPublished(data.results);
+        notice.update('نُشر جزئياً. أُزيلت من «المنصات المستهدفة» المنصات التي نُشر عليها؛ راجع السبب ثم أعد المحاولة للمتبقية فقط.', 'warning', 9000);
       } else {
         notice.update('لم يكتمل النشر — راجع رسالة كل منصة بالأسفل.', 'error', 8000);
       }
@@ -348,19 +350,19 @@
         const lost = error instanceof TypeError || status >= 500;
         $('htLiveResults').replaceChildren(
           resultLine(lost ? 'انقطع الاتصال قبل وصول النتيجة، وقد يكون النشر تم فعلاً.' : message, 'failed'),
-          resultLine('لا تغيّر شيئاً في هذه البطاقة: فعّل مربع التأكيد واضغط «نشر الآن» مرة أخرى، فيستعلم الخادم عن نتيجة الطلب نفسه دون نشر مكرر.', 'notice')
+          resultLine('لا تغيّر شيئاً في المحرر: اضغط «نشر الآن» مرة أخرى، فيستعلم الخادم عن نتيجة الطلب نفسه دون نشر مكرر.', 'notice')
         );
         notice.update(lost ? 'لم تصل نتيجة النشر — أعد الضغط للاستعلام عنها بأمان.' : message, 'warning', 9000);
       }
     } finally {
-      $('htLiveConfirm').checked = false;
-      button.disabled = false;
+      publishing = false;
+      refresh();
     }
   }
 
-  function mountLivePublishCard() {
+  function mountPublishPanel() {
     if ($('htLivePublishCard')) return;
-    const anchor = $('studio');
+    const anchor = $('studioPreflightResult');
     if (!anchor) return;
 
     const card = document.createElement('section');
@@ -369,128 +371,31 @@
     card.setAttribute('aria-labelledby', 'htLiveHeading');
     card.innerHTML = `
       <div class="ht-live-head">
-        <h3 id="htLiveHeading">النشر الحي المباشر</h3>
+        <h3 id="htLiveHeading">نشر الآن</h3>
         <span class="ht-live-badge">نشر فعلي بتأكيدك</span>
       </div>
-
-      <div class="ht-timing-toggle">
-        <button type="button" class="ht-timing-btn active" data-timing="now" aria-pressed="true">نشر الآن فوراً</button>
-        <button type="button" class="ht-timing-btn" data-timing="schedule" aria-pressed="false">جدولة لوقت لاحق</button>
-      </div>
-
-      <p id="htScheduleHint" class="ht-live-hint" hidden>
-        الجدولة تتم من المحرر أعلاه: احفظ المسودة بموعدها وافحص جاهزيتها، ثم اطلب الموافقة من «التقويم» واعتمدها من «العمليات». تُنفَّذ في أوقات برنامج النشر المفعّل في «التقويم».
-      </p>
-
-      <div id="htPublishNowFields">
-        <div class="ht-live-bridge">
-          <label class="ht-live-follow"><input type="checkbox" id="htLiveFollowEditor" checked> مطابقة المسودة المفتوحة في المحرر تلقائياً</label>
-          <button type="button" class="secondary" id="htLiveFillFromEditor">تعبئة من المحرر الآن</button>
-        </div>
-        <div id="htLiveBridgeNote" class="ht-live-note" role="status" aria-live="polite" hidden></div>
-
-        <div class="ht-live-grid" role="group" aria-label="المنصات المستهدفة بالنشر الفوري">
-          <label class="ht-platform-check"><input type="checkbox" id="htPubYT"> YouTube</label>
-          <label class="ht-platform-check"><input type="checkbox" id="htPubFB"> Facebook</label>
-          <label class="ht-platform-check"><input type="checkbox" id="htPubIG"> Instagram</label>
-        </div>
-
-        <div class="ht-live-field">
-          <label for="htLiveTitle">عنوان الفيديو (YouTube)</label>
-          <input id="htLiveTitle" type="text" maxlength="100" placeholder="عنوان الفيديو كما سيظهر على YouTube">
-        </div>
-
-        <div class="ht-live-field">
-          <label for="htLiveCaption">النص / الوصف (يُرسل لكل المنصات المحددة)</label>
-          <textarea id="htLiveCaption" rows="4" placeholder="اكتب نص المنشور هنا…"></textarea>
-          <span class="ht-live-count"><span id="htLiveCaptionCount">0</span> حرف · حد Instagram 2200</span>
-        </div>
-
-        <div class="ht-live-grid">
-          <div class="ht-live-field">
-            <label for="htYtPrivacy">خصوصية YouTube</label>
-            <select id="htYtPrivacy">
-              <option value="private" selected>خاص (موصى به للتجربة)</option>
-              <option value="unlisted">غير مدرج</option>
-              <option value="public">عام</option>
-            </select>
-          </div>
-          <div class="ht-live-field">
-            <label for="htFbType">نوع منشور Facebook</label>
-            <select id="htFbType">
-              <option value="text" selected>نص فقط</option>
-              <option value="photo">صورة</option>
-              <option value="video">فيديو</option>
-              <option value="reel">Reel</option>
-            </select>
-          </div>
-          <div class="ht-live-field">
-            <label for="htIgType">نوع منشور Instagram</label>
-            <select id="htIgType">
-              <option value="reel" selected>Reel</option>
-              <option value="image">صورة</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="ht-live-field">
-          <label for="htLiveMediaId">ملف الوسائط (من مكتبة الوسائط في المحرر)</label>
-          <select id="htLiveMediaId"><option value="">جارٍ تحميل مكتبة الوسائط…</option></select>
-        </div>
-
-        <label class="ht-live-confirm">
-          <input type="checkbox" id="htLiveConfirm">
-          أؤكد رغبتي في النشر الحي الفوري على المنصات المحددة أعلاه.
-        </label>
-
-        <button type="button" class="ht-live-submit" id="htLivePublishBtn">نشر الآن مباشرةً</button>
-      </div>
-
+      <p class="ht-live-hint">يُنشر ما في المحرر أعلاه كما هو: نص كل منصة ونوعها والوسيط المختار. للجدولة احفظ المسودة بموعدها وافحص جاهزيتها، ثم اطلب الموافقة من «التقويم».</p>
+      <ul id="htLiveSummary" class="ht-live-summary" aria-label="ما سيُنشر" hidden></ul>
+      <div id="htLiveProblems" class="ht-live-note is-blocking" role="status" aria-live="polite" hidden></div>
+      <div id="htLiveBridgeNote" class="ht-live-note" role="status" aria-live="polite" hidden></div>
+      <button type="button" class="ht-live-submit" id="htLivePublishBtn" disabled>نشر الآن</button>
       <div class="ht-live-results" id="htLiveResults" role="status" aria-live="polite"></div>
     `;
-    anchor.appendChild(card);
+    anchor.insertAdjacentElement('afterend', card);
 
-    card.querySelectorAll('.ht-timing-btn').forEach((button) => {
-      button.addEventListener('click', () => {
-        const isNow = button.dataset.timing === 'now';
-        card.querySelectorAll('.ht-timing-btn').forEach((other) => {
-          other.classList.toggle('active', other === button);
-          other.setAttribute('aria-pressed', String(other === button));
-        });
-        $('htPublishNowFields').hidden = !isNow;
-        $('htScheduleHint').hidden = isNow;
-      });
-    });
-
-    // A manual edit means the owner has taken over the card: stop following the editor.
-    const fields = $('htPublishNowFields');
-    const manualEdit = (event) => {
-      const id = event.target && event.target.id;
-      if (id === 'htLiveFollowEditor' || id === 'htLiveConfirm') return;
-      $('htLiveFollowEditor').checked = false;
-      if (id === 'htLiveCaption') updateCaptionCount();
-    };
-    fields.addEventListener('input', manualEdit);
-    fields.addEventListener('change', manualEdit);
-
-    $('htLiveFollowEditor').addEventListener('change', (event) => { if (event.target.checked) fillFromEditor(); });
-    $('htLiveFillFromEditor').addEventListener('click', () => { $('htLiveFollowEditor').checked = true; fillFromEditor(); });
     $('htLivePublishBtn').addEventListener('click', publishNow);
-
-    document.addEventListener('htstudio:composer-change', () => { if ($('htLiveFollowEditor').checked) fillFromEditor(); });
+    document.addEventListener('htstudio:composer-change', refresh);
     document.addEventListener('htstudio:media-library', (event) => {
       mediaItems = Array.isArray(event.detail && event.detail.items) ? event.detail.items : [];
-      renderMediaOptions();
-      if ($('htLiveFollowEditor').checked) fillFromEditor();
+      libraryReady = true;
+      refresh();
     });
-
-    renderMediaOptions();
-    fillFromEditor();
+    refresh();
   }
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', mountLivePublishCard);
+    document.addEventListener('DOMContentLoaded', mountPublishPanel);
   } else {
-    mountLivePublishCard();
+    mountPublishPanel();
   }
 })();

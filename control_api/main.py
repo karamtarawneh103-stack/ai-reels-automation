@@ -1263,6 +1263,19 @@ async def studio_publish_now(
     user, supabase = context
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="بيانات الطلب غير صالحة.")
+    # Optional per-platform copies from the editor; each falls back to ``caption``.
+    platform_texts = {
+        platform: value
+        for platform, value in (
+            ("youtube", payload.get("youtube_description")),
+            ("facebook", payload.get("facebook_message")),
+            ("instagram", payload.get("instagram_caption")),
+        )
+        if isinstance(value, str) and value.strip()
+    }
+    raw_tags = payload.get("youtube_tags")
+    youtube_tags = [tag for tag in raw_tags if isinstance(tag, str)] if isinstance(raw_tags, list) else []
+    raw_link = payload.get("facebook_link_url")
     try:
         return await execute_live_publish_now(
             supabase=supabase,
@@ -1270,6 +1283,9 @@ async def studio_publish_now(
             platforms=payload.get("platforms") or [],
             title=str(payload.get("title") or ""),
             caption=str(payload.get("caption") or ""),
+            platform_texts=platform_texts,
+            youtube_tags=youtube_tags,
+            facebook_link_url=raw_link if isinstance(raw_link, str) and raw_link.strip() else None,
             media_asset_id=payload.get("media_asset_id") or None,
             facebook_post_type=str(payload.get("facebook_post_type") or "video"),
             instagram_post_type=str(payload.get("instagram_post_type") or "reel"),

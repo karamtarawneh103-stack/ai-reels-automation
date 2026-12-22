@@ -6,7 +6,7 @@ import os
 import re
 import shutil
 from datetime import date, datetime, time, timedelta, timezone
-from typing import Callable, Mapping, Protocol, Sequence
+from typing import Any, Callable, Mapping, Protocol, Sequence
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -39,6 +39,55 @@ PUBLISH_TARGETS = frozenset({
 })
 SUPPORTED_TARGETS = ALLOWED_TARGET_KEYS
 ERROR_CODE_PATTERN = re.compile(r"^[a-z0-9_.:-]{1,64}$")
+
+# GitHub delivers scheduled workflow runs late, often by hours, so a slot is not
+# lost when no run lands right on it: the first run that arrives within the
+# catch-up time, on the same local day, still handles it. Each slot is handled
+# once per schedule (see _slot_pending).
+DISPATCH_EARLY_SECONDS = 25 * 60
+MAX_CATCH_UP_SECONDS = 6 * 60 * 60  # hard ceiling; enqueue_scheduled_studio_job enforces the same value
+CATCH_UP_ENV = "HT_STUDIO_CATCH_UP_MINUTES"
+
+
+def catch_up_seconds(raw_value: str | None = None) -> int:
+    """How long after its time a missed slot is still run (25 minutes to 6 hours)."""
+    raw = os.getenv(CATCH_UP_ENV, "") if raw_value is None else raw_value
+    try:
+        seconds = int(str(raw).strip()) * 60
+    except (TypeError, ValueError):
+        return MAX_CATCH_UP_SECONDS
+    return max(DISPATCH_EARLY_SECONDS, min(MAX_CATCH_UP_SECONDS, seconds))
+
+
+def _within_dispatch_window(delta_seconds: float, allow_manual_window_override: bool = False) -> bool:
+    # delta_seconds is "now minus the slot's start".
+    if allow_manual_window_override:
+        return delta_seconds >= 0
+    return -DISPATCH_EARLY_SECONDS <= delta_seconds <= catch_up_seconds()
+
+
+def _aware_utc(value: object) -> datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        return None
+    return parsed.astimezone(timezone.utc)
+
+
+def _slot_pending(row: Mapping[str, object], slot_start: datetime) -> bool:
+    """False once this schedule has handled the slot, or when the slot is older than
+    the schedule's own next-run pointer (the schedule was saved after the slot passed)."""
+    last_run = _aware_utc(row.get("last_run_at"))
+    if last_run is not None and last_run >= slot_start:
+        return False
+    next_run = _aware_utc(row.get("next_run_at"))
+    if next_run is not None and slot_start < next_run - timedelta(seconds=1):
+        return False
+    return True
 
 
 class WorkerRepository(Protocol):
@@ -111,8 +160,10 @@ def _due_schedules(
     weekday: int,
     target_key: str | None = None,
     execution_mode: str = "dry_run",
+    pending_on: date | None = None,
 ) -> dict[str, dict]:
-    # Return only this owner's enabled DRY_RUN schedules due in a stored slot.
+    # Return only this owner's enabled schedules due in a stored slot. With
+    # pending_on, schedules that already handled that day's slot are left out.
     if not owner_user_id or not isinstance(schedule_rows, Sequence):
         return {}
     matches: dict[str, dict] = {}
@@ -151,6 +202,13 @@ def _due_schedules(
         )
         if not due:
             continue
+        if pending_on is not None:
+            try:
+                slot_start = datetime.combine(pending_on, time.fromisoformat(local_time), tzinfo=AMMAN)
+            except (TypeError, ValueError):
+                continue
+            if not _slot_pending(row, slot_start):
+                continue
         if target in matches:
             raise WorkerSafetyError("duplicate_schedule")
         matches[str(target)] = row
@@ -191,11 +249,7 @@ def check_gate(
             raise ValueError
         slot_start = datetime.combine(local.date(), parsed_slot, tzinfo=AMMAN)
         delta_seconds = (local - slot_start).total_seconds()
-        within_dispatch_window = (
-            delta_seconds >= 0
-            if allow_manual_window_override
-            else abs(delta_seconds) <= 25 * 60
-        )
+        within_dispatch_window = _within_dispatch_window(delta_seconds, allow_manual_window_override)
     except (TypeError, ValueError):
         within_dispatch_window = False
     owner_id = (
@@ -207,6 +261,7 @@ def check_gate(
         _due_schedules(
             schedule_rows, owner_id, selected_slot, local.weekday(), target_key,
             execution_mode=execution_mode,
+            pending_on=None if allow_manual_window_override else local.date(),
         )
         if within_dispatch_window else {}
     )
@@ -618,7 +673,7 @@ def run_slot(
         if allow_manual_window_override:
             if os.getenv("GITHUB_EVENT_NAME") != "workflow_dispatch" or delta_seconds < 0:
                 raise ValueError
-        elif abs(delta_seconds) > 25 * 60:
+        elif not _within_dispatch_window(delta_seconds):
             raise ValueError
     except (TypeError, ValueError):
         raise WorkerSafetyError("invalid_schedule_timestamp") from None
@@ -675,6 +730,7 @@ def run_slot(
             day.weekday(),
             target_key,
             execution_mode=execution_mode,
+            pending_on=None if allow_manual_window_override else day,
         )
     except WorkerSafetyError as error:
         return [{"status": "failed", "error_code": error.error_code}]
@@ -812,30 +868,13 @@ def _candidate_due_slots(
         if not isinstance(raw_slots, list):
             continue
         next_run_raw = row.get("next_run_at")
-        if isinstance(next_run_raw, str) and next_run_raw.strip() and not allow_manual_window_override:
-            try:
-                next_run = datetime.fromisoformat(next_run_raw.replace("Z", "+00:00"))
-                if next_run.tzinfo is None:
-                    continue
-                next_run_utc = next_run.astimezone(timezone.utc)
-                elapsed = (now.astimezone(timezone.utc) - next_run_utc).total_seconds()
-                if elapsed < 0 or elapsed > 25 * 60:
-                    continue
-                next_local = next_run_utc.astimezone(AMMAN)
-                if next_local.date() != local.date():
-                    continue
-                expected_time = next_local.strftime("%H:%M")
-                if any(
-                    isinstance(item, Mapping)
-                    and item.get("local_time") == expected_time
-                    and isinstance(item.get("weekdays"), list)
-                    and next_local.weekday() in item["weekdays"]
-                    for item in raw_slots
-                ):
-                    slots.add(expected_time)
-                continue
-            except (TypeError, ValueError, OverflowError):
-                continue
+        has_pointer = isinstance(next_run_raw, str) and bool(next_run_raw.strip())
+        if has_pointer and not allow_manual_window_override and _aware_utc(next_run_raw) is None:
+            continue
+        # A schedule with a stored next-run pointer never starts a slot early; only
+        # rows without one keep the tolerance for scheduler jitter.
+        earliest = 0 if has_pointer else -DISPATCH_EARLY_SECONDS
+        latest: tuple[datetime, str] | None = None
         for item in raw_slots:
             if not isinstance(item, Mapping):
                 continue
@@ -853,13 +892,19 @@ def _candidate_due_slots(
                 continue
             slot_start = datetime.combine(local.date(), parsed, tzinfo=AMMAN)
             delta_seconds = (local - slot_start).total_seconds()
-            is_due = (
-                delta_seconds >= 0
-                if allow_manual_window_override
-                else abs(delta_seconds) <= 25 * 60
-            )
-            if is_due:
-                slots.add(local_time)
+            if allow_manual_window_override:
+                if delta_seconds >= 0:
+                    slots.add(local_time)
+                continue
+            if delta_seconds < earliest or delta_seconds > catch_up_seconds():
+                continue
+            if not _slot_pending(row, slot_start):
+                continue
+            if latest is None or slot_start > latest[0]:
+                latest = (slot_start, local_time)
+        # Several missed slots of one schedule are caught up once, by the latest one.
+        if latest is not None:
+            slots.add(latest[1])
     return sorted(slots, key=lambda value: time.fromisoformat(value))
 
 

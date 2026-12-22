@@ -311,18 +311,27 @@ class WorkerRunnerTests(unittest.TestCase):
         self.assertFalse(result["ffprobe_available"])
         self.assertTrue(result["needs_ffmpeg"])
 
-    def test_check_gate_accepts_scheduler_jitter_inside_25_minute_window(self):
+    def test_check_gate_runs_a_slot_reached_late_but_not_after_the_catch_up_time(self):
         rows = [schedule_row("facebook_news_generate", "11:30", 5)]
-        within = datetime(2026, 12, 19, 11, 47, tzinfo=timezone(timedelta(hours=3)))
-        outside = datetime(2026, 12, 19, 11, 56, tzinfo=timezone(timedelta(hours=3)))
-        self.assertTrue(check_gate(
-            schedule_rows=rows, owner_user_id=OWNER, now=within, slot="11:30",
-            automation_enabled=True, ffmpeg_available=True
-        )["needs_run"])
-        self.assertFalse(check_gate(
-            schedule_rows=rows, owner_user_id=OWNER, now=outside, slot="11:30",
-            automation_enabled=True, ffmpeg_available=True
-        )["needs_run"])
+        amman = timezone(timedelta(hours=3))
+
+        def needs_run(hour, minute):
+            return check_gate(
+                schedule_rows=rows, owner_user_id=OWNER,
+                now=datetime(2026, 12, 19, hour, minute, tzinfo=amman), slot="11:30",
+                automation_enabled=True, ffmpeg_available=True,
+            )["needs_run"]
+
+        with patch.dict(os.environ, {"HT_STUDIO_CATCH_UP_MINUTES": ""}, clear=False):
+            self.assertTrue(needs_run(11, 47))
+            self.assertTrue(needs_run(11, 56))   # late scheduler delivery is caught up
+            self.assertTrue(needs_run(17, 30))   # six hours is the ceiling
+            self.assertFalse(needs_run(17, 31))
+            self.assertTrue(needs_run(11, 5))    # jitter before the slot, as before
+            self.assertFalse(needs_run(11, 4))
+        with patch.dict(os.environ, {"HT_STUDIO_CATCH_UP_MINUTES": "25"}, clear=False):
+            self.assertTrue(needs_run(11, 55))
+            self.assertFalse(needs_run(11, 56))
 
     def test_check_gate_is_false_without_owner_schedule(self):
         now = datetime(2026, 12, 19, 8, 30, tzinfo=timezone(timedelta(hours=3)))
@@ -338,7 +347,7 @@ class WorkerRunnerTests(unittest.TestCase):
         self.assertEqual(result["due_targets"], [])
 
     def test_explicit_slot_override_cannot_bypass_current_time_gate(self):
-        now = datetime(2026, 12, 19, 14, 20, tzinfo=timezone(timedelta(hours=3)))
+        now = datetime(2026, 12, 19, 17, 45, tzinfo=timezone(timedelta(hours=3)))
         result = check_gate(
             schedule_rows=[schedule_row("facebook_news_generate", "11:30", 5)],
             owner_user_id=OWNER,
