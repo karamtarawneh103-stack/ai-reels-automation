@@ -76,6 +76,7 @@ assert.equal(problemsOf({target_platforms:[],variants:{}}).length,1,'no platform
 assert.equal(problemsOf({master_text:'x',target_platforms:['youtube'],media:{asset_id:'v1'},variants:{youtube:{title:'',description:null,tags:[]}}}).length,1,'YouTube needs a title');
 assert.equal(problemsOf({master_text:'x',target_platforms:['youtube'],media:{asset_id:'i1'},variants:{youtube:{title:'t',tags:[]}}}).length,1,'YouTube needs a video');
 assert.equal(problemsOf({master_text:'',target_platforms:['facebook'],media:{},variants:{facebook:{post_type:'text'}}}).length,1,'a text post needs text');
+assert.equal(problemsOf({master_text:'',target_platforms:['facebook'],media:{},variants:{facebook:{post_type:'text',link_url:'https://example.com/a'}}}).length,0,'a link alone is a valid text post');
 assert.equal(problemsOf({master_text:'x'.repeat(2201),target_platforms:['instagram'],media:{asset_id:'v1'},variants:{instagram:{post_type:'reel',hashtags:[]}}}).length,1,'Instagram caption limit');
 assert.equal(problemsOf({master_text:'x',target_platforms:['facebook'],media:{asset_id:'gone'},variants:{facebook:{post_type:'photo'}}}).length,1,'a missing media file is reported once');
 assert.ok(problemsOf({master_text:'x',target_platforms:['facebook'],media:{asset_id:'v1'},variants:{facebook:{post_type:'video'}}},[],false)[0].includes('جارٍ تحميل'),'the library may still be loading');

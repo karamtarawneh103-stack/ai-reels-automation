@@ -802,6 +802,13 @@ async def execute_live_publish_now(
             raise LivePublishError("facebook_link_invalid", "رابط Facebook يجب أن يكون رابط HTTPS صالحاً.")
         if "facebook" not in normalized_platforms or (facebook_post_type or "").strip().lower() != "text":
             link_url = None
+    if (
+        "facebook" in normalized_platforms
+        and (facebook_post_type or "").strip().lower() == "text"
+        and not texts["facebook"]
+        and not link_url
+    ):
+        raise LivePublishError("facebook_text_required", "المنشور النصي على Facebook يحتاج نصاً أو رابطاً.")
 
     extra_parts = {
         "texts": {platform: text for platform, text in sorted(texts.items()) if platform in overrides},

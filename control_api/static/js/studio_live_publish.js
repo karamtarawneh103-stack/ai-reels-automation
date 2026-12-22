@@ -111,7 +111,7 @@
       const type = FB_TYPE_LABELS[facebook.post_type] ? facebook.post_type : 'text';
       const message = String(facebook.message || master).trim();
       if (type === 'text') {
-        if (!message) problems.push('المنشور النصي على Facebook يحتاج نصاً.');
+        if (!message && !facebook.link_url) problems.push('المنشور النصي على Facebook يحتاج نصاً أو رابطاً.');
       } else {
         needs(`Facebook (${FB_TYPE_LABELS[type]})`, type === 'photo' ? 'image' : 'video');
       }

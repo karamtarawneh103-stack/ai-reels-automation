@@ -72,6 +72,14 @@ class PerPlatformPublishTests(unittest.TestCase):
         self.assertEqual(data["message"], "النص المشترك")
         self.assertNotIn("link", data)
 
+    def test_a_text_post_may_be_a_link_without_text(self):
+        supabase = base._make_fake_supabase({"facebook": FACEBOOK})
+        http = MagicMock()
+        http.post = AsyncMock(return_value=_ok({"id": "fb-5"}))
+        result = self._run(supabase, http, caption="", facebook_link_url="https://example.com/a")
+        self.assertEqual(result["status"], "published")
+        self.assertEqual(http.post.await_args.kwargs["data"]["link"], "https://example.com/a")
+
     def test_link_is_sent_only_with_facebook_text_posts(self):
         supabase = base._make_fake_supabase({"facebook": FACEBOOK},
                                            media={"id": "m1", "storage_path": "o/p.jpg", "mime_type": "image/jpeg"})
@@ -88,6 +96,7 @@ class PerPlatformPublishTests(unittest.TestCase):
             (dict(platforms=["youtube"], media_asset_id="m1", youtube_tags=["ك" * 501]), "youtube_tags_too_long"),
             (dict(facebook_link_url="http://example.com/insecure"), "facebook_link_invalid"),
             (dict(facebook_link_url="https://user:pass@example.com/"), "facebook_link_invalid"),
+            (dict(caption="   "), "facebook_text_required"),
         ]
         for overrides, code in cases:
             with self.subTest(code=code, overrides=list(overrides)):
