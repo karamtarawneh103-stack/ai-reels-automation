@@ -30,8 +30,47 @@ class _FakeVault:
 def _make_fake_supabase(connections: dict[str, dict], media: dict | None = None) -> MagicMock:
     sb = MagicMock()
 
+    idempotency_rows: dict[tuple[str, str], dict] = {}
+
     def table_side_effect(name: str):
         tbl = MagicMock()
+        if name == "studio_publish_idempotency":
+            filters: dict[str, str] = {}
+            operation = {"kind": "select", "values": {}}
+            def eq(col: str, val: str):
+                filters[col] = val
+                return tbl
+            def insert(values):
+                operation["kind"] = "insert"
+                operation["values"] = values
+                return tbl
+            def update(values):
+                operation["kind"] = "update"
+                operation["values"] = values
+                return tbl
+            def execute():
+                key = (operation["values"].get("owner_user_id", filters.get("owner_user_id")),
+                       operation["values"].get("idempotency_key", filters.get("idempotency_key")))
+                if operation["kind"] == "insert":
+                    if key in idempotency_rows:
+                        raise RuntimeError("duplicate key")
+                    idempotency_rows[key] = dict(operation["values"])
+                    return SimpleNamespace(data=[dict(idempotency_rows[key])])
+                if operation["kind"] == "update":
+                    current = idempotency_rows.get(key)
+                    if current and all(current.get(k) == v for k, v in filters.items()):
+                        current.update(operation["values"])
+                        return SimpleNamespace(data=[dict(current)])
+                    return SimpleNamespace(data=[])
+                current = idempotency_rows.get(key)
+                return SimpleNamespace(data=[dict(current)] if current else [])
+            tbl.eq.side_effect = eq
+            tbl.insert.side_effect = insert
+            tbl.update.side_effect = update
+            tbl.select.return_value = tbl
+            tbl.limit.return_value = tbl
+            tbl.execute.side_effect = execute
+            return tbl
         filters: dict[str, str] = {}
 
         def eq(col: str, val: str):
@@ -265,6 +304,44 @@ class LivePublishTests(unittest.TestCase):
         self.assertEqual(res["status"], "published")
         self.assertEqual(res["results"][0]["external_id"], "yt_vid_123")
         self.assertEqual(res["results"][0]["privacy_status"], "private")
+
+
+    def test_publish_now_duplicate_is_blocked_after_process_cache_loss(self):
+        sb = _make_fake_supabase({
+            "facebook": {
+                "id": "c1",
+                "external_account_id": "1626432154290530",
+                "access_token_ciphertext": "fbtok",
+            }
+        })
+        first_response = MagicMock(status_code=200)
+        first_response.json.return_value = {"id": "durable-post-1"}
+        first_http = MagicMock()
+        first_http.post = AsyncMock(return_value=first_response)
+        kwargs = dict(
+            supabase=sb,
+            owner_user_id=OWNER_ID,
+            platforms=["facebook"],
+            title="Durable idempotency",
+            caption="same request after restart",
+            facebook_post_type="text",
+            confirm_live=True,
+            allowed_owner_ids=[OWNER_ID],
+            vault=_FakeVault(),
+        )
+        first = asyncio.run(execute_live_publish_now(http_client=first_http, **kwargs))
+        self.assertEqual(first["status"], "published")
+        self.assertEqual(first_http.post.await_count, 1)
+
+        # A second call uses the same persistent Supabase ledger but a fresh HTTP
+        # client and a fresh invocation, simulating process memory loss/restart.
+        second_http = MagicMock()
+        second_http.post = AsyncMock()
+        second = asyncio.run(execute_live_publish_now(http_client=second_http, **kwargs))
+        self.assertTrue(second["duplicate_prevented"])
+        self.assertEqual(second["results"][0]["external_id"], "durable-post-1")
+        second_http.post.assert_not_awaited()
+
 
 
 class InstagramContainerReadinessTests(unittest.TestCase):

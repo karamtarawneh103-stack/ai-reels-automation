@@ -481,6 +481,38 @@ class SupabaseStudioRepository:
             and row.get("external_account_id") == APPROVED_META_ACCOUNT_IDS.get(row.get("platform"))
         ]
 
+    def get_youtube_credentials(self, owner_user_id: str) -> list[dict[str, Any]]:
+        result = (
+            self._client.table("platform_connections")
+            .select("id,platform,external_account_id,account_name,connection_status,access_token_ciphertext,refresh_token_ciphertext,token_expires_at,granted_scopes")
+            .eq("owner_user_id", owner_user_id)
+            .eq("platform", "youtube")
+            .eq("connection_status", "connected")
+            .limit(2)
+            .execute()
+        )
+        return [row for row in (getattr(result, "data", None) or []) if isinstance(row, dict)]
+
+    def update_youtube_credentials(
+        self, owner_user_id: str, connection_id: str, *,
+        access_token_ciphertext: str, token_expires_at: str,
+    ) -> bool:
+        result = (
+            self._client.table("platform_connections")
+            .update({
+                "access_token_ciphertext": access_token_ciphertext,
+                "token_expires_at": token_expires_at,
+                "last_error_code": None,
+            })
+            .eq("id", connection_id)
+            .eq("owner_user_id", owner_user_id)
+            .eq("platform", "youtube")
+            .eq("connection_status", "connected")
+            .select("id")
+            .execute()
+        )
+        return len(getattr(result, "data", None) or []) == 1
+
     def get_meta_credentials(
         self, owner_user_id: str, platforms: list[str] | tuple[str, ...]
     ) -> list[dict[str, Any]]:
