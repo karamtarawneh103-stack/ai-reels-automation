@@ -306,3 +306,11 @@
   outline: 2px solid var(--studio-gold);
   outline-offset: 1px;
 }
+
+
+/* Owner-scoped media library actions */
+.studio-media-library{display:grid;gap:10px;margin:14px 0;padding:12px;border:1px solid var(--line,#dbe2ea);border-radius:12px}
+.studio-media-library-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px;border:1px solid var(--line,#dbe2ea);border-radius:10px}
+.studio-media-library-actions{display:flex;gap:8px;flex-wrap:wrap}
+.studio-media-library-actions button{white-space:nowrap}
+@media(max-width:640px){.studio-media-library-item{align-items:flex-start;flex-direction:column}.studio-media-library-actions{width:100%}}
