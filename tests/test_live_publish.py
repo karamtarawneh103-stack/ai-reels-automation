@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import asyncio
 import unittest
-from unittest.mock import AsyncMock, MagicMock
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from control_api.live_publish import (
     LivePublishError,
@@ -308,3 +309,44 @@ class InstagramContainerReadinessTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StrictLiveConfirmationRouteTests(unittest.TestCase):
+    def test_string_false_does_not_enable_live_publish(self):
+        from control_api import main as api_main
+
+        fake_user = SimpleNamespace(id=OWNER_ID)
+        fake_supabase = MagicMock()
+        with patch.object(
+            api_main,
+            "execute_live_publish_now",
+            new=AsyncMock(return_value={"status": "dry_run"}),
+        ) as execute:
+            result = asyncio.run(
+                api_main.studio_publish_now(
+                    {"confirm_live": "false"},
+                    context=(fake_user, fake_supabase),
+                )
+            )
+
+        self.assertEqual(result["status"], "dry_run")
+        self.assertIs(execute.await_args.kwargs["confirm_live"], False)
+
+    def test_boolean_true_remains_an_explicit_confirmation(self):
+        from control_api import main as api_main
+
+        fake_user = SimpleNamespace(id=OWNER_ID)
+        fake_supabase = MagicMock()
+        with patch.object(
+            api_main,
+            "execute_live_publish_now",
+            new=AsyncMock(return_value={"status": "dry_run"}),
+        ) as execute:
+            asyncio.run(
+                api_main.studio_publish_now(
+                    {"confirm_live": True},
+                    context=(fake_user, fake_supabase),
+                )
+            )
+
+        self.assertIs(execute.await_args.kwargs["confirm_live"], True)
