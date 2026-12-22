@@ -193,17 +193,130 @@ def _download_media_bytes(supabase: Any, storage_path: str) -> bytes:
         raise LivePublishError("media_download_failed", "تعذّر قراءة بيانات ملف الوسائط.", status_code=502)
     return bytes(data)
 
+def _iter_mp4_boxes(data: bytes, start: int, end: int):
+    """Yield bounded ISO-BMFF boxes; malformed/truncated sizes are rejected."""
+    offset = start
+    while offset < end:
+        if end - offset < 8:
+            raise ValueError("truncated_box_header")
+        size32 = int.from_bytes(data[offset:offset + 4], "big")
+        box_type = data[offset + 4:offset + 8]
+        header_size = 8
+        if size32 == 1:
+            if end - offset < 16:
+                raise ValueError("truncated_extended_box_header")
+            box_size = int.from_bytes(data[offset + 8:offset + 16], "big")
+            header_size = 16
+        elif size32 == 0:
+            box_size = end - offset
+        else:
+            box_size = size32
+        if box_size < header_size or box_size > end - offset:
+            raise ValueError("invalid_box_size")
+        payload_start = offset + header_size
+        box_end = offset + box_size
+        yield box_type, payload_start, box_end
+        offset = box_end
+    if offset != end:
+        raise ValueError("box_boundary_mismatch")
+
+
+def _parse_mp4_mov_metadata(video_bytes: bytes) -> dict[str, float]:
+    """Parse movie duration and display dimensions from ISO-BMFF mvhd/tkhd atoms."""
+    if not isinstance(video_bytes, (bytes, bytearray)) or len(video_bytes) < 16:
+        raise ValueError("video_too_small")
+    data = bytes(video_bytes)
+    top = list(_iter_mp4_boxes(data, 0, len(data)))
+    moov = next((item for item in top if item[0] == b"moov"), None)
+    if moov is None:
+        raise ValueError("missing_moov")
+    movie_children = list(_iter_mp4_boxes(data, moov[1], moov[2]))
+    mvhd = next((item for item in movie_children if item[0] == b"mvhd"), None)
+    if mvhd is None:
+        raise ValueError("missing_mvhd")
+    mvhd_payload = data[mvhd[1]:mvhd[2]]
+    if len(mvhd_payload) < 20:
+        raise ValueError("truncated_mvhd")
+    mvhd_version = mvhd_payload[0]
+    if mvhd_version == 0:
+        timescale = int.from_bytes(mvhd_payload[12:16], "big")
+        duration_units = int.from_bytes(mvhd_payload[16:20], "big")
+    elif mvhd_version == 1:
+        if len(mvhd_payload) < 32:
+            raise ValueError("truncated_mvhd_v1")
+        timescale = int.from_bytes(mvhd_payload[20:24], "big")
+        duration_units = int.from_bytes(mvhd_payload[24:32], "big")
+    else:
+        raise ValueError("unsupported_mvhd_version")
+    if timescale <= 0 or duration_units <= 0 or duration_units == (1 << (32 if mvhd_version == 0 else 64)) - 1:
+        raise ValueError("invalid_movie_duration")
+    duration = duration_units / timescale
+
+    video_track = None
+    for trak in (item for item in movie_children if item[0] == b"trak"):
+        trak_children = list(_iter_mp4_boxes(data, trak[1], trak[2]))
+        tkhd = next((item for item in trak_children if item[0] == b"tkhd"), None)
+        mdia = next((item for item in trak_children if item[0] == b"mdia"), None)
+        if tkhd is None or mdia is None:
+            continue
+        mdia_children = list(_iter_mp4_boxes(data, mdia[1], mdia[2]))
+        hdlr = next((item for item in mdia_children if item[0] == b"hdlr"), None)
+        if hdlr is None:
+            continue
+        handler = data[hdlr[1]:hdlr[2]]
+        if len(handler) < 12 or handler[8:12] != b"vide":
+            continue
+        tkhd_payload = data[tkhd[1]:tkhd[2]]
+        if not tkhd_payload:
+            raise ValueError("empty_tkhd")
+        tkhd_version = tkhd_payload[0]
+        matrix_offset = 40 if tkhd_version == 0 else 52 if tkhd_version == 1 else -1
+        if matrix_offset < 0:
+            raise ValueError("unsupported_tkhd_version")
+        if len(tkhd_payload) < matrix_offset + 44:
+            raise ValueError("truncated_tkhd")
+        matrix = [
+            int.from_bytes(tkhd_payload[matrix_offset + i * 4:matrix_offset + (i + 1) * 4], "big", signed=True)
+            for i in range(9)
+        ]
+        width_offset = matrix_offset + 36
+        width_fixed = int.from_bytes(tkhd_payload[width_offset:width_offset + 4], "big")
+        height_fixed = int.from_bytes(tkhd_payload[width_offset + 4:width_offset + 8], "big")
+        width, height = width_fixed >> 16, height_fixed >> 16
+        if width <= 0 or height <= 0:
+            raise ValueError("invalid_track_dimensions")
+
+        # ISO-BMFF tkhd matrices encode 0/90/180/270-degree display rotation.
+        a, b, c, d = matrix[0], matrix[1], matrix[3], matrix[4]
+        unit = 1 << 16
+        near_zero = lambda value: abs(value) <= 256
+        near_unit = lambda value: abs(abs(value) - unit) <= 256
+        if near_zero(a) and near_zero(d) and near_unit(b) and near_unit(c):
+            width, height = height, width
+        elif near_unit(a) and near_unit(d) and near_zero(b) and near_zero(c):
+            pass
+        else:
+            raise ValueError("unsupported_track_rotation")
+        video_track = (width, height)
+        break
+    if video_track is None:
+        raise ValueError("missing_video_track")
+    return {"width": video_track[0], "height": video_track[1], "duration_sec": duration}
+
+
 def _probe_instagram_reel_metadata(video_bytes: bytes) -> dict[str, float]:
-    """Read actual video dimensions/duration before any Instagram Reels API request."""
+    """Read actual video dimensions/duration; use stdlib ISO-BMFF parser only without ffprobe."""
     if not isinstance(video_bytes, (bytes, bytearray)) or not video_bytes:
         raise LivePublishError("instagram_media_invalid", "ملف Reel فارغ أو غير صالح.")
     ffprobe = shutil.which("ffprobe")
     if not ffprobe:
-        raise LivePublishError(
-            "instagram_media_probe_unavailable",
-            "تعذّر فحص أبعاد ومدة الفيديو؛ أداة فحص الفيديو غير متاحة على الخادم.",
-            status_code=503,
-        )
+        try:
+            return _parse_mp4_mov_metadata(bytes(video_bytes))
+        except Exception:
+            raise LivePublishError(
+                "instagram_media_invalid",
+                "تعذّر قراءة أبعاد ومدة الفيديو من ترويسات MP4/MOV؛ ارفع ملف فيديو صالحاً ثم أعد المحاولة.",
+            ) from None
     try:
         with tempfile.NamedTemporaryFile(suffix=".mp4") as media_file:
             media_file.write(bytes(video_bytes))
@@ -233,7 +346,6 @@ def _probe_instagram_reel_metadata(video_bytes: bytes) -> dict[str, float]:
             "instagram_media_invalid",
             "تعذّر قراءة أبعاد ومدة الفيديو. يرجى رفع ملف MP4 صالح ثم المحاولة.",
         ) from None
-
 
 def _validate_instagram_reel_media(video_bytes: bytes) -> None:
     metadata = _probe_instagram_reel_metadata(video_bytes)
