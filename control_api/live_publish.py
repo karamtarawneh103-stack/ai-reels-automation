@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import time
 import logging
 import os
 import json
@@ -48,11 +47,6 @@ APPROVED_META_ACCOUNT_IDS = {
 
 
 
-IDEMPOTENCY_TTL_SECONDS = 300
-_IN_FLIGHT_KEYS: set[str] = set()
-_RECENT_PUBLISH_RESULTS: dict[str, tuple[float, dict[str, Any]]] = {}
-
-
 def _build_idempotency_key(
     *,
     owner_id: str,
@@ -80,12 +74,6 @@ def _build_idempotency_key(
         ])
     )
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
-
-
-def _prune_idempotency_cache(now: float) -> None:
-    expired = [k for k, (ts, _) in _RECENT_PUBLISH_RESULTS.items() if now - ts > IDEMPOTENCY_TTL_SECONDS]
-    for k in expired:
-        _RECENT_PUBLISH_RESULTS.pop(k, None)
 
 
 def _claim_durable_publish(
