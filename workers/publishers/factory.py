@@ -4,6 +4,7 @@ from typing import Any, Callable, Mapping, Sequence
 from uuid import UUID
 
 from workers.meta_credentials import MetaCredentialError, load_meta_credentials
+from workers.youtube_credentials import YouTubeCredentialError, load_youtube_credential
 from .common import NoNetworkGraphApiClient, PublisherError
 from .facebook_publisher import FacebookPublisher
 from .instagram_publisher import InstagramPublisher
@@ -59,6 +60,14 @@ def build_publish_handlers(
             }
             raise PublisherError(error.error_code, retryable=retryable) from None
         return credentials.get(platform)
+
+    def get_youtube_credential():
+        try:
+            return load_youtube_credential(
+                repository, owner, allowed_owner_ids=allowed_owner_ids
+            )
+        except YouTubeCredentialError as error:
+            raise PublisherError(error.error_code, retryable=error.retryable) from None
 
     def build_handler(platform: str) -> Callable[[dict], dict]:
         target = "facebook_news_publish" if platform == "facebook" else "instagram_reels_publish"
@@ -139,7 +148,7 @@ def build_publish_handlers(
                     or schedule.get("timezone") != "Asia/Amman"
                 ):
                     raise PublisherError("live_schedule_gate_failed")
-            credential = get_credential("youtube") if mode == "live" else None
+            credential = get_youtube_credential() if mode == "live" else None
             token = getattr(credential, "access_token", "") if credential is not None else ""
             publisher = YouTubePublisher(lambda: str(token or ""), execution_mode=mode)
             return asyncio.run(
