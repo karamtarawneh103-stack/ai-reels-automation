@@ -1235,7 +1235,7 @@ async def studio_publish_now(
             facebook_post_type=str(payload.get("facebook_post_type") or "video"),
             instagram_post_type=str(payload.get("instagram_post_type") or "reel"),
             youtube_privacy_status=str(payload.get("youtube_privacy_status") or "private"),
-            confirm_live=bool(payload.get("confirm_live", False)),
+            confirm_live=payload.get("confirm_live") is True,
         )
     except LivePublishError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
