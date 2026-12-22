@@ -1268,19 +1268,36 @@ async def list_studio_publish_jobs(
 
 
 
-def _studio_media_asset_is_referenced(supabase: Client, asset_id: str) -> bool:
-    """Fail closed if any durable draft or publish job still references this asset."""
-    for table_name in ("studio_drafts", "studio_publish_jobs"):
-        result = (
-            supabase.table(table_name)
-            .select("id")
-            .eq("media_asset_id", asset_id)
-            .limit(1)
-            .execute()
-        )
-        if getattr(result, "data", None):
-            return True
-    return False
+def _studio_media_asset_is_referenced(
+    supabase: Client, asset_id: str, *, with_reason: bool = False
+) -> bool | str | None:
+    """Check only active references; optionally return the reason for an API conflict."""
+    active_draft = (
+        supabase.table("studio_drafts")
+        .select("id")
+        .eq("media_asset_id", asset_id)
+        .eq("status", "draft")
+        .is_("archived_at", "null")
+        .limit(1)
+        .execute()
+    )
+    if getattr(active_draft, "data", None):
+        return "مرتبط بمسودة نشطة" if with_reason else True
+
+    active_job = (
+        supabase.table("studio_publish_jobs")
+        .select("id")
+        .eq("media_asset_id", asset_id)
+        .in_("status", [
+            "queued", "preparing", "publishing", "skipped_waiting_approval",
+            "failed_retryable", "uncertain",
+        ])
+        .limit(1)
+        .execute()
+    )
+    if getattr(active_job, "data", None):
+        return "مرتبط بمهمة نشر/جدولة قيد التنفيذ أو الانتظار" if with_reason else True
+    return None if with_reason else False
 
 
 def _cleanup_stale_studio_media_assets(supabase: Client, owner_id: str, now_dt: datetime) -> None:
@@ -1660,8 +1677,9 @@ async def delete_studio_media(
         if asset.get("status") not in {"ready", "deleting"}:
             raise HTTPException(status_code=409, detail="لا يمكن حذف الملف أثناء الرفع أو التحقق منه.")
 
-        if _studio_media_asset_is_referenced(supabase, asset_id):
-            raise HTTPException(status_code=409, detail="لا يمكن حذف الوسيط لأنه مرتبط بمسودة أو مهمة نشر/جدولة.")
+        reference_reason = _studio_media_asset_is_referenced(supabase, asset_id, with_reason=True)
+        if reference_reason:
+            raise HTTPException(status_code=409, detail=f"لا يمكن حذف الوسيط لأنه {reference_reason}.")
 
         if asset.get("status") == "ready":
             claimed = (
@@ -1677,11 +1695,12 @@ async def delete_studio_media(
                 raise HTTPException(status_code=409, detail="تغيرت حالة الوسيط أثناء الحذف. حدّث المكتبة ثم أعد المحاولة.")
 
         # Re-check after the atomic claim; a failed reference lookup blocks deletion.
-        if _studio_media_asset_is_referenced(supabase, asset_id):
+        reference_reason = _studio_media_asset_is_referenced(supabase, asset_id, with_reason=True)
+        if reference_reason:
             supabase.table("studio_media_assets").update({
                 "status": "ready", "updated_at": datetime.now(timezone.utc).isoformat()
             }).eq("id", asset_id).eq("owner_user_id", owner_id).eq("status", "deleting").execute()
-            raise HTTPException(status_code=409, detail="لا يمكن حذف الوسيط لأنه أصبح مرتبطاً بمسودة أو مهمة نشر/جدولة.")
+            raise HTTPException(status_code=409, detail=f"لا يمكن حذف الوسيط لأنه {reference_reason}.")
 
         try:
             removed = supabase.storage.from_("studio-media").remove([asset["storage_path"]])
