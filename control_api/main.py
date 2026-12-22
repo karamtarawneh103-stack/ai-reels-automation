@@ -12,6 +12,7 @@ import os
 import re
 import threading
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Any
@@ -1125,14 +1126,21 @@ def get_studio_workflow_state(
             {"p_owner_user_id": owner_id},
         ).execute()
         repository = SupabaseStudioRepository(supabase)
-        return {
-            "approvals": repository.list_approvals(owner_id),
-            "events": repository.list_events(owner_id, 200),
-            "schedules": _decorate_studio_schedules(repository.list_schedules(owner_id)),
-            "publish_jobs": repository.list_publish_jobs(owner_id, 200),
-            "persistence_mode": "supabase",
-            "execution_mode": "dry_run",
-        }
+        # Four independent owner-scoped reads; run them side by side (after the
+        # reconciliation above) so the response costs one database round trip, not four.
+        with ThreadPoolExecutor(max_workers=4, thread_name_prefix="workflow-state") as pool:
+            approvals = pool.submit(repository.list_approvals, owner_id)
+            events = pool.submit(repository.list_events, owner_id, 200)
+            schedules = pool.submit(repository.list_schedules, owner_id)
+            publish_jobs = pool.submit(repository.list_publish_jobs, owner_id, 200)
+            return {
+                "approvals": approvals.result(),
+                "events": events.result(),
+                "schedules": _decorate_studio_schedules(schedules.result()),
+                "publish_jobs": publish_jobs.result(),
+                "persistence_mode": "supabase",
+                "execution_mode": "dry_run",
+            }
     except Exception as exc:
         logger.error("Studio workflow state failed: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="\u062a\u0639\u0630\u0631 \u062a\u062d\u0645\u064a\u0644 \u062d\u0627\u0644\u0629 \u0633\u064a\u0631 \u0627\u0644\u0639\u0645\u0644.") from exc
