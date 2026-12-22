@@ -1632,6 +1632,94 @@ async def get_studio_media_download_url(
         raise HTTPException(status_code=503, detail="تعذر تجهيز رابط الوسائط.") from exc
 
 
+@app.delete("/api/v1/studio/media/{asset_id}", tags=["studio-media"])
+async def delete_studio_media(
+    asset_id: str,
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """Delete one ready owner-owned media object, refusing all durable references."""
+    user, supabase = context
+    owner_id = str(user.id)
+    now = datetime.now(timezone.utc).isoformat()
+    try:
+        lookup = (
+            supabase.table("studio_media_assets")
+            .select("id,owner_user_id,storage_path,status")
+            .eq("id", asset_id)
+            .eq("owner_user_id", owner_id)
+            .limit(1)
+            .execute()
+        )
+        rows = getattr(lookup, "data", None) or []
+        if len(rows) != 1:
+            raise HTTPException(status_code=404, detail="ملف الوسائط غير موجود أو لا تملك صلاحية حذفه.")
+        asset = rows[0]
+        if asset.get("status") == "deleted":
+            raise HTTPException(status_code=404, detail="تم حذف ملف الوسائط مسبقاً.")
+        if asset.get("status") not in {"ready", "deleting"}:
+            raise HTTPException(status_code=409, detail="لا يمكن حذف الملف أثناء الرفع أو التحقق منه.")
+
+        if _studio_media_asset_is_referenced(supabase, asset_id):
+            raise HTTPException(status_code=409, detail="لا يمكن حذف الوسيط لأنه مرتبط بمسودة أو مهمة نشر/جدولة.")
+
+        if asset.get("status") == "ready":
+            claimed = (
+                supabase.table("studio_media_assets")
+                .update({"status": "deleting", "updated_at": now})
+                .eq("id", asset_id)
+                .eq("owner_user_id", owner_id)
+                .eq("status", "ready")
+                .select("id")
+                .execute()
+            )
+            if len(getattr(claimed, "data", None) or []) != 1:
+                raise HTTPException(status_code=409, detail="تغيرت حالة الوسيط أثناء الحذف. حدّث المكتبة ثم أعد المحاولة.")
+
+        # Re-check after the atomic claim; a failed reference lookup blocks deletion.
+        if _studio_media_asset_is_referenced(supabase, asset_id):
+            supabase.table("studio_media_assets").update({
+                "status": "ready", "updated_at": datetime.now(timezone.utc).isoformat()
+            }).eq("id", asset_id).eq("owner_user_id", owner_id).eq("status", "deleting").execute()
+            raise HTTPException(status_code=409, detail="لا يمكن حذف الوسيط لأنه أصبح مرتبطاً بمسودة أو مهمة نشر/جدولة.")
+
+        try:
+            removed = supabase.storage.from_("studio-media").remove([asset["storage_path"]])
+            remove_state = classify_storage_remove_result(removed, asset["storage_path"])
+        except Exception as storage_exc:
+            if is_storage_remove_not_found_exception(storage_exc):
+                remove_state = "not_found_idempotent"
+            else:
+                logger.error("Studio media delete from Storage failed: %s", type(storage_exc).__name__)
+                supabase.table("studio_media_assets").update({
+                    "status": "ready", "updated_at": datetime.now(timezone.utc).isoformat()
+                }).eq("id", asset_id).eq("owner_user_id", owner_id).eq("status", "deleting").execute()
+                raise HTTPException(status_code=503, detail="تعذر حذف الملف من التخزين؛ لم نغيّر حالة الوسيط.") from storage_exc
+        if remove_state not in {"removed", "not_found_idempotent"}:
+            supabase.table("studio_media_assets").update({
+                "status": "ready", "updated_at": datetime.now(timezone.utc).isoformat()
+            }).eq("id", asset_id).eq("owner_user_id", owner_id).eq("status", "deleting").execute()
+            raise HTTPException(status_code=503, detail="رفض التخزين تأكيد حذف الملف؛ بقي الوسيط في المكتبة.")
+
+        retired = (
+            supabase.table("studio_media_assets")
+            .update({"status": "deleted", "updated_at": datetime.now(timezone.utc).isoformat()})
+            .eq("id", asset_id)
+            .eq("owner_user_id", owner_id)
+            .eq("status", "deleting")
+            .select("id")
+            .execute()
+        )
+        if len(getattr(retired, "data", None) or []) != 1:
+            logger.error("Studio media Storage object removed but DB retirement did not confirm for asset %s", asset_id)
+            raise HTTPException(status_code=503, detail="حُذف الملف من التخزين، لكن تعذر تحديث سجل المكتبة. أعد تحديث المكتبة.")
+        return {"success": True, "asset_id": asset_id, "status": "deleted", "storage_already_missing": remove_state == "not_found_idempotent"}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error("Studio media deletion failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="تعذر حذف الوسيط حالياً.") from exc
+
+
 
 
 def _oauth_result_url(result: str) -> str:
