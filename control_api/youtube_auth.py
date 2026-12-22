@@ -4,12 +4,13 @@ Never logs or echoes tokens or raw provider error bodies.
 """
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Mapping
 
 import httpx
 
-from .oauth_providers import GOOGLE_TOKEN_URL, OAuthProviderConfig
+from .oauth_providers import GOOGLE_TOKEN_URL, OAuthProviderConfig, load_provider_config
 
 TOKEN_EXPIRY_BUFFER_SECONDS = 300
 
@@ -134,3 +135,57 @@ async def refresh_youtube_access_token(
         return await send(client)
     async with httpx.AsyncClient(timeout=20.0) as http:
         return await send(http)
+
+
+async def ensure_fresh_youtube_access_token(
+    *,
+    supabase: Any,
+    vault: Any,
+    connection: Mapping[str, Any],
+    owner_user_id: str,
+    client: httpx.AsyncClient | None = None,
+    require_refresh_token: bool = False,
+) -> str:
+    """Return a usable YouTube access token for one stored connection.
+
+    The stored token is returned unchanged while it is still valid. When it is
+    expired or about to expire it is renewed with the stored refresh token and
+    the new ciphertext is persisted, so every caller (channel statistics,
+    content library, Publish Now) shares one renewal path. Without a refresh
+    token the stored token is returned as-is unless ``require_refresh_token``
+    is set, in which case the call fails closed.
+    """
+    access_token = vault.decrypt(connection["access_token_ciphertext"])
+    if not is_token_expiring(connection.get("token_expires_at")):
+        return access_token
+    refresh_cipher = connection.get("refresh_token_ciphertext")
+    if not refresh_cipher:
+        if require_refresh_token:
+            raise YouTubeTokenRefreshError("missing_refresh_token", "رمز تجديد YouTube غير متوفر.")
+        return access_token
+    try:
+        config = load_provider_config("youtube")
+    except RuntimeError as exc:
+        raise YouTubeTokenRefreshError(
+            "provider_config_missing", "YouTube OAuth is not configured."
+        ) from exc
+    refreshed = await refresh_youtube_access_token(
+        config,
+        refresh_token=vault.decrypt(refresh_cipher),
+        client=client,
+    )
+    access_token = refreshed["access_token"]
+    update = {
+        "access_token_ciphertext": vault.encrypt(access_token),
+        "token_expires_at": refreshed["token_expires_at"],
+        "last_error_code": None,
+    }
+    # The Supabase client is synchronous; persist off the event loop.
+    await asyncio.to_thread(
+        lambda: supabase.table("platform_connections")
+        .update(update)
+        .eq("id", connection["id"])
+        .eq("owner_user_id", owner_user_id)
+        .execute()
+    )
+    return access_token

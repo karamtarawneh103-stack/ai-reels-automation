@@ -8,7 +8,7 @@
 - `GET /api/v1/platform-stats`, `GET /api/v1/youtube/channel`, and `GET /api/v1/content`: read-only connected-account data.
 - `GET /api/v1/studio/capabilities`, `POST /api/v1/studio/preflight`, and `POST /api/v1/studio/dry-run`: content readiness checks and local-only publishing simulation.
 - `POST /api/v1/oauth/{platform}/start` and `GET /api/v1/oauth/{platform}/callback`: owner-bound OAuth connection flow.
-- API documentation: `/api/docs`.
+- API documentation: disabled by default. Set `HT_STUDIO_ENABLE_API_DOCS=1` on a private or local deployment to serve `/api/docs` and `/openapi.json`; leave it unset in production so the route map is not public.
 
 All `/api/v1` account and Studio operations require a verified Supabase Auth bearer token and an explicit owner allowlist match. OAuth callbacks are bound to a single-use owner/provider/redirect-URI state. The Studio dry-run does not publish, persist drafts, or write to the database. No live publishing endpoint is exposed.
 
@@ -33,6 +33,7 @@ Do not paste access tokens into issues, logs, source control, or chat.
 Required server-only settings:
 - `SUPABASE_URL`
 - `SUPABASE_SERVICE_KEY` (or `SUPABASE_SERVICE_ROLE_KEY`)
+- `META_GRAPH_VERSION`: the Meta Graph API version (for example `v27.0`) used by every control-API call to Meta: OAuth, verification, statistics, the content library and Publish Now. There is no built-in fallback; a missing or malformed value fails closed.
 - `HT_STUDIO_ALLOWED_USER_IDS`: comma-separated UUID allowlist. Configure only the owner's Supabase Auth user ID for a single-owner deployment. Missing, empty, or malformed values fail closed (503); authenticated users not on the allowlist receive 403.
 
 Token encryption:

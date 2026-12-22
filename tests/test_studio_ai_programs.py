@@ -189,17 +189,20 @@ class TestStudioAIPrograms(unittest.TestCase):
         self.assertIn("CONSTRAINT uq_studio_ai_programs_owner_id UNIQUE (owner_user_id, id)", sql)
         self.assertIn("FOREIGN KEY (owner_user_id, program_id)", sql)
         self.assertEqual(sql.count("FOREIGN KEY (owner_user_id, program_id)"), 2)
-        # Explicit TO authenticated policies & anon revocation
-        self.assertIn("TO authenticated", sql)
-        self.assertIn("REVOKE ALL ON TABLE public.studio_ai_programs FROM anon;", sql)
-        self.assertIn("REVOKE ALL ON TABLE public.studio_topic_queue FROM anon;", sql)
-        self.assertIn("REVOKE ALL ON TABLE public.studio_program_execution_logs FROM anon;", sql)
-        # Append-only execution logs for authenticated users
-        self.assertIn("REVOKE UPDATE, DELETE ON TABLE public.studio_program_execution_logs FROM authenticated;", sql)
-        self.assertIn("GRANT SELECT, INSERT ON TABLE public.studio_program_execution_logs TO authenticated;", sql)
-        self.assertIn("studio_program_execution_logs_owner_select", sql)
-        self.assertIn("studio_program_execution_logs_owner_insert", sql)
-        self.assertNotIn("studio_program_execution_logs_owner_all", sql)
+        # Service-role only, like every other HT STUDIO table: RLS on, no policies,
+        # and no privileges for browser roles (the API owner allowlist cannot be bypassed).
+        for table in ("studio_ai_programs", "studio_topic_queue", "studio_program_execution_logs"):
+            self.assertIn(f"ALTER TABLE public.{table} ENABLE ROW LEVEL SECURITY;", sql)
+            self.assertIn(f"REVOKE ALL ON TABLE public.{table} FROM anon, authenticated;", sql)
+        self.assertNotIn("CREATE POLICY", sql.upper())
+        self.assertNotIn("TO authenticated", sql)
+        self.assertNotIn("auth.uid()", sql)
+        # Append-only execution logs, enforced at the privilege level for the backend too
+        self.assertIn("REVOKE ALL ON TABLE public.studio_program_execution_logs FROM service_role;", sql)
+        self.assertIn("GRANT SELECT, INSERT ON TABLE public.studio_program_execution_logs TO service_role;", sql)
+        self.assertNotIn("ON TABLE public.studio_program_execution_logs TO authenticated", sql)
+        # The trigger helper pins its search_path like the other database functions
+        self.assertIn("SET search_path = pg_catalog", sql)
         # updated_at triggers
         self.assertIn("trg_studio_ai_programs_updated_at", sql)
         self.assertIn("trg_studio_topic_queue_updated_at", sql)

@@ -12,6 +12,7 @@ from urllib.parse import urlencode
 
 import httpx
 
+from .meta_graph import configured_graph_version
 from .oauth_state import validate_redirect_uri
 
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -65,18 +66,18 @@ def load_provider_config(platform: str, environ: dict[str, str] | None = None) -
         client_id_name = "META_FACEBOOK_OAUTH_CLIENT_ID"
         client_secret_name = "META_FACEBOOK_OAUTH_CLIENT_SECRET"
         redirect_name = "META_FACEBOOK_OAUTH_REDIRECT_URI"
-        graph_version = env.get("META_GRAPH_VERSION", "").strip()
+        graph_version = configured_graph_version(env)
     elif platform == "instagram":
         # Instagram remains on the existing AI Reels Publisher app.
         client_id_name = "META_OAUTH_CLIENT_ID"
         client_secret_name = "META_OAUTH_CLIENT_SECRET"
         redirect_name = "META_INSTAGRAM_OAUTH_REDIRECT_URI"
-        graph_version = env.get("META_GRAPH_VERSION", "").strip()
+        graph_version = configured_graph_version(env)
     else:
         raise ValueError("Unsupported OAuth platform.")
 
     if platform in {"facebook", "instagram"}:
-        if not graph_version or not __import__("re").fullmatch(r"v\d+\.\d+", graph_version):
+        if not graph_version:
             raise RuntimeError("Meta OAuth API version is not configured.")
 
     client_id = env.get(client_id_name, "").strip()
