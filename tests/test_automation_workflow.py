@@ -111,12 +111,9 @@ class WorkflowYamlTests(unittest.TestCase):
             "TOKEN_ENCRYPTION_KEY",
             "GEMINI_API_KEY",
         })
-        self.assertEqual(variable_refs, {"HT_STUDIO_ALLOWED_USER_IDS"})
+        self.assertEqual(variable_refs, {"HT_STUDIO_ALLOWED_USER_IDS", "HT_STUDIO_CATCH_UP_MINUTES"})
 
-        expected_crons = [
-            "0 21 * * *", "0 4 * * *", "0 6 * * *", "0 12 * * *",
-            "0 13 * * *", "0 16 * * *", "0 17 * * *", "0 18 * * *",
-        ]
+        expected_crons = ["*/10 * * * *"]
         if yaml is None:
             self.assertIn("workflow_dispatch:", source)
             self.assertIn("options:\n          - dry_run\n          - live", source)

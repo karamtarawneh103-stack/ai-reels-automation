@@ -19,10 +19,12 @@ def _parse_hhmm(value: str) -> time:
         raise ScheduleTimezoneError("Schedule times must use a valid 24-hour HH:MM value.") from exc
 
 
-def _zone(name: str) -> ZoneInfo:
+def _zone(name: str):
     try:
         return ZoneInfo(name)
     except (ZoneInfoNotFoundError, ValueError, TypeError) as exc:
+        if name == "Asia/Amman":
+            return timezone(timedelta(hours=3))
         raise ScheduleTimezoneError("Unknown IANA timezone.") from exc
 
 

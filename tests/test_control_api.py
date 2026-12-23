@@ -44,8 +44,20 @@ class ControlApiTests(unittest.TestCase):
         self.assertEqual(response.json(), {
             "status": "ok",
             "service": "ht-studio-control-api",
-            "mode": "read-only",
+            "mode": "publishing",
         })
+
+    def test_api_docs_and_schema_are_not_public_by_default(self):
+        client = TestClient(app)
+        self.assertEqual(client.get("/api/docs").status_code, 404)
+        self.assertEqual(client.get("/openapi.json").status_code, 404)
+        self.assertEqual(client.get("/redoc").status_code, 404)
+
+    def test_favicon_is_a_real_icon(self):
+        response = TestClient(app).get("/favicon.ico")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("image/svg+xml", response.headers.get("content-type", ""))
+        self.assertIn("<svg", response.text)
 
     def test_health_endpoint_does_not_expose_platform_credentials(self):
         response = TestClient(app).get("/health")
@@ -199,7 +211,8 @@ class ControlApiTests(unittest.TestCase):
         query.execute.return_value = SimpleNamespace(data=[{
             "id": "connection-1",
             "platform": "instagram",
-            "account_name": "HT Studio",
+            "external_account_id": "17841403590067206",
+            "account_name": "hatemalitarawneh",
             "connection_status": "connected",
         }])
         client = MagicMock()
@@ -218,6 +231,35 @@ class ControlApiTests(unittest.TestCase):
         selected = query.select.call_args.args[0]
         self.assertNotIn("access_token", selected)
         self.assertNotIn("ciphertext", selected)
+
+
+    def test_connections_hides_unapproved_facebook_and_instagram_accounts(self):
+        rows = [
+            {"id": "ig-approved", "platform": "instagram", "external_account_id": "17841403590067206"},
+            {"id": "ig-extra", "platform": "instagram", "external_account_id": "17841400000000000"},
+            {"id": "fb-approved", "platform": "facebook", "external_account_id": "1626432154290530"},
+            {"id": "fb-extra", "platform": "facebook", "external_account_id": "1111111111111111"},
+        ]
+        query = MagicMock()
+        query.select.return_value = query
+        query.eq.return_value = query
+        query.order.return_value = query
+        query.execute.return_value = SimpleNamespace(data=rows)
+        client = MagicMock()
+        client.table.return_value = query
+        user = SimpleNamespace(id="auth-user-123")
+        app.dependency_overrides[get_authenticated_context] = lambda: (user, client)
+
+        response = TestClient(app).get(
+            "/api/v1/connections",
+            headers={"Authorization": "Bearer test-token"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            {row["id"] for row in response.json()["connections"]},
+            {"ig-approved", "fb-approved"},
+        )
 
     def test_connections_does_not_return_other_users_data(self):
         query = MagicMock()

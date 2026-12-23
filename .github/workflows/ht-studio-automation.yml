@@ -2,14 +2,10 @@ name: HT STUDIO Scheduled Automation
 
 on:
   schedule:
-    - cron: "0 21 * * *"
-    - cron: "0 4 * * *"
-    - cron: "0 6 * * *"
-    - cron: "0 12 * * *"
-    - cron: "0 13 * * *"
-    - cron: "0 16 * * *"
-    - cron: "0 17 * * *"
-    - cron: "0 18 * * *"
+    # Poll the owner-scoped schedules every ten minutes. GitHub delivers these runs
+    # late, often by hours, so the worker still runs a slot it reaches within the
+    # catch-up time on the same day (HT_STUDIO_CATCH_UP_MINUTES, 25-360, default 360).
+    - cron: "*/10 * * * *"
   workflow_dispatch:
     inputs:
       mode:
@@ -32,7 +28,7 @@ on:
         default: all_due
         required: true
       allow_manual_window_override:
-        description: Allow already-approved DRY_RUN publish jobs only, outside the 25-minute dispatch window
+        description: Allow already-approved DRY_RUN publish jobs only, outside the dispatch window
         type: boolean
         default: false
         required: false
@@ -54,6 +50,7 @@ jobs:
       TOKEN_ENCRYPTION_KEY: ${{ secrets.TOKEN_ENCRYPTION_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       HT_STUDIO_ALLOWED_USER_IDS: ${{ vars.HT_STUDIO_ALLOWED_USER_IDS }}
+      HT_STUDIO_CATCH_UP_MINUTES: ${{ vars.HT_STUDIO_CATCH_UP_MINUTES }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4

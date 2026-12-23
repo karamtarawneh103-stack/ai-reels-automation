@@ -4,6 +4,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import sys
+from pathlib import Path
+
+# The single-pipeline modules now live in legacy/; keep importing them by their original names.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "legacy"))
+
 from video_generation_manager import (
     MODEL,
     VideoProviderError,

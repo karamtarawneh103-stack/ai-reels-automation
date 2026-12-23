@@ -12,6 +12,20 @@ assert.match(uncertain, /غير مؤكدة/);
 assert.match(uncertain, /تحقق يدوياً/);
 assert.match(uncertain, /لا تعاود النشر/);
 
+// A post that exists on the platform is never presented as a plain failure.
+const publishedWithWarning = sandbox.window.HTStudioWorkflow.publishedWithWarning;
+for (const code of ['facebook_post_created_followup_failed', 'instagram_publish_succeeded_readback_failed']) {
+  const job = { status: 'failed_permanent', error_code: code, platform_media_id: 'remote-1' };
+  assert.equal(publishedWithWarning(job), true, code);
+  const text = warn(job, now);
+  assert.match(text, /نُشر المنشور فعلاً/);
+  assert.match(text, /لا تعاود النشر/);
+  assert.doesNotMatch(text, /فشل نهائي/);
+}
+assert.equal(publishedWithWarning({ status: 'failed_permanent', error_code: 'facebook_message_missing' }), false);
+assert.equal(publishedWithWarning({ status: 'completed', error_code: 'facebook_post_created_followup_failed' }), false);
+assert.equal(publishedWithWarning(null), false);
+
 const permanent = warn({ status: 'failed_permanent' }, now);
 assert.match(permanent, /فشل نهائي/);
 assert.match(permanent, /المحاولات التلقائية/);

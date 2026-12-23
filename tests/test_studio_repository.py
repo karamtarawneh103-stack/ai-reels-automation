@@ -209,12 +209,22 @@ class StudioRepositoryTests(unittest.TestCase):
         self.assertEqual(args["p_scheduled_for"], "2026-12-19T06:00:00+00:00")
 
     def test_meta_credentials_query_is_owner_scoped_and_only_meta(self):
-        self.client.query_data["platform_connections"] = [{
-            "platform": "facebook",
-            "connection_status": "connected",
-            "access_token_ciphertext": "ciphertext-only",
-        }]
+        self.client.query_data["platform_connections"] = [
+            {
+                "platform": "facebook",
+                "external_account_id": "1626432154290530",
+                "connection_status": "connected",
+                "access_token_ciphertext": "ciphertext-only",
+            },
+            {
+                "platform": "instagram",
+                "external_account_id": "17841400000000000",
+                "connection_status": "connected",
+                "access_token_ciphertext": "must-not-be-used",
+            },
+        ]
         result = self.repo.list_meta_credentials("owner-1", ("facebook", "instagram"))
+        self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["access_token_ciphertext"], "ciphertext-only")
         _, ops = self.client.queries[-1]
         self.assertIn(("eq", "owner_user_id", "owner-1"), ops)

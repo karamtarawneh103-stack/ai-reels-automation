@@ -34,6 +34,8 @@ jobs:
           echo "Credentials and free-promotion gate are present. No credentials will be printed."
 
       - name: Generate exactly one five-second AI video
+        env:
+          PYTHONPATH: legacy
         run: |
           mkdir -p output
           python - <<'PY'

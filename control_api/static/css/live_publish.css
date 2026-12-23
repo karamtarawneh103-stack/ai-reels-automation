@@ -1,0 +1,98 @@
+/* HT STUDIO — "Publish Now" panel under the editor (notifications live in studio_ux_v2.css) */
+.ht-live-card {
+  margin-top: 18px;
+  padding: 16px;
+  border-radius: 14px;
+  background: rgba(18, 25, 39, 0.92);
+  border: 1px solid rgba(212, 160, 23, 0.35);
+}
+.ht-live-card [hidden] { display: none !important; }
+.ht-live-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.ht-live-head h3 { margin: 0; font-size: 16px; color: #f6e09e; }
+.ht-live-badge {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(234, 179, 8, 0.5);
+  color: #fde68a;
+  background: rgba(234, 179, 8, 0.12);
+}
+.ht-live-hint { margin: 0 0 12px; font-size: 12.5px; line-height: 1.8; color: #cbd5e1; }
+
+/* What the button would send, one line per platform */
+.ht-live-summary {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ht-live-summary li {
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.03);
+  color: #e2e8f0;
+  font-size: 13px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.ht-live-summary strong { color: #f6e09e; unicode-bidi: isolate; }
+
+/* Notes (sent differently than written) and blocking problems */
+.ht-live-note {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(234, 179, 8, 0.5);
+  background: rgba(234, 179, 8, 0.08);
+  color: #fde68a;
+  font-size: 12.5px;
+  line-height: 1.8;
+}
+.ht-live-note.is-blocking {
+  border-color: rgba(239, 68, 68, 0.55);
+  background: rgba(239, 68, 68, 0.08);
+  color: #fecaca;
+}
+.ht-live-note p { margin: 0; }
+.ht-live-note p + p { margin-top: 4px; }
+
+.ht-live-submit {
+  width: 100%;
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 0;
+  background: linear-gradient(135deg, #d8a956, #b8862b);
+  color: #0b101b;
+  font-size: 15px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.ht-live-submit:disabled { opacity: 0.55; cursor: not-allowed; }
+.ht-live-submit:focus-visible { outline: 2px solid #f5d38b; outline-offset: 2px; }
+
+.ht-live-results { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.ht-live-results:empty { display: none; }
+.ht-live-result-item {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 13px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.ht-live-result-item.published { border-color: rgba(34, 197, 94, 0.55); background: rgba(34, 197, 94, 0.08); }
+.ht-live-result-item.failed    { border-color: rgba(239, 68, 68, 0.55); background: rgba(239, 68, 68, 0.08); }
+.ht-live-result-item.notice    { border-color: rgba(234, 179, 8, 0.5); background: rgba(234, 179, 8, 0.08); color: #fde68a; }
+.ht-live-result-item a { color: #fde68a; font-weight: 700; text-decoration: underline; }
+.ht-live-result-item strong { color: #f8fafc; }
+.ht-live-release { align-self: flex-start; }
