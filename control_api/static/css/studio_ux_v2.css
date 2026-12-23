@@ -346,3 +346,20 @@
  .app-sidebar{padding-top:14px;padding-bottom:12px}
  .sidebar-owner-menu{margin-top:14px!important}
 }
+/* Chosen media file: measured facts and what each platform can do with it */
+.studio-media-card{display:grid;gap:8px;margin:0 0 14px;padding:12px 14px;border:1px solid rgba(212,160,23,.45);border-radius:12px;background:rgba(212,160,23,.06)}
+.studio-media-card[hidden]{display:none}
+.studio-media-card>strong{overflow-wrap:anywhere;unicode-bidi:isolate}
+.studio-media-facts{margin:0;font-size:13px;color:var(--muted,#94a3b8)}
+.studio-media-fit{display:flex;flex-wrap:wrap;gap:6px}
+.studio-media-badge{padding:4px 10px;border-radius:999px;border:1px solid;font-size:12px;font-weight:700;line-height:1.7}
+.studio-media-badge.is-ok{border-color:rgba(34,197,94,.55);background:rgba(34,197,94,.1);color:#bbf7d0}
+.studio-media-badge.is-warn{border-color:rgba(234,179,8,.55);background:rgba(234,179,8,.1);color:#fde68a}
+.studio-media-library-item>span{display:grid;gap:2px;white-space:normal;overflow:visible}
+.studio-media-library-item>span>b{overflow-wrap:anywhere;font-weight:700}
+.studio-media-library-item>span>small{font-size:12px;color:var(--muted,#94a3b8)}
+.studio-media-library-item.is-selected{border-color:rgba(212,160,23,.7);background:rgba(212,160,23,.08)}
+.studio-media-manual{margin:0 0 12px;padding:10px 12px;border:1px dashed var(--line,#dbe2ea);border-radius:12px}
+.studio-media-manual>summary{cursor:pointer;font-weight:700;font-size:13px}
+.studio-media-manual[open]>summary{margin-bottom:10px}
+.studio-media-manual input[readonly]{opacity:.75;cursor:default}

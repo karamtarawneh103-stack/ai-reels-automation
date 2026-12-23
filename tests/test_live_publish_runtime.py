@@ -28,5 +28,17 @@ class LivePublishRuntimeTests(unittest.TestCase):
         self.assertIn("HT_STUDIO_MASTER_TEXT_RUNTIME_TESTS_OK", result.stdout)
 
 
+    @unittest.skipUnless(shutil.which("node"), "Node.js is required for media fit runtime tests")
+    def test_media_facts_and_platform_fit(self):
+        script = Path(__file__).with_name("media_fit_runtime_test.js")
+        result = subprocess.run(
+            [shutil.which("node"), str(script)],
+            cwd=Path(__file__).resolve().parents[1],
+            capture_output=True, text=True, timeout=20, check=False,
+        )
+        self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+        self.assertIn("HT_STUDIO_MEDIA_FIT_TESTS_OK", result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

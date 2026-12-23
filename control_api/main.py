@@ -50,6 +50,7 @@ from .schedule_timezone import (
     ScheduleTimezoneError,
     ensure_no_seasonal_offset,
 )
+from .media_probe import MediaProbeError, probe_signed_url, public_properties
 from .studio_media import (
     StudioMediaUploadRequest,
     classify_storage_remove_result,
@@ -745,21 +746,46 @@ async def _load_studio_connections(supabase: Client, owner_user_id: str) -> list
     return await run_in_threadpool(_load_studio_connections_blocking, supabase, owner_user_id)
 
 
-async def _validate_studio_media_asset(supabase: Client, owner_user_id: str, payload: StudioPostPayload) -> None:
-    """Ensure a referenced media asset is ready and belongs to this authenticated owner."""
+async def _validate_studio_media_asset(
+    supabase: Client, owner_user_id: str, payload: StudioPostPayload, *, apply_measured: bool = False
+) -> None:
+    """Ensure a referenced media asset is ready and belongs to this authenticated owner.
+
+    With ``apply_measured`` (payloads that arrive from the browser), the file's type,
+    size and measured duration and proportions replace whatever the browser sent.
+    Stored drafts are never rewritten here: their fingerprint is already recorded.
+    """
     if payload.media.asset_id is None:
         return
     result = (
         supabase.table("studio_media_assets")
-        .select("id")
+        .select("id,media_type,mime_type,size_bytes,metadata" if apply_measured else "id")
         .eq("id", str(payload.media.asset_id))
         .eq("owner_user_id", owner_user_id)
         .eq("status", "ready")
         .limit(1)
         .execute()
     )
-    if not (getattr(result, "data", None) or []):
+    rows = getattr(result, "data", None) or []
+    if not rows:
         raise HTTPException(status_code=422, detail="ملف الوسائط المحدد غير موجود أو لم يكتمل رفعه.")
+    if apply_measured:
+        _apply_measured_media(payload, rows[0])
+
+
+def _apply_measured_media(payload: StudioPostPayload, asset: dict[str, Any]) -> None:
+    """Copy the stored file's facts into the payload, rounded as the editor shows them."""
+    media = payload.media
+    if asset.get("media_type") in ("image", "video") and media.media_type.value != "carousel":
+        media.media_type = type(media.media_type)(asset["media_type"])
+    if isinstance(asset.get("mime_type"), str):
+        media.mime_type = asset["mime_type"]
+    if isinstance(asset.get("size_bytes"), int) and asset["size_bytes"] > 0:
+        media.size_mb = round(asset["size_bytes"] / 1048576, 2)
+    measured = public_properties(asset.get("metadata"))
+    if measured["aspect_ratio"]:
+        media.aspect_ratio = measured["aspect_ratio"]
+        media.duration_sec = measured["duration_sec"] if asset.get("media_type") == "video" else None
 
 @app.get("/api/v1/studio/capabilities", tags=["studio"])
 async def studio_capabilities(
@@ -784,7 +810,7 @@ async def studio_preflight(
     """Validate content and actual owner-scoped scopes; never writes or publishes."""
     user, supabase = context
     try:
-        await _validate_studio_media_asset(supabase, str(user.id), payload)
+        await _validate_studio_media_asset(supabase, str(user.id), payload, apply_measured=True)
         connections = await _load_studio_connections(supabase, str(user.id))
         report = evaluate_studio_preflight(payload, connections)
         report.payload_fingerprint = canonical_payload_fingerprint(
@@ -806,7 +832,7 @@ async def studio_dry_run(
     """Run an isolated, deterministic simulation; no platform calls or database writes."""
     user, supabase = context
     try:
-        await _validate_studio_media_asset(supabase, str(user.id), payload)
+        await _validate_studio_media_asset(supabase, str(user.id), payload, apply_measured=True)
         connections = await _load_studio_connections(supabase, str(user.id))
         return build_studio_simulation(payload, connections).model_dump(mode="json")
     except HTTPException:
@@ -840,7 +866,7 @@ async def save_studio_draft(
     """Persist an owner-scoped draft through the audited database RPC."""
     user, supabase = context
     try:
-        await _validate_studio_media_asset(supabase, str(user.id), body.payload)
+        await _validate_studio_media_asset(supabase, str(user.id), body.payload, apply_measured=True)
         saved = SupabaseStudioRepository(supabase).save_draft(
             str(user.id),
             body.model_dump(mode="json"),
@@ -1537,7 +1563,7 @@ async def complete_studio_media_upload(
     try:
         lookup = (
             supabase.table("studio_media_assets")
-            .select("id,storage_path,mime_type,size_bytes,media_type,status")
+            .select("id,storage_path,mime_type,size_bytes,media_type,status,metadata")
             .eq("id", asset_id).eq("owner_user_id", str(user.id)).limit(1).execute()
         )
         rows = getattr(lookup, "data", None) or []
@@ -1546,7 +1572,11 @@ async def complete_studio_media_upload(
         asset = rows[0]
         if asset.get("status") == "ready":
             preview = supabase.storage.from_("studio-media").create_signed_url(asset["storage_path"], 600)
-            return {"asset_id": asset_id, "status": "ready", "preview_url": preview.get("signedURL") or preview.get("signedUrl")}
+            return {
+                "asset_id": asset_id, "status": "ready",
+                "preview_url": preview.get("signedURL") or preview.get("signedUrl"),
+                **public_properties(asset.get("metadata")),
+            }
         if asset.get("status") != "upload_pending":
             raise HTTPException(status_code=409, detail="حالة الملف لا تسمح بإكمال الرفع.")
         async def reject_uploaded_object(detail: str) -> None:
@@ -1636,9 +1666,20 @@ async def complete_studio_media_upload(
         if not has_valid_media_signature(str(asset["mime_type"]), header):
             await reject_uploaded_object("محتوى الملف لا يطابق نوع الصورة أو الفيديو المعلن.")
 
+        # The file is genuine: measure it here so the editor never has to ask for its
+        # duration or proportions. A file that cannot be measured is still accepted.
+        metadata = dict(asset.get("metadata") or {})
+        try:
+            metadata["properties"] = await probe_signed_url(
+                download_url, str(asset["mime_type"]), int(asset["size_bytes"])
+            )
+        except MediaProbeError as probe_exc:
+            logger.warning("Studio media could not be measured: %s", probe_exc.code)
+        except Exception as probe_exc:  # measuring must never fail a verified upload
+            logger.warning("Studio media measurement failed: %s", type(probe_exc).__name__)
         updated = (
             supabase.table("studio_media_assets")
-            .update({"status": "ready", "updated_at": datetime.now(timezone.utc).isoformat()})
+            .update({"status": "ready", "metadata": metadata, "updated_at": datetime.now(timezone.utc).isoformat()})
             .eq("id", asset_id).eq("owner_user_id", str(user.id))
             .eq("status", "upload_pending").select("id").execute()
         )
@@ -1650,6 +1691,7 @@ async def complete_studio_media_upload(
             "media_type": asset["media_type"], "mime_type": asset["mime_type"],
             "size_bytes": asset["size_bytes"],
             "preview_url": preview.get("signedURL") or preview.get("signedUrl"),
+            **public_properties(metadata),
         }
     except HTTPException:
         raise
@@ -1667,14 +1709,64 @@ def list_studio_media(
     try:
         result = (
             supabase.table("studio_media_assets")
-            .select("id,original_filename,media_type,mime_type,size_bytes,status,created_at")
+            .select("id,original_filename,media_type,mime_type,size_bytes,status,created_at,metadata")
             .eq("owner_user_id", str(user.id)).eq("status", "ready")
             .order("created_at", desc=True).limit(100).execute()
         )
-        return {"items": getattr(result, "data", None) or []}
+        items = []
+        for row in getattr(result, "data", None) or []:
+            item = {key: value for key, value in row.items() if key != "metadata"}
+            item.update(public_properties(row.get("metadata")))
+            items.append(item)
+        return {"items": items}
     except Exception as exc:
         logger.error("Studio media list failed: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="تعذر تحميل مكتبة الوسائط.") from exc
+
+
+@app.post("/api/v1/studio/media/{asset_id}/properties", tags=["studio-media"])
+async def measure_studio_media(
+    asset_id: str,
+    response: Response,
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """Measure a ready file that has no stored measurements yet (uploaded before they existed)."""
+    user, supabase = context
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        lookup = (
+            supabase.table("studio_media_assets")
+            .select("id,storage_path,mime_type,size_bytes,metadata")
+            .eq("id", asset_id).eq("owner_user_id", str(user.id)).eq("status", "ready").limit(1).execute()
+        )
+        rows = getattr(lookup, "data", None) or []
+        if len(rows) != 1:
+            raise HTTPException(status_code=404, detail="ملف الوسائط غير موجود.")
+        asset = rows[0]
+        stored = public_properties(asset.get("metadata"))
+        if stored["aspect_ratio"]:
+            return {"asset_id": asset_id, **stored}
+        signed = supabase.storage.from_("studio-media").create_signed_url(asset["storage_path"], 300)
+        download_url = signed.get("signedURL") or signed.get("signedUrl")
+        if not download_url:
+            raise RuntimeError("Storage did not return a measurement URL.")
+        try:
+            measured = await probe_signed_url(download_url, str(asset["mime_type"]), int(asset["size_bytes"]))
+        except MediaProbeError as probe_exc:
+            logger.warning("Studio media could not be measured: %s", probe_exc.code)
+            raise HTTPException(status_code=422, detail="تعذّر قياس مدة هذا الملف وأبعاده.") from None
+        metadata = {**(asset.get("metadata") or {}), "properties": measured}
+        (
+            supabase.table("studio_media_assets")
+            .update({"metadata": metadata, "updated_at": datetime.now(timezone.utc).isoformat()})
+            .eq("id", asset_id).eq("owner_user_id", str(user.id)).eq("status", "ready").execute()
+        )
+        return {"asset_id": asset_id, **public_properties(metadata)}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error("Studio media measurement failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="تعذّر قياس الملف الآن. حاول مرة أخرى.") from exc
 
 
 @app.get("/api/v1/studio/media/{asset_id}/download-url", tags=["studio-media"])
