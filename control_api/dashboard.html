@@ -4,8 +4,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#101827"><meta name="description" content="HT STUDIO — مساحة عربية موحّدة لإعداد المحتوى ونشره على YouTube وFacebook وInstagram."><link rel="icon" href="/static/assets/favicon.svg" type="image/svg+xml"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet"><title>HT STUDIO | لوحة التحكم</title>
 <link rel="stylesheet" href="/static/css/app.css?v=44"><link rel="stylesheet" href="/static/css/live_publish.css?v=3">
-<link rel="stylesheet" href="/static/css/studio_ux_v2.css?v=4"></head>
-<body><script src="/static/js/studio_dialogs.js?v=1" defer></script><script src="/static/js/studio_preview_modal.js?v=2" defer></script><script src="/static/js/studio_preview_bridge.js?v=2" defer></script><script src="/static/js/studio_nav_v2.js?v=2" defer></script>
+<link rel="stylesheet" href="/static/css/studio_ux_v2.css?v=4"><link rel="stylesheet" href="/static/css/analytics.css?v=1"></head>
+<body><script src="/static/js/studio_dialogs.js?v=1" defer></script><script src="/static/js/studio_preview_modal.js?v=2" defer></script><script src="/static/js/studio_preview_bridge.js?v=2" defer></script><script src="/static/js/studio_nav_v2.js?v=3" defer></script>
 <div class="opening-screen" id="openingScreen" aria-label="HT STUDIO">
   <div class="opening-text">إبداعنا يبدأ<br>حيث تنتهي الواقعية</div>
   <div class="opening-credit">فريق عمل منصة سهل</div>
@@ -53,12 +53,13 @@
 <a data-workspace-link data-workspace="dashboard" href="#dashboard"><span>⌂</span>الرئيسية</a>
 <a data-workspace-link data-workspace="studio" href="#studio"><span>✎</span>الاستوديو</a>
 <a data-workspace-link data-workspace="contentLibrary" href="#contentLibrary"><span>▤</span>المكتبة</a>
+<a data-workspace-link data-workspace="analytics" href="#analytics"><span>▥</span>التحليلات</a>
 <a data-workspace-link data-workspace="calendar" href="#calendar" id="navCalendar"><span>▦</span>التقويم</a>
 <a data-workspace-link data-workspace="queue" href="#queue"><span>⇄</span>العمليات</a>
 <a data-workspace-link data-workspace="accounts" href="#accounts" id="navAccounts"><span>◎</span>الحسابات</a>
 <button class="mobile-more-toggle" id="mobileMoreToggle" type="button" aria-expanded="false" aria-controls="mobileMoreMenu"><span aria-hidden="true">⋯</span>المزيد</button>
 </nav>
-<div class="mobile-more-menu" id="mobileMoreMenu" hidden><a data-workspace-link data-workspace="platformInfo" href="#platformInfo">عن المنصة والتواصل</a><a data-workspace-link data-workspace="calendar" href="#calendar">التقويم والجدولة</a><a data-workspace-link data-workspace="accounts" href="#accounts">الحسابات والاتصالات</a><a href="#about">عن المنصة</a><a href="#contact">التواصل</a><div class="mobile-owner-actions"><strong>قائمة المالك</strong><button type="button" data-owner-export>تصدير المسودات المحلية</button><label>استيراد المسودات المحلية<input type="file" accept="application/json,.json" data-owner-import></label><button type="button" class="secondary" data-owner-logout>تسجيل الخروج</button></div></div>
+<div class="mobile-more-menu" id="mobileMoreMenu" hidden><a data-workspace-link data-workspace="platformInfo" href="#platformInfo">عن المنصة والتواصل</a><a data-workspace-link data-workspace="analytics" href="#analytics">التحليلات</a><a data-workspace-link data-workspace="calendar" href="#calendar">التقويم والجدولة</a><a data-workspace-link data-workspace="accounts" href="#accounts">الحسابات والاتصالات</a><a href="#about">عن المنصة</a><a href="#contact">التواصل</a><div class="mobile-owner-actions"><strong>قائمة المالك</strong><button type="button" data-owner-export>تصدير المسودات المحلية</button><label>استيراد المسودات المحلية<input type="file" accept="application/json,.json" data-owner-import></label><button type="button" class="secondary" data-owner-logout>تسجيل الخروج</button></div></div>
 
 <div class="sidebar-label sidebar-secondary-label">المنصة</div>
 <nav class="sidebar-nav secondary-nav"><a data-workspace-link data-workspace="platformInfo" href="#platformInfo"><span>ⓘ</span>عن المنصة</a><a data-workspace-link data-workspace="platformInfo" href="#contact"><span>✉</span>التواصل</a></nav>
@@ -116,6 +117,13 @@
 </div>
 <div class="content-tabs" id="contentPlatformTabs"></div><div id="contentSources" class="source-status-list" aria-live="polite"></div>
 <div id="contentItems"><div class="empty">اختر منصة لعرض المحتوى.</div></div><div class="pager" id="contentPager"></div></div>
+</section>
+<section id="analytics" class="workspace-section hidden">
+<div class="section-head"><div><div class="eyebrow">GROWTH / ANALYTICS</div><h2>التحليلات</h2><p class="sub">أي محتوى جلب متابعين جدداً. الأرقام تُقرأ من المنصات عند فتح الصفحة ولا تُخزَّن.</p></div><span class="readonly-chip">قراءة فقط</span></div>
+<div class="card analytics-panel">
+<div class="analytics-toolbar"><div class="analytics-periods" role="group" aria-label="فترة التحليل"><button type="button" class="secondary" data-analytics-days="7" aria-pressed="false">7 أيام</button><button type="button" class="secondary is-active" data-analytics-days="28" aria-pressed="true">28 يوماً</button><button type="button" class="secondary" data-analytics-days="90" aria-pressed="false">90 يوماً</button></div><button type="button" class="secondary" id="analyticsRefresh">تحديث</button></div>
+<div id="analyticsBody" aria-live="polite"><div class="empty">تظهر الأرقام هنا بعد تسجيل الدخول.</div></div>
+</div>
 </section>
 <section id="studio" class="workspace-section hidden">
 <div class="section-head"><div><div class="eyebrow">CREATE / COMPOSE</div><h2>استوديو المحتوى</h2><p class="sub">إعداد المحتوى المركزي وتخصيص نسخ مستقلة لكل منصة.</p></div><span class="phase-chip">حفظ على الخادم · نشر فوري بتأكيد</span></div>
@@ -206,5 +214,5 @@
 <div id="copyToast" class="copy-toast" role="status" aria-live="polite"></div>
 <button id="backToTop" aria-label="العودة إلى أعلى الصفحة" title="العودة إلى الأعلى">↑</button></main></div></div>
 <script src="/static/vendor/supabase-js-2.121.0.umd.js"></script>
-<script src="/static/js/studio_drafts.js?v=7"></script><script src="/static/js/studio_previews.js?v=5"></script><script src="/static/js/studio_payload.js?v=6"></script><script src="/static/js/studio_composer.js?v=30"></script><script src="/static/js/studio_workflow.js?v=22"></script><script src="/static/js/app.js?v=31"></script><script src="/static/js/studio_live_publish.js?v=4"></script>
+<script src="/static/js/studio_drafts.js?v=7"></script><script src="/static/js/studio_previews.js?v=5"></script><script src="/static/js/studio_payload.js?v=6"></script><script src="/static/js/studio_composer.js?v=30"></script><script src="/static/js/studio_workflow.js?v=22"></script><script src="/static/js/app.js?v=32"></script><script src="/static/js/studio_live_publish.js?v=4"></script><script src="/static/js/studio_analytics.js?v=1"></script>
 </body></html>

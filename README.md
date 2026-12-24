@@ -38,6 +38,12 @@ YouTube, a Facebook Page and Instagram, immediately or on a schedule.
   whether one is due and `pg_net` wakes the web service, which runs the slot with
   the same worker code. The GitHub workflow stays as a second, slower path. See
   `docs/SCHEDULER_TICKS.md` for turning it on, off, and reading its log.
+- **Growth analytics.** `GET /api/v1/analytics/growth?days=7|28|90` reads YouTube's
+  own reports for the connected channel when the screen is opened and stores
+  nothing: channel totals, and per video the views, new subscribers and new
+  subscribers per 1,000 views (shown only from 100 views up; a ranking needs three
+  such videos). Facebook and Instagram report only whether their insights
+  permission is granted; their numbers are not built yet.
 - **Generators.** `workers/generators/` prepares Facebook news posts from a fixed
   news source and Instagram Reels from built-in scripts, free stock footage and
   generated narration. Generated items are drafts until they are approved.

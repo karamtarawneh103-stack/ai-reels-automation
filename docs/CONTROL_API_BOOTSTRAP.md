@@ -5,7 +5,7 @@
 - `GET /health`: public liveness endpoint; returns no configuration or credentials.
 - `GET /` and `/static/*`: the dashboard and its assets.
 - Accounts: `GET /api/v1/connections`, `DELETE /api/v1/connections/{connection_id}`, `POST /api/v1/accounts/{platform}/verify` (read-only check), `POST /api/v1/oauth/{platform}/start` and `GET /api/v1/oauth/{platform}/callback`.
-- Read-only account data: `GET /api/v1/platform-stats`, `GET /api/v1/youtube/channel`, `GET /api/v1/content`.
+- Read-only account data: `GET /api/v1/platform-stats`, `GET /api/v1/youtube/channel`, `GET /api/v1/content`, `GET /api/v1/analytics/growth`.
 - Studio drafts and checks: `GET /api/v1/studio/capabilities`, `POST /api/v1/studio/preflight`, `POST /api/v1/studio/dry-run`, `GET|POST /api/v1/studio/drafts`, `DELETE /api/v1/studio/drafts/{draft_id}`.
 - Approvals and audit: `GET /api/v1/studio/approvals`, `POST /api/v1/studio/drafts/{draft_id}/approval`, `POST /api/v1/studio/approvals/{approval_id}/decision`, `POST /api/v1/studio/approvals/{approval_id}/dry-run`, `GET /api/v1/studio/workflow-state`, `GET /api/v1/studio/workflow-events`.
 - Automation: `GET /api/v1/studio/automation-schedules`, `PUT /api/v1/studio/automation-schedules/{target_key}`, `POST /api/v1/studio/automation-schedules/emergency-stop`, `GET /api/v1/studio/publish-jobs`.
