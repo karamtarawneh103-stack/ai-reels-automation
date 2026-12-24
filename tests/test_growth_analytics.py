@@ -56,7 +56,7 @@ class PeriodAndShapeTests(unittest.TestCase):
         result = ga.build_youtube_growth(
             rows,
             [{"views": 6000, "estimatedMinutesWatched": 3000.44, "subscribersGained": 40, "subscribersLost": 7}],
-            [{"subscribedStatus": "SUBSCRIBED", "views": 1500}, {"subscribedStatus": "UNSUBSCRIBED", "views": 4500}],
+            [{"subscribedStatus": "SUBSCRIBED", "views": 1500}, {"subscribedStatus": "unsubscribed", "views": 4500}],
             {"best": {"title": "Best clip", "published_at": "2026-12-01T10:00:00Z"}},
             date(2026, 11, 26), TODAY,
         )

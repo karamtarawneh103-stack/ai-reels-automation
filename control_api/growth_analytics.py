@@ -153,7 +153,7 @@ def build_youtube_growth(
 
     non_subscriber_share = None
     if status_rows:
-        by_status = {str(row.get("subscribedStatus")): _number(row.get("views")) for row in status_rows}
+        by_status = {str(row.get("subscribedStatus")).upper(): _number(row.get("views")) for row in status_rows}
         all_views = sum(by_status.values())
         if all_views > 0:
             non_subscriber_share = round(by_status.get("UNSUBSCRIBED", 0.0) / all_views * 100, 1)
