@@ -33,6 +33,11 @@ YouTube, a Facebook Page and Instagram, immediately or on a schedule.
   reaches it on the same day within the catch-up time (the repository variable
   `HT_STUDIO_CATCH_UP_MINUTES`, 25 to 360, default 360), once per schedule. This
   needs the migration `20261223000100_studio_schedule_catch_up.sql`.
+- **Slots on time.** With the migration `20261224000100_studio_scheduler_ticks.sql`
+  the database does the timing for publish slots: `pg_cron` checks every minute
+  whether one is due and `pg_net` wakes the web service, which runs the slot with
+  the same worker code. The GitHub workflow stays as a second, slower path. See
+  `docs/SCHEDULER_TICKS.md` for turning it on, off, and reading its log.
 - **Generators.** `workers/generators/` prepares Facebook news posts from a fixed
   news source and Instagram Reels from built-in scripts, free stock footage and
   generated narration. Generated items are drafts until they are approved.
@@ -65,4 +70,5 @@ Node.js is used for the dashboard runtime tests; they are skipped when it is not
 - Apply files in `supabase/migrations/` deliberately and take a database backup
   first. `20261221000100_studio_ai_programs_foundation.sql` is not applied yet.
 - GitHub runs scheduled workflows from the default branch only, and may delay or
-  skip runs; do not rely on a slot being picked up at its exact minute.
+  skip runs; publish slots are on time only while the database tick job is running
+  (`docs/SCHEDULER_TICKS.md`).
