@@ -1246,6 +1246,86 @@ def run_due_targets(
     return results
 
 
+FAILED_RESULT_STATUSES = frozenset({
+    "failed", "failed_retryable", "failed_permanent", "uncertain", "blocked",
+    "rejected", "lease_lost", "finish_rejected",
+})
+NOOP_RESULT_STATUSES = frozenset({
+    "no_op", "outside_dispatch_window", "skipped_waiting_approval",
+    "slot_not_enabled", "disabled",
+})
+_PUBLIC_RESULT_KEYS = ("target_key", "status", "reason", "error_code", "job_id")
+
+
+def overall_status(results: Sequence[Mapping[str, object]]) -> str:
+    """One status for a whole run: failed if any result failed, no_op if nothing ran."""
+    if any(item.get("status") in FAILED_RESULT_STATUSES for item in results):
+        return "failed"
+    if results and all(item.get("status") in NOOP_RESULT_STATUSES for item in results):
+        return "no_op"
+    return "completed"
+
+
+def run_scheduled_publish_slots(
+    repository: WorkerRepository,
+    owner_ids: Sequence[str] | None = None,
+    *,
+    now: datetime | None = None,
+    handlers_factory: Callable[
+        [WorkerRepository, str, Sequence[str]], Mapping[str, Callable[[dict], Mapping[str, object]]]
+    ] | None = None,
+) -> dict[str, object]:
+    """Run every due publish slot once, exactly as a timer-delivered run would.
+
+    The control API calls this when the database wakes it at a slot's time, so a slot
+    no longer waits for GitHub's timer. Publish targets only: generation needs Gemini
+    and FFmpeg and stays with the scheduled workflow. Both paths may overlap safely;
+    a slot is enqueued once and a job is claimed under a lease. Owners default to the
+    HT_STUDIO_ALLOWED_USER_IDS allowlist.
+    """
+    allowed = _owners_from_environment() if owner_ids is None else list(owner_ids)
+    owners = [validate_owner_id(owner_id, allowed) for owner_id in allowed]
+    if not owners:
+        raise WorkerSafetyError("owner_allowlist_missing")
+    current = now or datetime.now(AMMAN)
+    if current.tzinfo is None:
+        raise WorkerSafetyError("timezone_required")
+    build_handlers = handlers_factory or _build_runtime_handlers
+    results: list[dict[str, object]] = []
+    for owner_id in owners:
+        for target in sorted(PUBLISH_TARGETS):
+            gate = check_due_gate(
+                repository,
+                owner_id,
+                target_key=target,
+                allowed_owner_ids=owners,
+                now=current,
+                execution_mode="scheduled",
+            )
+            if not gate["needs_run"]:
+                continue
+            handlers = build_handlers(repository, owner_id, gate["due_targets"])
+            results.extend(run_due_targets(
+                repository,
+                owner_id,
+                handlers,
+                target_key=target,
+                allowed_owner_ids=owners,
+                now=current,
+                gate=gate,
+                execution_mode="scheduled",
+            ))
+    return {
+        "status": overall_status(results) if results else "no_op",
+        "execution_mode": "scheduled",
+        "local_time": current.astimezone(AMMAN).isoformat(),
+        "results": [
+            {key: item[key] for key in _PUBLIC_RESULT_KEYS if item.get(key) is not None}
+            for item in results
+        ],
+    }
+
+
 def _owners_from_environment() -> list[str]:
     owners = sorted(get_allowed_owner_ids())
     if not owners:
@@ -1454,22 +1534,10 @@ def main(
                 "owner_index": owner_index,
                 "results": results,
             })
-        failed = any(
-            item.get("status") in {
-                "failed", "failed_retryable", "failed_permanent", "uncertain", "blocked",
-                "rejected", "lease_lost", "finish_rejected",
-            }
-            for item in all_results
-        )
-        all_noop = bool(all_results) and all(
-            item.get("status") in {
-                "no_op", "outside_dispatch_window", "skipped_waiting_approval",
-                "slot_not_enabled", "disabled",
-            }
-            for item in all_results
-        )
+        run_status = overall_status(all_results)
+        failed = run_status == "failed"
         _json_output({
-            "status": "failed" if failed else "no_op" if all_noop else "completed",
+            "status": run_status,
             "execution_mode": args.mode,
             "target_key": args.target_key,
             "owner_count": len(owner_ids),

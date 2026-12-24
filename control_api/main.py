@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import hashlib
+import json
 import os
 import re
 import threading
@@ -18,7 +19,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Any
 from pathlib import Path
 
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.concurrency import run_in_threadpool
@@ -30,6 +31,7 @@ from .oauth_state import consume_oauth_state, hash_oauth_state, issue_oauth_stat
 from .provider_verification import verify_instagram_unified_assets, verify_meta_assets, verify_youtube_identity
 from .content_utils import normalize_post_metrics, strip_legacy_credits
 from .emergency_stop import EmergencyStopError, pause_all_schedules
+from . import scheduler_tick
 from .live_publish import LivePublishError, execute_live_publish_now
 from .meta_graph import configured_graph_version
 from .token_vault import TokenVault
@@ -1278,6 +1280,43 @@ async def emergency_stop_studio_schedules(
     except Exception as exc:
         logger.error("Emergency stop failed: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="تعذر تنفيذ الإيقاف الطارئ حالياً.") from exc
+
+
+def _scheduler_repository() -> SupabaseStudioRepository:
+    return SupabaseStudioRepository(get_supabase_client())
+
+
+@app.post("/api/v1/internal/scheduler/tick", include_in_schema=False)
+async def scheduler_tick_route(request: Request) -> JSONResponse:
+    """Database wake-up for due publish slots; a tick id is accepted once, then run in the background."""
+    not_accepted = HTTPException(status_code=403, detail="Not accepted.")
+    if not scheduler_tick.allow_attempt():
+        raise HTTPException(status_code=429, detail="Too many requests.")
+    raw = await request.body()
+    if len(raw) > scheduler_tick.MAX_BODY_BYTES:
+        raise not_accepted
+    try:
+        tick_id = scheduler_tick.parse_tick_id(json.loads(raw))
+    except ValueError:
+        tick_id = None
+    if tick_id is None:
+        raise not_accepted
+    repository = _scheduler_repository()
+    try:
+        accepted = await run_in_threadpool(repository.consume_scheduler_tick, tick_id)
+    except Exception as exc:
+        logger.error("Scheduler tick could not be checked: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Scheduler is unavailable.") from exc
+    if not accepted:
+        raise not_accepted
+    if not scheduler_tick.try_begin_run():
+        try:
+            await run_in_threadpool(repository.finish_scheduler_tick, tick_id, "busy", {})
+        except Exception as exc:
+            logger.error("Scheduler tick outcome was not recorded: %s", type(exc).__name__)
+        return JSONResponse({"status": "busy"}, status_code=202)
+    scheduler_tick.start_run_thread(repository, tick_id)
+    return JSONResponse({"status": "accepted"}, status_code=202)
 
 
 @app.post("/api/v1/studio/publish-now", tags=["studio-automation"])

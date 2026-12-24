@@ -23,6 +23,10 @@ APPROVED_META_ACCOUNT_IDS = {
 }
 
 
+SCHEDULER_TICK_OUTCOMES = frozenset({"completed", "no_op", "failed", "blocked", "busy"})
+SCHEDULER_TICK_MAX_AGE_SECONDS = 600  # consume_studio_scheduler_tick enforces the same value
+
+
 class StudioRepository(Protocol):
     def list_drafts(self, owner_user_id: str) -> list[dict[str, Any]]: ...
     def list_content_history(self, owner_user_id: str, limit: int = 100) -> list[dict[str, Any]]: ...
@@ -63,6 +67,8 @@ class StudioRepository(Protocol):
     def download_media_asset(self, owner_user_id: str, asset_id: str) -> dict[str, Any]: ...
     def create_signed_media_url(self, owner_user_id: str, asset_id: str, *, expires_in: int = 900) -> str: ...
     def reconcile_stale_publish_jobs(self, owner_user_id: str) -> int: ...
+    def consume_scheduler_tick(self, tick_id: str) -> bool: ...
+    def finish_scheduler_tick(self, tick_id: str, outcome: str, detail: dict[str, Any]) -> bool: ...
 
 
 def _rpc_data(result: Any) -> dict[str, Any]:
@@ -585,6 +591,22 @@ class SupabaseStudioRepository:
         ).execute()
         return int(_rpc_data(result).get("value") or 0)
 
+    def consume_scheduler_tick(self, tick_id: str) -> bool:
+        """Accept a wake-up the database issued: true once per tick, and only while it is fresh."""
+        result = self._client.rpc(
+            "consume_studio_scheduler_tick", {"p_tick_id": str(UUID(str(tick_id)))}
+        ).execute()
+        return _rpc_data(result).get("value") is True
+
+    def finish_scheduler_tick(self, tick_id: str, outcome: str, detail: dict[str, Any]) -> bool:
+        if outcome not in SCHEDULER_TICK_OUTCOMES:
+            raise ValueError("Unsupported scheduler tick outcome.")
+        result = self._client.rpc(
+            "finish_studio_scheduler_tick",
+            {"p_tick_id": str(UUID(str(tick_id))), "p_outcome": outcome, "p_detail": detail},
+        ).execute()
+        return _rpc_data(result).get("value") is True
+
 
 class InMemoryStudioRepository:
     """Thread-safe owner-scoped repository used only by deterministic unit tests."""
@@ -598,10 +620,44 @@ class InMemoryStudioRepository:
         self._jobs: list[dict[str, Any]] = []
         self._media_assets: dict[tuple[str, str], dict[str, Any]] = {}
         self._content_history: list[dict[str, Any]] = []
+        self._scheduler_ticks: dict[str, dict[str, Any]] = {}
 
     @staticmethod
     def _now() -> datetime:
         return datetime.now(timezone.utc)
+
+    def issue_scheduler_tick(self, reason: str = "slot_due") -> str:
+        """Stand in for the database's send_studio_scheduler_tick in tests."""
+        with self._lock:
+            tick_id = str(uuid4())
+            self._scheduler_ticks[tick_id] = {
+                "id": tick_id, "reason": reason, "created_at": self._now(),
+                "received_at": None, "finished_at": None, "outcome": None, "detail": {},
+            }
+            return tick_id
+
+    def consume_scheduler_tick(self, tick_id: str) -> bool:
+        with self._lock:
+            tick = self._scheduler_ticks.get(str(UUID(str(tick_id))))
+            now = self._now()
+            if (
+                tick is None
+                or tick["received_at"] is not None
+                or (now - tick["created_at"]).total_seconds() > SCHEDULER_TICK_MAX_AGE_SECONDS
+            ):
+                return False
+            tick["received_at"] = now
+            return True
+
+    def finish_scheduler_tick(self, tick_id: str, outcome: str, detail: dict[str, Any]) -> bool:
+        if outcome not in SCHEDULER_TICK_OUTCOMES:
+            raise ValueError("Unsupported scheduler tick outcome.")
+        with self._lock:
+            tick = self._scheduler_ticks.get(str(UUID(str(tick_id))))
+            if tick is None or tick["received_at"] is None or tick["finished_at"] is not None:
+                return False
+            tick.update(finished_at=self._now(), outcome=outcome, detail=deepcopy(detail))
+            return True
 
     def _event(self, owner_user_id: str, event_type: str, **fields: Any) -> None:
         self._events.append({
