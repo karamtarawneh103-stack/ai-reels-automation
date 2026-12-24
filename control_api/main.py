@@ -31,7 +31,7 @@ from .oauth_state import consume_oauth_state, hash_oauth_state, issue_oauth_stat
 from .provider_verification import verify_instagram_unified_assets, verify_meta_assets, verify_youtube_identity
 from .content_utils import normalize_post_metrics, strip_legacy_credits
 from .emergency_stop import EmergencyStopError, pause_all_schedules
-from . import scheduler_tick
+from . import growth_analytics, scheduler_tick
 from .live_publish import LivePublishError, execute_live_publish_now
 from .meta_graph import configured_graph_version
 from .token_vault import TokenVault
@@ -534,6 +534,82 @@ async def get_youtube_channel(
         logger.error("YouTube channel lookup failed: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="تعذر تحميل بيانات قناة YouTube حالياً.") from exc
 
+
+
+async def _youtube_growth(supabase: Client, owner_user_id: str, connection: dict[str, Any] | None, days: int) -> dict[str, Any]:
+    """YouTube's part of the growth report, or the reason it cannot be read."""
+    if connection is None:
+        return {"status": "not_connected"}
+    scopes = connection.get("granted_scopes")
+    missing = {
+        "status": "needs_permission",
+        "missing": [growth_analytics.YOUTUBE_ANALYTICS_SCOPE],
+        "grant_via": growth_analytics.PERMISSION_SOURCE["youtube"],
+    }
+    if not isinstance(scopes, (list, tuple)) or growth_analytics.YOUTUBE_ANALYTICS_SCOPE not in scopes:
+        return missing
+    try:
+        access_token = await ensure_fresh_youtube_access_token(
+            supabase=supabase,
+            vault=TokenVault(),
+            connection=connection,
+            owner_user_id=owner_user_id,
+        )
+    except YouTubeTokenRefreshError as exc:
+        logger.warning("YouTube token refresh failed: %s", exc.error_code)
+        return {"status": "reconnect_required"}
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as http:
+            report = await growth_analytics.fetch_youtube_growth(access_token, days=days, http=http)
+    except growth_analytics.AnalyticsError as exc:
+        logger.warning("YouTube growth report failed: %s", exc.code)
+        if exc.code == "youtube_token_rejected":
+            return {"status": "reconnect_required"}
+        if exc.code == "youtube_analytics_forbidden":
+            return missing
+        return {"status": "unavailable", "error_code": exc.code}
+    except httpx.HTTPError as exc:
+        logger.warning("YouTube growth report failed: %s", type(exc).__name__)
+        return {"status": "unavailable", "error_code": "youtube_unreachable"}
+    return {"status": "ok", "account_name": str(connection.get("account_name") or ""), **report}
+
+
+@app.get("/api/v1/analytics/growth", tags=["analytics"])
+async def get_growth_analytics(
+    days: int = 28,
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """Which content brought new followers, read live from the platforms; nothing is stored."""
+    if days not in growth_analytics.ALLOWED_DAYS:
+        raise HTTPException(status_code=422, detail="الفترة المتاحة 7 أيام أو 28 أو 90 يوماً.")
+    user, supabase = context
+    try:
+        result = await run_in_threadpool(
+            lambda: supabase.table("platform_connections")
+            .select(
+                "id,platform,external_account_id,account_name,access_token_ciphertext,"
+                "refresh_token_ciphertext,token_expires_at,granted_scopes"
+            )
+            .eq("owner_user_id", user.id)
+            .eq("connection_status", "connected")
+            .order("created_at", desc=True)
+            .execute()
+        )
+    except Exception as exc:
+        logger.error("Growth analytics connection lookup failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="تعذر تحميل التحليلات حالياً.") from exc
+    latest: dict[str, dict[str, Any]] = {}
+    for row in getattr(result, "data", None) or []:
+        if isinstance(row, dict):
+            latest.setdefault(str(row.get("platform")), row)
+    return {
+        "days": days,
+        "platforms": {
+            "youtube": await _youtube_growth(supabase, str(user.id), latest.get("youtube"), days),
+            "facebook": growth_analytics.meta_platform_status("facebook", latest.get("facebook")),
+            "instagram": growth_analytics.meta_platform_status("instagram", latest.get("instagram")),
+        },
+    }
 
 
 @app.get("/api/v1/content", tags=["content"])

@@ -19,7 +19,7 @@ class TestStudioUXV2(unittest.TestCase):
     def test_nav_maps_only_real_workspace_sections_and_legacy_aliases(self) -> None:
         source = NAV_JS.read_text(encoding="utf-8")
         ids = re.findall(r'id:\s*"([A-Za-z][A-Za-z0-9]*)"', source)
-        self.assertEqual(ids, ["dashboard", "studio", "contentLibrary", "calendar", "queue", "accounts", "platformInfo"])
+        self.assertEqual(ids, ["dashboard", "studio", "contentLibrary", "analytics", "calendar", "queue", "accounts", "platformInfo"])
         self.assertNotIn("ai-setup", source)
         self.assertNotIn("ai-status", source)
         app_source = APP_JS.read_text(encoding="utf-8")
@@ -27,8 +27,8 @@ class TestStudioUXV2(unittest.TestCase):
         html = DASHBOARD_HTML.read_text(encoding="utf-8")
         self.assertIn('data-library-cols="2"', html)
         self.assertIn('data-library-cols="4"', html)
-        self.assertIn("studio_nav_v2.js?v=2", html)
-        self.assertIn('<link rel="stylesheet" href="/static/css/app.css?v=44"><link rel="stylesheet" href="/static/css/live_publish.css?v=3">' + chr(10) + '<link rel="stylesheet" href="/static/css/studio_ux_v2.css?v=4"></head>', html)
+        self.assertIn("studio_nav_v2.js?v=3", html)
+        self.assertIn('<link rel="stylesheet" href="/static/css/app.css?v=44"><link rel="stylesheet" href="/static/css/live_publish.css?v=3">' + chr(10) + '<link rel="stylesheet" href="/static/css/studio_ux_v2.css?v=4"><link rel="stylesheet" href="/static/css/analytics.css?v=1"></head>', html)
         self.assertNotIn("data-studio-section", html)
         self.assertIn('id="platformInfo"', html)
         self.assertIn("workspaceAliases={about:'platformInfo',contact:'platformInfo'}", app_source)
@@ -37,13 +37,13 @@ class TestStudioUXV2(unittest.TestCase):
         dialogs_script = html.index('src="/static/js/studio_dialogs.js?v=1"')
         modal_script = html.index('src="/static/js/studio_preview_modal.js?v=2"')
         bridge_script = html.index('src="/static/js/studio_preview_bridge.js?v=2"')
-        nav_script = html.index('src="/static/js/studio_nav_v2.js?v=2"')
+        nav_script = html.index('src="/static/js/studio_nav_v2.js?v=3"')
         self.assertLess(dialogs_script, modal_script)
         self.assertLess(modal_script, bridge_script)
         self.assertLess(bridge_script, nav_script)
         self.assertIn('id="studioPreviewPopupOpen"', html)
         self.assertIn('id="studioPreviewPopupStatus" role="status" aria-live="polite"', html)
-        self.assertIn("workspaceIds=new Set(['dashboard','studio','contentLibrary','calendar','queue','accounts','platformInfo'])", app_source)
+        self.assertIn("workspaceIds=new Set(['dashboard','studio','contentLibrary','analytics','calendar','queue','accounts','platformInfo'])", app_source)
     def test_shared_confirm_fails_closed_and_frontend_has_no_native_dialogs(self) -> None:
         js_dir = ROOT / "control_api" / "static" / "js"
         dialogs = (js_dir / "studio_dialogs.js").read_text(encoding="utf-8")
@@ -130,7 +130,8 @@ const pv = require({str(PREVIEW_JS)!r});
 const bridge = require({str(BRIDGE_JS)!r});
 
 // Navigation hash & sections behavior
-assert.strictEqual(nav.STUDIO_SECTIONS.length, 7);
+assert.strictEqual(nav.STUDIO_SECTIONS.length, 8);
+assert.strictEqual(nav.resolveSectionFromHash('#analytics'), 'analytics');
 assert.strictEqual(nav.resolveSectionFromHash('#section=scheduling'), 'calendar');
 assert.strictEqual(nav.resolveSectionFromHash('#section=unknown-section'), 'dashboard');
 assert.strictEqual(nav.resolveSectionFromHash('#about'), 'platformInfo');
