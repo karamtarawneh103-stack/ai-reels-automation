@@ -16,6 +16,17 @@ const expectedWorkspaces = [
   'accounts',
   'platformInfo',
 ];
+const expectedUiV2Ids = [
+  'newPostFab',
+  'homeQuickActions',
+  'homeConnectionSummaryBadge',
+  'contentTabs_studio',
+  'contentTabs_contentLibrary',
+  'calendarScreenToolbar',
+  'analyticsScreenToolbar',
+  'accountsScreenToolbar',
+  'accountsConnectionBadge',
+];
 const viewports = [
   { width: 1366, height: 900, label: 'desktop' },
   { width: 390, height: 844, label: 'mobile' },
@@ -202,6 +213,20 @@ async function main() {
       assert.ok(runtimeSummary.includes('لا توجد تنبيهات حالية'));
       assert.ok(await page.locator('#homeRuntimeRefresh').isVisible());
 
+      await page.waitForFunction(
+        (ids) => ids.every((id) => Boolean(document.getElementById(id))),
+        expectedUiV2Ids,
+        { timeout: 10_000 },
+      );
+      const fab = page.locator('#newPostFab');
+      assert.ok(await fab.isVisible(), `New post CTA must be visible at ${viewport.label}`);
+      assert.equal(await fab.getAttribute('href'), '#studio');
+      assert.equal(await page.locator('#homeQuickActions a').count(), 3);
+      assert.equal(
+        await page.locator('.primary-nav a[data-workspace="accounts"]').getAttribute('href'),
+        '#accounts',
+      );
+
       const actualIds = await page.locator('.workspace-section').evaluateAll((nodes) => nodes.map((node) => node.id));
       assert.deepEqual(
         [...actualIds].sort(),
@@ -250,11 +275,32 @@ async function main() {
         );
       }
 
+      if (viewport.label === 'desktop') {
+        await page.locator('.primary-nav a[data-workspace="accounts"]').click();
+        await page.waitForFunction(
+          () => {
+            const el = document.getElementById('accounts');
+            return window.location.hash === '#accounts' && el && !el.classList.contains('hidden');
+          },
+          null,
+          { timeout: 5_000 },
+        );
+        await fab.click();
+        await page.waitForFunction(
+          () => {
+            const el = document.getElementById('studio');
+            return window.location.hash === '#studio' && el && !el.classList.contains('hidden');
+          },
+          null,
+          { timeout: 5_000 },
+        );
+      }
+
       await page.close();
     }
 
     assert.deepEqual(errors, [], `Browser runtime errors were detected:\n${errors.join('\n')}`);
-    const summary = `HT_STUDIO_BROWSER_SMOKE_OK: ${expectedWorkspaces.length} workspaces × ${viewports.length} viewports`;
+    const summary = `HT_STUDIO_BROWSER_SMOKE_OK: ${expectedWorkspaces.length} workspaces × ${viewports.length} viewports + UI v2 CTA/screen checks`;
     process.stdout.write(`${summary}; no console errors or horizontal overflow.\n`);
   } finally {
     await browser.close();
