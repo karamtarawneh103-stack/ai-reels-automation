@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>HT STUDIO | معرض نظام التصميم</title>
+  <link rel="stylesheet" href="/static/css/tokens.css?v=1">
+  <link rel="stylesheet" href="/static/css/components.css?v=2">
+  <style>
+    body {
+      margin: 0;
+      padding: var(--ht-space-6);
+      background: var(--ht-bg);
+      color: var(--ht-text);
+      font-family: var(--ht-font);
+      line-height: 1.6;
+    }
+    .showcase-shell {
+      max-width: 1080px;
+      margin: 0 auto;
+      display: grid;
+      gap: var(--ht-space-6);
+    }
+    .showcase-grid {
+      display: grid;
+      gap: var(--ht-space-4);
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    }
+    .showcase-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--ht-space-3);
+    }
+    .showcase-dialog-preview {
+      position: static;
+      background: transparent;
+      padding: 0;
+    }
+  </style>
+</head>
+<body>
+  <main class="showcase-shell">
+    <header class="ht-card">
+      <h1>HT STUDIO — معرض المكونات ورموز التصميم</h1>
+      <p>صفحة مرجعية عربية (RTL) دون مكتبات خارجية تعرض المكونات الموحدة والحالات في الوضع الداكن والفاتح.</p>
+    </header>
+
+    <section class="ht-card" aria-labelledby="buttons-heading">
+      <h2 id="buttons-heading">الأزرار والشارات</h2>
+      <div class="showcase-row">
+        <button type="button" class="ht-button ht-button--primary">منشور جديد</button>
+        <button type="button" class="ht-button">حفظ المسودة</button>
+        <button type="button" class="ht-button" disabled>زر معطّل</button>
+      </div>
+      <div class="showcase-row" style="margin-block-start: var(--ht-space-4);">
+        <span class="ht-badge ht-badge--success">متصل</span>
+        <span class="ht-badge ht-badge--warning">قيد الانتظار</span>
+        <span class="ht-badge ht-badge--error">تعذّر النشر</span>
+        <span class="ht-badge ht-badge--info">مسودة</span>
+      </div>
+    </section>
+
+    <section class="ht-card" aria-labelledby="fields-heading">
+      <h2 id="fields-heading">الحقول وقوائم الاختيار</h2>
+      <div class="showcase-grid">
+        <label>
+          <span>عنوان المنشور</span>
+          <input class="ht-field" type="text" placeholder="أدخل عنواناً مختصراً...">
+        </label>
+        <label>
+          <span>المنصة المستهدفة</span>
+          <select class="ht-select" aria-label="المنصة المستهدفة">
+            <option>YouTube</option>
+            <option>Instagram</option>
+            <option>Facebook</option>
+          </select>
+        </label>
+      </div>
+    </section>
+
+    <section class="ht-card" aria-labelledby="tabs-heading">
+      <h2 id="tabs-heading">التبويبات</h2>
+      <div class="ht-tabs" role="tablist" aria-label="تبويبات العرض">
+        <button type="button" class="ht-tab is-active" role="tab" aria-selected="true">الكل</button>
+        <button type="button" class="ht-tab" role="tab" aria-selected="false">المجدولة</button>
+        <button type="button" class="ht-tab" role="tab" aria-selected="false">المنشورة</button>
+        <button type="button" class="ht-tab" role="tab" aria-selected="false">المسودات</button>
+      </div>
+    </section>
+
+    <section class="ht-card" aria-labelledby="table-heading">
+      <h2 id="table-heading">الجدول</h2>
+      <div class="ht-table-wrap">
+        <table class="ht-table">
+          <thead>
+            <tr>
+              <th>العنوان</th>
+              <th>المنصة</th>
+              <th>الحالة</th>
+              <th>الموعد</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>إطلاق السلسلة الأسبوعية</td>
+              <td>YouTube</td>
+              <td><span class="ht-badge ht-badge--success">جاهز</span></td>
+              <td>2026-12-30</td>
+            </tr>
+            <tr>
+              <td>ملخص سريع للمنتج</td>
+              <td>Instagram</td>
+              <td><span class="ht-badge ht-badge--warning">مراجعة</span></td>
+              <td>2026-12-31</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="ht-card" aria-labelledby="dialog-toast-heading">
+      <h2 id="dialog-toast-heading">الحوار والإشعارات</h2>
+      <div class="showcase-grid">
+        <div class="ht-dialog-backdrop showcase-dialog-preview">
+          <div class="ht-dialog" role="dialog" aria-modal="false" aria-labelledby="sample-dialog-title">
+            <div class="ht-dialog__header">
+              <strong id="sample-dialog-title">تأكيد الجدولة</strong>
+              <span class="ht-badge ht-badge--info">معاينة</span>
+            </div>
+            <p>سيُحفظ المنشور في قائمة الانتظار للوقت المحدد.</p>
+            <div class="ht-dialog__actions">
+              <button type="button" class="ht-button">إلغاء</button>
+              <button type="button" class="ht-button ht-button--primary">تأكيد</button>
+            </div>
+          </div>
+        </div>
+        <div class="ht-toast-stack" aria-label="أمثلة الإشعارات">
+          <div class="ht-toast ht-toast--success" role="status">تم حفظ المسودة بنجاح.</div>
+          <div class="ht-toast ht-toast--warning" role="status">يرجى مراجعة وقت النشر.</div>
+          <div class="ht-toast ht-toast--error" role="alert">تعذر الاتصال بالخدمة حالياً.</div>
+          <div class="ht-toast ht-toast--info" role="status">يجري تحديث البيانات.</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="ht-card" aria-labelledby="states-heading">
+      <h2 id="states-heading">هياكل التحميل وحالات الفراغ والخطأ</h2>
+      <div class="showcase-grid">
+        <div class="ht-card" aria-label="هيكل تحميل">
+          <span class="ht-skeleton ht-skeleton--card"></span>
+          <span class="ht-skeleton ht-skeleton--text" style="margin-block-start: var(--ht-space-3);"></span>
+          <span class="ht-skeleton ht-skeleton--text" style="margin-block-start: var(--ht-space-2); width: 70%;"></span>
+        </div>
+        <div class="ht-empty-state">
+          <strong>لا توجد منشورات بعد</strong>
+          <span>ابدأ بإنشاء أول مسودة لإظهارها هنا.</span>
+        </div>
+        <div class="ht-error-state" role="alert">
+          <strong>تعذّر تحميل المحتوى</strong>
+          <span>أعد المحاولة بعد التحقق من الاتصال.</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="ht-card" data-theme="light" aria-labelledby="light-heading">
+      <h2 id="light-heading">معاينة الوضع الفاتح</h2>
+      <div class="showcase-row">
+        <button type="button" class="ht-button ht-button--primary">إجراء رئيسي</button>
+        <button type="button" class="ht-button">إجراء ثانوي</button>
+        <span class="ht-badge ht-badge--success">نجاح</span>
+        <span class="ht-badge ht-badge--error">خطأ</span>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
