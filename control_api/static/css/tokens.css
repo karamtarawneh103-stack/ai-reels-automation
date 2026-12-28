@@ -1,0 +1,198 @@
+/* HT STUDIO Design System Tokens (Phase 1.2)
+ * Arabic-first RTL design tokens supporting Dark (default) and Light themes.
+ * Zero external CDN dependencies; uses local/system Arabic-friendly fonts.
+ */
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Brand & Accent */
+  --ht-accent-gold: #d4af37;
+  --ht-accent-gold-hover: #e5c158;
+  --ht-accent-gold-active: #b89428;
+  --ht-accent-gold-fill: #d4af37;
+  --ht-accent-gold-soft: rgba(212, 175, 55, 0.14);
+  --ht-accent-gold-border: rgba(212, 175, 55, 0.42);
+  --ht-text-on-accent: #0b0d10;
+
+  /* Surfaces (Obsidian / Charcoal) */
+  --ht-bg-canvas: #0b0d10;
+  --ht-bg-surface: #14181e;
+  --ht-bg-elevated: #1c222b;
+  --ht-bg-sunken: #07090c;
+  --ht-bg-overlay: rgba(5, 7, 10, 0.72);
+
+  /* Borders */
+  --ht-border-subtle: rgba(245, 242, 234, 0.08);
+  --ht-border-default: rgba(245, 242, 234, 0.16);
+  --ht-border-strong: rgba(245, 242, 234, 0.28);
+
+  /* Typography Colors (>= 4.5:1 contrast on canvas/surface/elevated) */
+  --ht-text-primary: #f5f2ea;
+  --ht-text-secondary: #c7c2b6;
+  --ht-text-muted: #9a9488;
+  --ht-text-inverse: #16181d;
+
+  /* Semantic Status Colors */
+  --ht-status-success-fg: #4ade80;
+  --ht-status-success-bg: rgba(74, 222, 128, 0.12);
+  --ht-status-success-border: rgba(74, 222, 128, 0.36);
+
+  --ht-status-warning-fg: #fbbf24;
+  --ht-status-warning-bg: rgba(251, 191, 36, 0.12);
+  --ht-status-warning-border: rgba(251, 191, 36, 0.38);
+
+  --ht-status-danger-fg: #f87171;
+  --ht-status-danger-bg: rgba(248, 113, 113, 0.12);
+  --ht-status-danger-border: rgba(248, 113, 113, 0.38);
+
+  --ht-status-info-fg: #60a5fa;
+  --ht-status-info-bg: rgba(96, 165, 250, 0.12);
+  --ht-status-info-border: rgba(96, 165, 250, 0.38);
+
+  /* Focus Ring */
+  --ht-focus-ring-color: #e5c158;
+  --ht-focus-ring: 0 0 0 2px #0b0d10, 0 0 0 4px var(--ht-focus-ring-color);
+
+  /* Skeleton Shimmer */
+  --ht-skeleton-base: #1c222b;
+  --ht-skeleton-highlight: #2a3340;
+
+  /* Elevation / Shadows */
+  --ht-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.38);
+  --ht-shadow-md: 0 6px 18px rgba(0, 0, 0, 0.44);
+  --ht-shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.56);
+  --ht-shadow-glow: 0 0 0 1px var(--ht-accent-gold-border), 0 8px 24px rgba(212, 175, 55, 0.12);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Brand & Accent */
+  --ht-accent-gold: #8a6d14;
+  --ht-accent-gold-hover: #70580f;
+  --ht-accent-gold-active: #57440b;
+  --ht-accent-gold-fill: #d4af37;
+  --ht-accent-gold-soft: rgba(212, 175, 55, 0.16);
+  --ht-accent-gold-border: rgba(138, 109, 20, 0.42);
+  --ht-text-on-accent: #16181d;
+
+  /* Surfaces */
+  --ht-bg-canvas: #f7f6f2;
+  --ht-bg-surface: #ffffff;
+  --ht-bg-elevated: #efede7;
+  --ht-bg-sunken: #e7e4dc;
+  --ht-bg-overlay: rgba(22, 24, 29, 0.46);
+
+  /* Borders */
+  --ht-border-subtle: rgba(22, 24, 29, 0.08);
+  --ht-border-default: rgba(22, 24, 29, 0.16);
+  --ht-border-strong: rgba(22, 24, 29, 0.28);
+
+  /* Typography Colors (>= 4.5:1 contrast on canvas/surface/elevated) */
+  --ht-text-primary: #16181d;
+  --ht-text-secondary: #444a54;
+  --ht-text-muted: #5a616d;
+  --ht-text-inverse: #f5f2ea;
+
+  /* Semantic Status Colors */
+  --ht-status-success-fg: #15803d;
+  --ht-status-success-bg: rgba(21, 128, 61, 0.1);
+  --ht-status-success-border: rgba(21, 128, 61, 0.34);
+
+  --ht-status-warning-fg: #92400e;
+  --ht-status-warning-bg: rgba(146, 64, 14, 0.1);
+  --ht-status-warning-border: rgba(146, 64, 14, 0.34);
+
+  --ht-status-danger-fg: #b91c1c;
+  --ht-status-danger-bg: rgba(185, 28, 28, 0.1);
+  --ht-status-danger-border: rgba(185, 28, 28, 0.34);
+
+  --ht-status-info-fg: #1d4ed8;
+  --ht-status-info-bg: rgba(29, 78, 216, 0.1);
+  --ht-status-info-border: rgba(29, 78, 216, 0.34);
+
+  /* Focus Ring */
+  --ht-focus-ring-color: #8a6d14;
+  --ht-focus-ring: 0 0 0 2px #ffffff, 0 0 0 4px var(--ht-focus-ring-color);
+
+  /* Skeleton Shimmer */
+  --ht-skeleton-base: #e7e4dc;
+  --ht-skeleton-highlight: #f4f2ec;
+
+  /* Elevation / Shadows */
+  --ht-shadow-sm: 0 1px 2px rgba(22, 24, 29, 0.08);
+  --ht-shadow-md: 0 6px 18px rgba(22, 24, 29, 0.1);
+  --ht-shadow-lg: 0 16px 40px rgba(22, 24, 29, 0.14);
+  --ht-shadow-glow: 0 0 0 1px var(--ht-accent-gold-border), 0 8px 24px rgba(138, 109, 20, 0.12);
+}
+
+:root {
+  /* Typography (Zero CDN — Arabic system font stack) */
+  --ht-font-sans:
+    "Segoe UI", "Tahoma", "Noto Sans Arabic", "Geeza Pro", "SF Pro Arabic",
+    system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --ht-font-mono:
+    ui-monospace, "SFMono-Regular", "Cascadia Mono", "Consolas", "Liberation Mono",
+    monospace;
+
+  --ht-text-xs: 0.75rem;    /* 12px */
+  --ht-text-sm: 0.875rem;   /* 14px */
+  --ht-text-base: 1rem;     /* 16px */
+  --ht-text-lg: 1.125rem;   /* 18px */
+  --ht-text-xl: 1.25rem;    /* 20px */
+  --ht-text-2xl: 1.5rem;    /* 24px */
+  --ht-text-3xl: 1.875rem;  /* 30px */
+
+  --ht-leading-tight: 1.25;
+  --ht-leading-snug: 1.4;
+  --ht-leading-normal: 1.6;
+
+  --ht-weight-regular: 400;
+  --ht-weight-medium: 500;
+  --ht-weight-semibold: 600;
+  --ht-weight-bold: 700;
+
+  /* Spacing Scale (4px base grid) */
+  --ht-space-0: 0;
+  --ht-space-1: 0.25rem;  /* 4px */
+  --ht-space-2: 0.5rem;   /* 8px */
+  --ht-space-3: 0.75rem;  /* 12px */
+  --ht-space-4: 1rem;     /* 16px */
+  --ht-space-5: 1.25rem;  /* 20px */
+  --ht-space-6: 1.5rem;   /* 24px */
+  --ht-space-8: 2rem;     /* 32px */
+  --ht-space-10: 2.5rem;  /* 40px */
+  --ht-space-12: 3rem;    /* 48px */
+
+  /* Radii */
+  --ht-radius-sm: 0.375rem;  /* 6px */
+  --ht-radius-md: 0.5rem;    /* 8px */
+  --ht-radius-lg: 0.75rem;   /* 12px */
+  --ht-radius-xl: 1rem;      /* 16px */
+  --ht-radius-full: 9999px;
+
+  /* Motion */
+  --ht-duration-fast: 120ms;
+  --ht-duration-normal: 200ms;
+  --ht-duration-slow: 320ms;
+  --ht-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Layout & Z-Index */
+  --ht-sidebar-width: 15.5rem;
+  --ht-container-max: 80rem;
+  --ht-z-base: 1;
+  --ht-z-sticky: 20;
+  --ht-z-dropdown: 40;
+  --ht-z-modal: 60;
+  --ht-z-toast: 80;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ht-duration-fast: 0ms;
+    --ht-duration-normal: 0ms;
+    --ht-duration-slow: 0ms;
+  }
+}
