@@ -99,6 +99,24 @@ const fakeSupabase = String.raw`
 
 const apiFixtures = {
   '/api/v1/connections': { connections: [] },
+  '/api/v1/studio/runtime-health': {
+    status: 'ok',
+    checked_at: '2026-12-28T18:45:00.000Z',
+    scheduler: {
+      status: 'idle',
+      warning: false,
+      message: 'لا توجد مهام نشر مستحقة الآن؛ الخمول طبيعي.',
+      last_tick_at: '2026-12-28T18:00:00.000Z',
+      last_outcome: 'no_op',
+      last_outcome_label: 'لا يوجد منشور جاهز؛ الفحص اكتمل بنجاح',
+    },
+    accounts: [
+      { platform: 'youtube', label: 'YouTube', status: 'connected', status_label: 'مرتبط' },
+      { platform: 'facebook', label: 'Facebook', status: 'connected', status_label: 'مرتبط' },
+      { platform: 'instagram', label: 'Instagram', status: 'connected', status_label: 'مرتبط' },
+    ],
+    account_attention_count: 0,
+  },
   '/api/v1/studio/capabilities': {
     platforms: {
       youtube: { connection_status: 'disconnected' },
@@ -172,6 +190,17 @@ async function main() {
 
       await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
       await page.waitForFunction(() => document.body.dataset.authState === 'authenticated', null, { timeout: 15_000 });
+      await page.waitForFunction(
+        () => {
+          const status = document.getElementById('homeSchedulerStatus');
+          return status && status.dataset.state === 'idle' && status.textContent.includes('الخمول طبيعي');
+        },
+        null,
+        { timeout: 10_000 },
+      );
+      const runtimeSummary = await page.locator('#homeRuntimeNotice').textContent();
+      assert.ok(runtimeSummary.includes('لا توجد تنبيهات حالية'));
+      assert.ok(await page.locator('#homeRuntimeRefresh').isVisible());
 
       const actualIds = await page.locator('.workspace-section').evaluateAll((nodes) => nodes.map((node) => node.id));
       assert.deepEqual(
