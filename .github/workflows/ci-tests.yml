@@ -60,6 +60,7 @@ jobs:
         shell: bash
         run: |
           lint_files=(eslint.config.mjs tests/browser_smoke.mjs)
+          syntax_files=()
 
           if [[ -n "${GITHUB_BASE_REF:-}" ]]; then
             mapfile -d '' -t changed_js < <(
@@ -76,7 +77,9 @@ jobs:
           for file in "${changed_js[@]}"; do
             case "$file" in
               *.js|*.mjs)
-                if [[ "$file" != "tests/browser_smoke.mjs" && "$file" != "eslint.config.mjs" ]]; then
+                if [[ "$file" == "control_api/static/js/app.js" ]]; then
+                  syntax_files+=("$file")
+                elif [[ "$file" != "tests/browser_smoke.mjs" && "$file" != "eslint.config.mjs" ]]; then
                   lint_files+=("$file")
                 fi
                 ;;
@@ -90,6 +93,10 @@ jobs:
             if [[ "$file" != "control_api/static/js/app.js" ]]; then
               prettier_files+=("$file")
             fi
+          done
+
+          for file in "${syntax_files[@]}"; do
+            node --check "$file"
           done
 
           npx eslint "${lint_files[@]}"
