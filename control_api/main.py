@@ -53,6 +53,7 @@ from .schedule_timezone import (
     ensure_no_seasonal_offset,
 )
 from .media_probe import MediaProbeError, probe_signed_url, public_properties
+from .security import SlidingWindowRateLimiter, rate_limit_rule_for_request
 from .studio_media import (
     StudioMediaUploadRequest,
     classify_storage_remove_result,
@@ -166,13 +167,63 @@ app = FastAPI(
 )
 
 
+_rate_limiter = SlidingWindowRateLimiter()
+
+# The dashboard loads scripts only from this origin. Supabase Auth and Storage are
+# the only browser-side API connections; profile images and signed media may be
+# delivered from provider/CDN HTTPS hosts. Inline JavaScript remains disallowed.
+_CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; "
+    "base-uri 'self'; "
+    "object-src 'none'; "
+    "frame-ancestors 'none'; "
+    "form-action 'self'; "
+    "script-src 'self'; "
+    "style-src 'self' https://fonts.googleapis.com; "
+    "style-src-attr 'unsafe-inline'; "
+    "font-src 'self' https://fonts.gstatic.com data:; "
+    "img-src 'self' data: blob: https:; "
+    "media-src 'self' blob: https:; "
+    "connect-src 'self' https://tegpimletlqpubxkzqap.supabase.co "
+    "wss://tegpimletlqpubxkzqap.supabase.co; "
+    "frame-src 'self'; "
+    "upgrade-insecure-requests"
+)
+
+
 @app.middleware("http")
 async def security_headers_middleware(request: Request, call_next):
-    """Apply baseline HTTP security headers without breaking embeds or caching rules."""
-    response = await call_next(request)
+    """Apply browser security headers and conservative limits to sensitive write routes."""
+    rule = rate_limit_rule_for_request(request.method, request.url.path)
+    response = None
+    if rule is not None:
+        # Use the ASGI client's address, not the user-controlled X-Forwarded-For header.
+        client_ip = request.client.host if request.client and request.client.host else "unknown"
+        decision = _rate_limiter.check(
+            f"{rule.name}:{client_ip}",
+            limit=rule.limit,
+            window_seconds=rule.window_seconds,
+        )
+        if not decision.allowed:
+            response = JSONResponse(
+                {"detail": rule.detail, "error_code": "rate_limit_exceeded"},
+                status_code=429,
+                headers={
+                    "Retry-After": str(decision.retry_after),
+                    "X-RateLimit-Limit": str(rule.limit),
+                    "X-RateLimit-Remaining": "0",
+                },
+            )
+
+    if response is None:
+        response = await call_next(request)
+
+    response.headers.setdefault("Content-Security-Policy", _CONTENT_SECURITY_POLICY)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    if request.url.scheme == "https":
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     if request.url.path.startswith("/static/vendor/") and response.status_code == 200:
         # Vendored libraries carry their version in the file name, so they never change in place.
         response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
