@@ -65,6 +65,18 @@ export default [
     rules: sharedRules,
   },
   {
+    files: ['eslint.config.mjs'],
+    languageOptions: {
+      ecmaVersion: 'latest',
+      sourceType: 'module',
+      globals: nodeGlobals,
+    },
+    rules: {
+      ...sharedRules,
+      'no-unused-vars': ['error', { args: 'none', caughtErrors: 'none' }],
+    },
+  },
+  {
     files: ['tests/**/*.js', 'tests/**/*.mjs'],
     languageOptions: {
       ecmaVersion: 'latest',
