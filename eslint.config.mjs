@@ -23,6 +23,7 @@ const browserGlobals = {
   crypto: 'readonly',
   document: 'readonly',
   fetch: 'readonly',
+  getComputedStyle: 'readonly',
   localStorage: 'readonly',
   location: 'readonly',
   matchMedia: 'readonly',
