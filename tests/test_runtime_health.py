@@ -60,9 +60,11 @@ class SchedulerRuntimeHealthTests(unittest.TestCase):
         slot = self.now - timedelta(minutes=15)
         schedule = schedule_for(self.now, local_time="21:00", next_run=slot)
         tick = {
-            "created_at": (self.now - timedelta(minutes=12)).isoformat(),
-            "received_at": (self.now - timedelta(minutes=11)).isoformat(),
-            "finished_at": (self.now - timedelta(minutes=10)).isoformat(),
+            # This successful tick predates the due slot; it cannot prove that
+            # the currently due schedule was evaluated.
+            "created_at": (self.now - timedelta(minutes=30)).isoformat(),
+            "received_at": (self.now - timedelta(minutes=29)).isoformat(),
+            "finished_at": (self.now - timedelta(minutes=28)).isoformat(),
             "outcome": "no_op",
         }
         result = build_scheduler_health([schedule], [], tick, now=self.now)
