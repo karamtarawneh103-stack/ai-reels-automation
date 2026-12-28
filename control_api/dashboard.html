@@ -53,14 +53,12 @@
 <div class="sidebar-label">مساحة العمل</div><nav class="sidebar-nav primary-nav" aria-label="Main navigation">
 <a data-workspace-link data-workspace="dashboard" href="#dashboard"><span>⌂</span>الرئيسية</a>
 <a data-workspace-link data-workspace="studio" href="#studio"><span>✎</span>الاستوديو</a>
-<a data-workspace-link data-workspace="contentLibrary" href="#contentLibrary"><span>▤</span>المكتبة</a>
 <a data-workspace-link data-workspace="analytics" href="#analytics"><span>▥</span>التحليلات</a>
 <a data-workspace-link data-workspace="calendar" href="#calendar" id="navCalendar"><span>▦</span>التقويم</a>
 <a data-workspace-link data-workspace="queue" href="#queue"><span>⇄</span>العمليات</a>
-<a data-workspace-link data-workspace="accounts" href="#accounts" id="navAccounts"><span>◎</span>الحسابات</a>
 <button class="mobile-more-toggle" id="mobileMoreToggle" type="button" aria-expanded="false" aria-controls="mobileMoreMenu"><span aria-hidden="true">⋯</span>المزيد</button>
 </nav>
-<div class="mobile-more-menu" id="mobileMoreMenu" hidden><a data-workspace-link data-workspace="platformInfo" href="#platformInfo">عن المنصة والتواصل</a><a data-workspace-link data-workspace="analytics" href="#analytics">التحليلات</a><a data-workspace-link data-workspace="calendar" href="#calendar">التقويم والجدولة</a><a data-workspace-link data-workspace="accounts" href="#accounts">الحسابات والاتصالات</a><a href="#about">عن المنصة</a><a href="#contact">التواصل</a><div class="mobile-owner-actions"><strong>قائمة المالك</strong><button type="button" data-owner-export>تصدير المسودات المحلية</button><label>استيراد المسودات المحلية<input type="file" accept="application/json,.json" data-owner-import></label><button type="button" class="secondary" data-owner-logout>تسجيل الخروج</button></div></div>
+<div class="mobile-more-menu" id="mobileMoreMenu" hidden><a data-workspace-link data-workspace="contentLibrary" href="#contentLibrary">مكتبة المحتوى</a><a data-workspace-link data-workspace="platformInfo" href="#platformInfo">عن المنصة والتواصل</a><a data-workspace-link data-workspace="analytics" href="#analytics">التحليلات</a><a data-workspace-link data-workspace="calendar" href="#calendar">التقويم والجدولة</a><a data-workspace-link data-workspace="accounts" href="#accounts">الحسابات والاتصالات</a><a href="#about">عن المنصة</a><a href="#contact">التواصل</a><div class="mobile-owner-actions"><strong>قائمة المالك</strong><button type="button" data-owner-export>تصدير المسودات المحلية</button><label>استيراد المسودات المحلية<input type="file" accept="application/json,.json" data-owner-import></label><button type="button" class="secondary" data-owner-logout>تسجيل الخروج</button></div></div>
 
 <div class="sidebar-label sidebar-secondary-label">المنصة</div>
 <nav class="sidebar-nav secondary-nav"><a data-workspace-link data-workspace="platformInfo" href="#platformInfo"><span>ⓘ</span>عن المنصة</a><a data-workspace-link data-workspace="platformInfo" href="#contact"><span>✉</span>التواصل</a></nav>
@@ -116,6 +114,7 @@
 <div id="dataError" class="alert" role="alert"></div>
 </section>
 <section id="accounts" class="workspace-section hidden">
+<nav class="ht-workspace-shortcuts" aria-label="التنقل بين مساحات العمل"><a class="ht-button" data-workspace-link data-workspace="queue" href="#queue">العودة إلى العمليات</a></nav>
 <div class="section-head"><div><div class="eyebrow">CONNECTED ACCOUNTS</div><h2>الحسابات والاتصالات</h2><p class="sub">حالة الربط والصلاحيات المعروفة لكل منصة. الحالة المحفوظة لا تعني نجاح فحص حي حديث.</p></div><span class="readonly-chip">بيانات الحسابات الفعلية فقط</span></div>
 <div class="grid">
 <article class="card platform platform-youtube"><div class="platform-head"><div class="logo" aria-label="YouTube" title="YouTube"><svg viewBox="0 0 24 24" role="img" aria-hidden="true"><path fill="currentColor" d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31 31 0 0 0 0 12a31 31 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31 31 0 0 0 24 12a31 31 0 0 0-.5-5.8ZM9.6 15.6V8.4L15.8 12l-6.2 3.6Z"/></svg></div><img class="account-avatar" id="youtubeAvatar" alt="صورة قناة YouTube"><span id="youtubeStatus" class="status" data-state="loading">جارٍ التحميل…</span></div><h3>YouTube</h3><p>حالة القناة والاتصال والصلاحيات المقروءة.</p><div class="platform-foot"><span id="youtubeMeta" class="muted">جارٍ تحميل حالة الاتصال…</span><div class="platform-actions"><button id="verifyYoutube" class="secondary" type="button" title="فحص اتصال للقراءة فقط؛ لا يعيد الربط ولا يطلب صلاحيات نشر" aria-label="التحقق من اتصال YouTube" disabled>تحقق الآن</button><button id="connectYoutube" type="button" hidden>ربط القناة</button></div></div><div class="mini-stats"><div class="mini-stat"><span>المشتركون</span><strong id="youtubeSubscribers">—</strong></div><div class="mini-stat"><span>الفيديوهات</span><strong id="youtubeVideos">—</strong></div><div class="mini-stat"><span>المشاهدات</span><strong id="youtubeViews">—</strong></div></div></article>
@@ -125,6 +124,7 @@
 <details class="card connections" id="connectionManagement"><summary style="cursor:pointer;font-weight:700">إدارة الاتصالات وإلغاء الربط</summary><p class="sub" style="margin:10px 0">افتح هذا القسم عند الحاجة لمراجعة الاتصالات أو إلغاء ربط أحدها.</p><div id="connectionList"><div class="empty">جارٍ تحميل الاتصالات...</div></div></details>
 </section>
 <section id="contentLibrary" class="workspace-section hidden">
+<nav class="ht-workspace-shortcuts" aria-label="التنقل بين مساحات العمل"><a class="ht-button" data-workspace-link data-workspace="studio" href="#studio">العودة إلى الاستوديو</a></nav>
 <div class="section-head library-heading"><div><div class="eyebrow">CONTENT / LIBRARY</div><h2>مكتبة المحتوى</h2><p class="sub">محتوى حقيقي يُجلب من الحسابات المتصلة؛ لا توجد عينات أو منشورات تجريبية.</p></div><span class="readonly-chip">مصادر فعلية فقط</span></div>
 <div class="card connections" id="contentLibraryPanel">
 <div class="library-toolbar">
@@ -143,6 +143,7 @@
 </div>
 </section>
 <section id="studio" class="workspace-section hidden">
+<nav class="ht-workspace-shortcuts" aria-label="التنقل بين مساحات العمل"><a class="ht-button" data-workspace-link data-workspace="contentLibrary" href="#contentLibrary">مكتبة المحتوى</a></nav>
 <div class="section-head"><div><div class="eyebrow">CREATE / COMPOSE</div><h2>استوديو المحتوى</h2><p class="sub">إعداد المحتوى المركزي وتخصيص نسخ مستقلة لكل منصة.</p></div><span class="phase-chip">حفظ على الخادم · نشر فوري بتأكيد</span></div>
 <div class="studio-workbench">
   <div class="studio-editor card">
@@ -183,6 +184,7 @@
   <p class="workflow-disclaimer">المسودات والموافقات وسجل المهام محفوظة في Supabase. يعمل DRY_RUN كمحاكاة بلا نشر خارجي، ولا يبدأ LIVE إلا عند تفعيل جدول النشر الحي صراحةً، وتسجيل الموافقة المطلوبة، ونجاح جميع فحوص الحساب والوسائط والصلاحيات.</p>
 </section>
 <section id="queue" class="workspace-section hidden">
+<nav class="ht-workspace-shortcuts" aria-label="التنقل بين مساحات العمل"><a class="ht-button" data-workspace-link data-workspace="accounts" href="#accounts">الحسابات والاتصالات</a></nav>
   <div class="section-head"><div><div class="eyebrow">OPERATIONS / APPROVALS</div><h2>الموافقات والطابور</h2><p class="sub">بوابة موافقة صريحة قبل أي تنفيذ مجدول، سواء كان تجربة بدون نشر أو نشراً فعلياً.</p></div><span class="phase-chip">موافقة صريحة قبل التنفيذ</span></div>
   <div class="workflow-stats"><article class="card workflow-stat"><span>بانتظار الموافقة</span><strong id="workflowPendingCount">0</strong></article><article class="card workflow-stat"><span>تمت الموافقة</span><strong id="workflowApprovedCount">0</strong></article><article class="card workflow-stat"><span>محاكاة مكتملة</span><strong id="workflowDryRunCount">0</strong></article></div>
   <section class="card workflow-queue-card"><div class="studio-card-head"><div><div class="eyebrow">APPROVAL GATE</div><h3>طلبات الموافقة</h3><p class="sub">لا يظهر طلب هنا إلا بعد حفظ المسودة واجتياز فحوص المحاكاة والاتصال لكل منصة.</p></div></div><p id="workflowStorageNotice" class="workflow-storage-notice" aria-live="polite"></p><div id="approvalQueue"><div class="empty">لا توجد طلبات موافقة.</div></div></section>
