@@ -1,0 +1,55 @@
+/* HT STUDIO design tokens. Load before component styles. */
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --ht-bg: #0b0d10;
+  --ht-surface: #15191f;
+  --ht-surface-raised: #20262e;
+  --ht-text: #f4f5f7;
+  --ht-text-muted: #b8c1ce;
+  --ht-accent: #d4af37;
+  --ht-on-accent: #0b0d10;
+  --ht-border: #39414d;
+  --ht-success: #69d6a0;
+  --ht-warning: #f3c66b;
+  --ht-error: #ff9292;
+  --ht-info: #8abaff;
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --ht-bg: #f6f7f9;
+  --ht-surface: #ffffff;
+  --ht-surface-raised: #eef1f5;
+  --ht-text: #17202b;
+  --ht-text-muted: #475569;
+  --ht-accent: #765600;
+  --ht-on-accent: #ffffff;
+  --ht-border: #c8d0da;
+  --ht-success: #17643d;
+  --ht-warning: #765600;
+  --ht-error: #a1222b;
+  --ht-info: #1956a3;
+}
+:root {
+  --ht-font: "Cairo", "Segoe UI", Tahoma, Arial, sans-serif;
+  --ht-text-sm: 0.875rem;
+  --ht-text-base: 1rem;
+  --ht-text-lg: 1.25rem;
+  --ht-space-1: 4px;
+  --ht-space-2: 8px;
+  --ht-space-3: 12px;
+  --ht-space-4: 16px;
+  --ht-space-6: 24px;
+  --ht-space-8: 32px;
+  --ht-radius-sm: 6px;
+  --ht-radius-md: 12px;
+  --ht-radius-lg: 20px;
+  --ht-shadow: 0 8px 24px rgb(0 0 0 / 0.16);
+  --ht-duration: 160ms;
+  --ht-layer-dropdown: 10;
+  --ht-layer-modal: 100;
+  --ht-layer-toast: 200;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --ht-duration: 0ms; }
+}
