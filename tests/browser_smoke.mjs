@@ -33,7 +33,9 @@ const server = spawn(
 
 let serverStderr = '';
 server.stderr.setEncoding('utf8');
-server.stderr.on('data', chunk => { serverStderr += chunk; });
+server.stderr.on('data', (chunk) => {
+  serverStderr += chunk;
+});
 
 async function waitForServer() {
   const deadline = Date.now() + 30_000;
@@ -139,15 +141,15 @@ async function main() {
   try {
     for (const viewport of viewports) {
       const page = await browser.newPage({ viewport });
-      page.on('console', message => {
+      page.on('console', (message) => {
         if (message.type() === 'error') errors.push(`[${viewport.label}] console: ${message.text()}`);
       });
-      page.on('pageerror', error => {
+      page.on('pageerror', (error) => {
         errors.push(`[${viewport.label}] pageerror: ${error.message}`);
       });
 
       // Keep the test deterministic and offline: no real Supabase or platform calls.
-      await page.route('**/*', async route => {
+      await page.route('**/*', async (route) => {
         const url = new URL(route.request().url());
         if (url.origin === baseUrl) return route.fallback();
         if (url.hostname === 'fonts.googleapis.com') {
@@ -155,10 +157,10 @@ async function main() {
         }
         return route.fulfill({ status: 204, body: '' });
       });
-      await page.route('**/static/vendor/supabase-js-2.121.0.umd.js', route =>
+      await page.route('**/static/vendor/supabase-js-2.121.0.umd.js', (route) =>
         route.fulfill({ status: 200, contentType: 'application/javascript', body: fakeSupabase }),
       );
-      await page.route('**/api/**', async route => {
+      await page.route('**/api/**', async (route) => {
         const path = new URL(route.request().url()).pathname;
         const body = apiFixtures[path] || {};
         return route.fulfill({
@@ -169,13 +171,9 @@ async function main() {
       });
 
       await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-      await page.waitForFunction(
-        () => document.body.dataset.authState === 'authenticated',
-        null,
-        { timeout: 15_000 },
-      );
+      await page.waitForFunction(() => document.body.dataset.authState === 'authenticated', null, { timeout: 15_000 });
 
-      const actualIds = await page.locator('.workspace-section').evaluateAll(nodes => nodes.map(node => node.id));
+      const actualIds = await page.locator('.workspace-section').evaluateAll((nodes) => nodes.map((node) => node.id));
       assert.deepEqual(
         [...actualIds].sort(),
         [...expectedWorkspaces].sort(),
@@ -186,9 +184,11 @@ async function main() {
         const section = page.locator(`#${id}.workspace-section`);
         assert.equal(await section.count(), 1, `Missing or duplicate workspace section: ${id}`);
 
-        await page.evaluate(workspace => { window.location.hash = `#${workspace}`; }, id);
+        await page.evaluate((workspace) => {
+          window.location.hash = `#${workspace}`;
+        }, id);
         await page.waitForFunction(
-          workspace => {
+          (workspace) => {
             const element = document.getElementById(workspace);
             return element && !element.classList.contains('hidden') && getComputedStyle(element).display !== 'none';
           },
@@ -196,7 +196,7 @@ async function main() {
           { timeout: 5_000 },
         );
 
-        const state = await section.evaluate(element => {
+        const state = await section.evaluate((element) => {
           const rect = element.getBoundingClientRect();
           return {
             textLength: (element.innerText || '').trim().length,
@@ -233,7 +233,7 @@ async function main() {
 }
 
 main()
-  .catch(error => {
+  .catch((error) => {
     process.stderr.write(`${error.stack || error}\n`);
     process.exitCode = 1;
   })
