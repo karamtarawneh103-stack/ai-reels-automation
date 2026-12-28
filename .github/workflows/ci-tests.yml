@@ -1,7 +1,6 @@
 name: CI Unit Tests
 
-# One test workflow for the development branch. Pull requests and pushes to main
-# are covered by validate.yml.
+# Development-branch checks. Pull requests and pushes to main are covered by validate.yml.
 on:
   push:
     branches:
@@ -20,9 +19,9 @@ concurrency:
 
 jobs:
   unit-tests:
-    name: Python Unit Tests
+    name: Python and browser tests
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -34,10 +33,24 @@ jobs:
           cache: "pip"
           cache-dependency-path: requirements.txt
 
-      - name: Install dependencies
+      - name: Install Python dependencies
         run: |
           python3 -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Run unittest suite
+      - name: Run Python unit and JavaScript runtime tests
         run: python3 -m unittest discover -s tests -v
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install pinned Playwright
+        run: npm install --no-save --no-package-lock --no-audit --no-fund playwright@1.66.1
+
+      - name: Install Chromium and system dependencies
+        run: npx playwright install --with-deps chromium
+
+      - name: Run responsive browser smoke tests
+        run: node tests/browser_smoke.mjs
