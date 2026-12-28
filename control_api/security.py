@@ -70,16 +70,18 @@ class SlidingWindowRateLimiter:
         self._max_buckets = max(100, int(max_buckets))
         self._cleanup_interval = max(1, int(cleanup_interval))
         self._buckets: dict[str, deque[float]] = {}
+        self._windows: dict[str, int] = {}
         self._last_cleanup = self._clock()
         self._lock = threading.Lock()
 
-    def _cleanup(self, now: float, window_seconds: int) -> None:
-        cutoff = now - window_seconds
+    def _cleanup(self, now: float) -> None:
         for key, events in list(self._buckets.items()):
+            cutoff = now - self._windows.get(key, 1)
             while events and events[0] <= cutoff:
                 events.popleft()
             if not events:
                 self._buckets.pop(key, None)
+                self._windows.pop(key, None)
         self._last_cleanup = now
 
     def check(self, key: str, *, limit: int, window_seconds: int) -> RateLimitDecision:
@@ -89,7 +91,7 @@ class SlidingWindowRateLimiter:
         now = self._clock()
         with self._lock:
             if now - self._last_cleanup >= self._cleanup_interval:
-                self._cleanup(now, window_seconds)
+                self._cleanup(now)
 
             events = self._buckets.get(key)
             if events is None:
@@ -97,8 +99,10 @@ class SlidingWindowRateLimiter:
                     oldest = next(iter(self._buckets), None)
                     if oldest is not None:
                         self._buckets.pop(oldest, None)
+                        self._windows.pop(oldest, None)
                 events = deque()
                 self._buckets[key] = events
+            self._windows[key] = window_seconds
 
             cutoff = now - window_seconds
             while events and events[0] <= cutoff:
