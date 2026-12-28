@@ -134,6 +134,18 @@ class SchedulerRuntimeHealthTests(unittest.TestCase):
 
 
 class AccountRuntimeHealthTests(unittest.TestCase):
+    def test_connected_youtube_account_with_unexpected_name_needs_review(self):
+        accounts = build_account_health([{
+            "platform": "youtube",
+            "account_name": "D.r Assefa Tarawneh 3",
+            "connection_status": "connected",
+            "created_at": "2026-12-28T17:03:02+00:00",
+        }])
+        youtube = next(item for item in accounts if item["platform"] == "youtube")
+        self.assertEqual(youtube["status"], "needs_review")
+        self.assertEqual(youtube["status_label"], "مرتبط — يحتاج تحقق")
+        self.assertIn("HT STUDIO DESIGN", youtube["attention_reason"])
+
     def test_account_summary_uses_only_latest_approved_owner_connections(self):
         rows = [
             {
