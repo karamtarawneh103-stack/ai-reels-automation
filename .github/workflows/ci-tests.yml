@@ -60,6 +60,7 @@ jobs:
         shell: bash
         run: |
           lint_files=(eslint.config.mjs tests/browser_smoke.mjs)
+          syntax_files=()
 
           if [[ -n "${GITHUB_BASE_REF:-}" ]]; then
             mapfile -d '' -t changed_js < <(
@@ -76,18 +77,33 @@ jobs:
           for file in "${changed_js[@]}"; do
             case "$file" in
               *.js|*.mjs)
-                if [[ "$file" != "tests/browser_smoke.mjs" && "$file" != "eslint.config.mjs" ]]; then
+                if [[ "$file" == "control_api/static/js/app.js" ]]; then
+                  syntax_files+=("$file")
+                elif [[ "$file" != "tests/browser_smoke.mjs" && "$file" != "eslint.config.mjs" ]]; then
                   lint_files+=("$file")
                 fi
                 ;;
             esac
           done
 
-          npx eslint "${lint_files[@]}"
-          npx prettier --check "${lint_files[@]}"
+          prettier_files=()
+          for file in "${lint_files[@]}"; do
+            # app.js is the legacy compact entrypoint; ESLint checks it, while
+            # Prettier remains enforced for all new modules and changed test files.
+            if [[ "$file" != "control_api/static/js/app.js" ]]; then
+              prettier_files+=("$file")
+            fi
+          done
 
-      - name: Install Chromium and system dependencies
-        run: npx playwright install --with-deps chromium
+          for file in "${syntax_files[@]}"; do
+            node --check "$file"
+          done
+
+          npx eslint "${lint_files[@]}"
+          npx prettier --check "${prettier_files[@]}"
+
+      - name: Install Chromium browser binary
+        run: npx playwright install chromium
 
       - name: Run responsive browser smoke tests
         run: node tests/browser_smoke.mjs

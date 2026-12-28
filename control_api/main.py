@@ -54,6 +54,7 @@ from .schedule_timezone import (
 )
 from .media_probe import MediaProbeError, probe_signed_url, public_properties
 from .security import SlidingWindowRateLimiter, rate_limit_rule_for_request
+from .runtime_health import build_account_health, build_scheduler_health
 from .studio_media import (
     StudioMediaUploadRequest,
     classify_storage_remove_result,
@@ -428,6 +429,82 @@ def list_connections(
         ) from exc
 
 
+
+
+@app.get("/api/v1/studio/runtime-health", tags=["studio-runtime"])
+def get_studio_runtime_health(
+    response: Response,
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """Return owner-scoped account status and the last database scheduler wake-up."""
+    user, supabase = context
+    owner_id = str(user.id)
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        repository = SupabaseStudioRepository(supabase)
+        schedules = repository.list_schedules(owner_id)
+        publish_jobs = repository.list_publish_jobs(owner_id, 200)
+        connection_result = (
+            supabase.table("platform_connections")
+            .select(
+                "platform,external_account_id,account_name,connection_status,"
+                "last_verified_at,last_error_code,created_at"
+            )
+            .eq("owner_user_id", owner_id)
+            .order("created_at", desc=True)
+            .execute()
+        )
+        connection_rows = [
+            row for row in (getattr(connection_result, "data", None) or [])
+            if row.get("platform") not in {"facebook", "instagram"}
+            or _is_approved_meta_account(
+                str(row.get("platform") or ""),
+                row.get("external_account_id"),
+            )
+        ]
+
+        tick_log_available = True
+        latest_tick = None
+        try:
+            tick_result = (
+                supabase.table("studio_scheduler_ticks")
+                .select("created_at,reason,received_at,finished_at,outcome")
+                .order("created_at", desc=True)
+                .limit(1)
+                .execute()
+            )
+            tick_rows = getattr(tick_result, "data", None) or []
+            latest_tick = tick_rows[0] if tick_rows and isinstance(tick_rows[0], dict) else None
+        except Exception as exc:
+            tick_log_available = False
+            logger.warning("Runtime health could not read scheduler ticks: %s", type(exc).__name__)
+
+        accounts = build_account_health(connection_rows)
+        scheduler = build_scheduler_health(
+            schedules,
+            publish_jobs,
+            latest_tick,
+            tick_log_available=tick_log_available,
+        )
+        account_attention = [item for item in accounts if item["status"] != "connected"]
+        overall_status = (
+            "warning"
+            if scheduler["warning"] or account_attention
+            else "ok"
+        )
+        return {
+            "status": overall_status,
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+            "scheduler": scheduler,
+            "accounts": accounts,
+            "account_attention_count": len(account_attention),
+        }
+    except Exception as exc:
+        logger.error("Studio runtime health failed: %s", type(exc).__name__)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="تعذر تحميل مؤشر صحة التشغيل حالياً.",
+        ) from exc
 
 
 @app.post("/api/v1/accounts/{platform}/verify", tags=["connections"])
