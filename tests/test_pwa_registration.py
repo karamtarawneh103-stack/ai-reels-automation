@@ -26,9 +26,9 @@ class PwaRegistrationTest(unittest.TestCase):
 
     def test_registration_script_uses_static_scope_and_surfaces_errors(self) -> None:
         code = REGISTER_JS_PATH.read_text(encoding="utf-8")
-        self.assertIn('"serviceWorker" in navigator', code)
-        self.assertIn('"/static/sw.js"', code)
-        self.assertIn('{ scope: "/static/" }', code)
+        self.assertIn("'serviceWorker' in navigator", code)
+        self.assertIn("'/static/sw.js'", code)
+        self.assertIn("{ scope: '/static/' }", code)
         self.assertIn("console.error(", code)
         self.assertIn("window.htNotify(", code)
         self.assertNotIn("innerHTML", code)

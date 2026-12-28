@@ -3,18 +3,16 @@
  */
 
 (function registerStudioPwa() {
-  if (!("serviceWorker" in navigator)) {
+  if (!('serviceWorker' in navigator)) {
     return;
   }
 
-  window.addEventListener("load", () => {
-    navigator.serviceWorker
-      .register("/static/sw.js", { scope: "/static/" })
-      .catch((error) => {
-        console.error("HT STUDIO: فشل تسجيل Service Worker:", error);
-        if (typeof window.htNotify === "function") {
-          window.htNotify("تعذر تفعيل وضع التطبيق الساكن.", "warning");
-        }
-      });
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/static/sw.js', { scope: '/static/' }).catch((error) => {
+      console.error('HT STUDIO: فشل تسجيل Service Worker:', error);
+      if (typeof window.htNotify === 'function') {
+        window.htNotify('تعذر تفعيل وضع التطبيق الساكن.', 'warning');
+      }
+    });
   });
 })();
