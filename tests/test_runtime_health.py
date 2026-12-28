@@ -68,6 +68,7 @@ class SchedulerRuntimeHealthTests(unittest.TestCase):
             "outcome": "no_op",
         }
         result = build_scheduler_health([schedule], [], tick, now=self.now)
+        self.assertEqual(result["due_publish_slots"], 1)
         self.assertEqual(result["status"], "warning")
         self.assertTrue(result["warning"])
         self.assertIn("لم تصل إشارة", result["message"])
