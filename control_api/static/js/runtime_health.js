@@ -6,6 +6,7 @@
   let isAuthenticated = () => false;
   let refreshTimer = null;
   let isRefreshing = false;
+  let refreshSequence = 0;
 
   function formatTimestamp(value, emptyLabel = 'لم تُسجّل بعد') {
     if (!value) return emptyLabel;
@@ -69,14 +70,13 @@
   async function refresh(token) {
     if (isRefreshing || !isAuthenticated()) return;
     isRefreshing = true;
+    const sequence = ++refreshSequence;
     const button = $('homeRuntimeRefresh');
     if (button) button.disabled = true;
     try {
-      let accessToken = token;
-      if (!accessToken) {
-        const session = await getSession();
-        accessToken = session && session.access_token;
-      }
+      const session = await getSession();
+      const accessToken = session && session.access_token ? session.access_token : token;
+      const ownerId = session && session.user ? session.user.id : null;
       if (!accessToken || !isAuthenticated()) return;
       const response = await fetch('/api/v1/studio/runtime-health', {
         headers: { Authorization: 'Bearer ' + accessToken },
@@ -86,12 +86,21 @@
       if (!response.ok) {
         throw new Error(payload.detail || 'تعذر تحميل مؤشر صحة التشغيل.');
       }
-      if (isAuthenticated()) renderHealth(payload);
+      const currentSession = await getSession();
+      if (
+        sequence === refreshSequence &&
+        isAuthenticated() &&
+        (!ownerId || currentSession?.user?.id === ownerId)
+      ) {
+        renderHealth(payload);
+      }
     } catch (error) {
-      if (isAuthenticated()) renderError(error);
+      if (sequence === refreshSequence && isAuthenticated()) renderError(error);
     } finally {
-      isRefreshing = false;
-      if (button) button.disabled = false;
+      if (sequence === refreshSequence) {
+        isRefreshing = false;
+        if (button) button.disabled = false;
+      }
     }
   }
 
@@ -109,11 +118,14 @@
   }
 
   function stop() {
+    refreshSequence += 1;
     if (refreshTimer !== null) {
       window.clearInterval(refreshTimer);
       refreshTimer = null;
     }
     isRefreshing = false;
+    const button = $('homeRuntimeRefresh');
+    if (button) button.disabled = false;
   }
 
   function configure(options = {}) {
