@@ -75,6 +75,20 @@ class RateLimitPolicyTests(unittest.TestCase):
         now[0] += 60
         self.assertTrue(limiter.check("publish:owner-ip", limit=2, window_seconds=60).allowed)
 
+    def test_cleanup_preserves_each_route_window(self):
+        now = [100.0]
+        limiter = SlidingWindowRateLimiter(clock=lambda: now[0], cleanup_interval=10)
+
+        for _ in range(10):
+            self.assertTrue(limiter.check("oauth:owner-ip", limit=10, window_seconds=600).allowed)
+
+        now[0] += 61
+        self.assertTrue(limiter.check("publish:owner-ip", limit=5, window_seconds=60).allowed)
+
+        oauth_result = limiter.check("oauth:owner-ip", limit=10, window_seconds=600)
+        self.assertFalse(oauth_result.allowed)
+        self.assertEqual(oauth_result.retry_after, 539)
+
     def test_oauth_start_is_throttled_before_endpoint_authentication(self):
         limiter = SlidingWindowRateLimiter()
         with patch("control_api.main._rate_limiter", limiter):
