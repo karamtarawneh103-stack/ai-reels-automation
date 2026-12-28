@@ -60,3 +60,17 @@
 .ht-badge--warning { color: var(--ht-warning); }
 .ht-badge--error { color: var(--ht-error); }
 .ht-badge--info { color: var(--ht-info); }
+
+.ht-workspace-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ht-space-2);
+  margin-block-end: var(--ht-space-4);
+}
+.primary-nav a.is-current-group {
+  background: rgba(212, 160, 23, .20);
+  border-color: var(--ht-accent);
+}
+@media (max-width: 680px) {
+  .primary-nav > a[data-workspace="calendar"] { display: flex !important; }
+}
