@@ -45,8 +45,20 @@
     return "#" + normalizeWorkspace(sectionId);
   }
 
+  const PRIMARY_GROUPS = Object.freeze({
+    dashboard: "dashboard", studio: "studio", contentLibrary: "studio",
+    analytics: "analytics", calendar: "calendar", queue: "queue", accounts: "queue"
+  });
+
+  function primaryGroup(workspaceId) {
+    return PRIMARY_GROUPS[workspaceId] || workspaceId;
+  }
+
   function syncWorkspaceLinks(doc, workspaceId) {
     if (!doc || typeof doc.querySelectorAll !== "function") return;
+    doc.querySelectorAll(".primary-nav [data-workspace-link]").forEach((link) => {
+      link.classList.toggle("is-current-group", link.getAttribute("data-workspace") === primaryGroup(workspaceId));
+    });
     doc.querySelectorAll("[data-workspace-link]").forEach((link) => {
       if (link.getAttribute("data-workspace") === workspaceId) {
         link.setAttribute("aria-current", "page");
@@ -151,6 +163,7 @@
 
   const api = {
     STUDIO_SECTIONS,
+    primaryGroup,
     VALID_WORKSPACES,
     resolveSectionFromHash,
     buildSectionHash,
