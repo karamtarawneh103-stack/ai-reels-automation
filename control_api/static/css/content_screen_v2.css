@@ -1,0 +1,67 @@
+/* HT STUDIO Phase 1.5 — Content & Studio screen (#studio / #contentLibrary) styling.
+ * Load after tokens.css and components.css.
+ */
+.ht-content-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ht-space-2);
+  margin-block-end: var(--ht-space-4);
+  padding-block-end: var(--ht-space-2);
+  border-block-end: 1px solid var(--ht-border);
+}
+
+.ht-content-tab {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: var(--ht-space-2) var(--ht-space-4);
+  border: 1px solid var(--ht-border);
+  border-radius: var(--ht-radius-md);
+  background: var(--ht-surface);
+  color: var(--ht-text-muted);
+  text-decoration: none;
+  font-size: var(--ht-text-sm);
+  font-weight: 700;
+  transition: border-color var(--ht-duration), background-color var(--ht-duration), color var(--ht-duration);
+}
+
+.ht-content-tab:hover,
+.ht-content-tab.is-active {
+  border-color: var(--ht-accent);
+  background: var(--ht-surface-raised);
+  color: var(--ht-text);
+}
+
+.ht-content-tab:focus-visible {
+  outline: 2px solid var(--ht-accent);
+  outline-offset: 2px;
+}
+
+.ht-char-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ht-space-1);
+  margin-block-start: var(--ht-space-1);
+  font-size: var(--ht-text-sm);
+  color: var(--ht-text-muted);
+}
+
+.ht-char-meter[data-tone="warning"] {
+  color: var(--ht-warning);
+}
+
+.ht-char-meter[data-tone="error"] {
+  color: var(--ht-error);
+}
+
+@media (max-width: 680px) {
+  .ht-content-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ht-content-tab {
+    justify-content: center;
+    padding-inline: var(--ht-space-2);
+  }
+}
