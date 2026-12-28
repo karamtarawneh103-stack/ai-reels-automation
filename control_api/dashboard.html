@@ -96,6 +96,22 @@
   <div id="homeAccountsNotice" class="home-accounts-notice" role="status" aria-live="polite" hidden></div>
 </section>
 <section class="card home-upcoming-card"><div><div class="eyebrow">SERVER PLANNING</div><h3>أقرب موعد محفوظ</h3><p id="homeUpcomingSummary">لا توجد مواعيد محلية محفوظة.</p></div><a href="#calendar">فتح التقويم</a></section>
+<section class="card home-upcoming-card home-runtime-card" aria-label="صحة التشغيل والجدولة">
+  <div class="home-runtime-content">
+    <div class="eyebrow">RUNTIME HEALTH</div>
+    <h3>صحة التشغيل والجدولة</h3>
+    <p id="homeSchedulerStatus" data-state="loading">جارٍ التحقق من حالة المجدول…</p>
+    <div class="home-runtime-details">
+      <span>آخر إشارة للمجدول: <strong id="homeSchedulerLastTick">جارٍ التحميل…</strong></span>
+      <span>آخر نتيجة: <strong id="homeSchedulerLastOutcome">جارٍ التحميل…</strong></span>
+    </div>
+    <div id="homeRuntimeNotice" class="home-runtime-notice" role="status" aria-live="polite" hidden></div>
+  </div>
+  <div class="home-runtime-actions">
+    <small id="homeRuntimeChecked">لم يُجرَ الفحص بعد.</small>
+    <button class="secondary" id="homeRuntimeRefresh" type="button">تحديث الحالة</button>
+  </div>
+</section>
 <div id="dataError" class="alert" role="alert"></div>
 </section>
 <section id="accounts" class="workspace-section hidden">
@@ -214,5 +230,6 @@
 <div id="copyToast" class="copy-toast" role="status" aria-live="polite"></div>
 <button id="backToTop" aria-label="العودة إلى أعلى الصفحة" title="العودة إلى الأعلى">↑</button></main></div></div>
 <script src="/static/vendor/supabase-js-2.121.0.umd.js"></script>
-<script src="/static/js/studio_drafts.js?v=7"></script><script src="/static/js/studio_previews.js?v=5"></script><script src="/static/js/studio_payload.js?v=6"></script><script src="/static/js/studio_composer.js?v=30"></script><script src="/static/js/studio_workflow.js?v=22"></script><script src="/static/js/app.js?v=33"></script><script src="/static/js/studio_live_publish.js?v=4"></script><script src="/static/js/studio_analytics.js?v=2"></script>
+<script src="/static/js/studio_drafts.js?v=7"></script><script src="/static/js/studio_previews.js?v=5"></script><script src="/static/js/studio_payload.js?v=6"></script><script src="/static/js/studio_composer.js?v=30"></script><script src="/static/js/studio_workflow.js?v=22"></script><script src="/static/js/runtime_health.js?v=1"></script>
+<script src="/static/js/app.js?v=33"></script><script src="/static/js/studio_live_publish.js?v=4"></script><script src="/static/js/studio_analytics.js?v=2"></script>
 </body></html>
