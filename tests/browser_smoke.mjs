@@ -225,9 +225,8 @@ async function main() {
     }
 
     assert.deepEqual(errors, [], `Browser runtime errors were detected:\n${errors.join('\n')}`);
-    process.stdout.write(
-      `HT_STUDIO_BROWSER_SMOKE_OK: ${expectedWorkspaces.length} workspaces × ${viewports.length} viewports; no console errors or horizontal overflow.\n`,
-    );
+    const summary = `HT_STUDIO_BROWSER_SMOKE_OK: ${expectedWorkspaces.length} workspaces × ${viewports.length} viewports`;
+    process.stdout.write(`${summary}; no console errors or horizontal overflow.\n`);
   } finally {
     await browser.close();
   }
