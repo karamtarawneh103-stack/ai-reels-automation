@@ -19,7 +19,7 @@
   color: var(--ht-on-accent);
   border-color: var(--ht-accent);
 }
-.ht-button:focus-visible, .ht-field:focus-visible {
+.ht-button:focus-visible, .ht-field:focus-visible, .ht-fab-new-post:focus-visible {
   outline: 2px solid var(--ht-accent);
   outline-offset: 2px;
 }
@@ -71,6 +71,24 @@
   background: rgba(212, 160, 23, .20);
   border-color: var(--ht-accent);
 }
+.ht-fab-new-post {
+  position: fixed;
+  inset-inline-end: var(--ht-space-4);
+  inset-block-end: var(--ht-space-4);
+  z-index: var(--ht-layer-modal);
+  min-height: 44px;
+  padding: var(--ht-space-2) var(--ht-space-4);
+  border-radius: var(--ht-radius-lg);
+  box-shadow: var(--ht-shadow);
+  text-decoration: none;
+  font-weight: 700;
+  white-space: nowrap;
+}
 @media (max-width: 680px) {
   .primary-nav > a[data-workspace="calendar"] { display: flex !important; }
+  .ht-fab-new-post {
+    inset-inline-end: var(--ht-space-3);
+    inset-block-end: 84px;
+    padding: var(--ht-space-2) var(--ht-space-3);
+  }
 }
