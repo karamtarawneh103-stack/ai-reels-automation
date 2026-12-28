@@ -84,8 +84,6 @@ jobs:
           done
 
           npx eslint "${lint_files[@]}"
-          npx prettier --write "${lint_files[@]}"
-          git diff -- tests/browser_smoke.mjs eslint.config.mjs
           npx prettier --check "${lint_files[@]}"
 
       - name: Install Chromium and system dependencies
