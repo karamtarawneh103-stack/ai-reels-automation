@@ -213,19 +213,14 @@ async function main() {
       assert.ok(runtimeSummary.includes('لا توجد تنبيهات حالية'));
       assert.ok(await page.locator('#homeRuntimeRefresh').isVisible());
 
-      await page.waitForFunction(
-        (ids) => ids.every((id) => Boolean(document.getElementById(id))),
-        expectedUiV2Ids,
-        { timeout: 10_000 },
-      );
+      await page.waitForFunction((ids) => ids.every((id) => Boolean(document.getElementById(id))), expectedUiV2Ids, {
+        timeout: 10_000,
+      });
       const fab = page.locator('#newPostFab');
       assert.ok(await fab.isVisible(), `New post CTA must be visible at ${viewport.label}`);
       assert.equal(await fab.getAttribute('href'), '#studio');
       assert.equal(await page.locator('#homeQuickActions a').count(), 3);
-      assert.equal(
-        await page.locator('.primary-nav a[data-workspace="accounts"]').getAttribute('href'),
-        '#accounts',
-      );
+      assert.equal(await page.locator('.primary-nav a[data-workspace="accounts"]').getAttribute('href'), '#accounts');
 
       const actualIds = await page.locator('.workspace-section').evaluateAll((nodes) => nodes.map((node) => node.id));
       assert.deepEqual(
