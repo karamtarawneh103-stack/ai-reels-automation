@@ -200,8 +200,33 @@ class YouTubeReportTests(unittest.TestCase):
         self.assertIsNone(result["summary"]["non_subscriber_view_share"])
         self.assertEqual(result["period"]["days"], 7)
 
+    def test_a_403_is_told_apart_by_googles_reason_not_by_its_number(self):
+        disabled = {"error": {"code": 403, "status": "PERMISSION_DENIED",
+                              "message": "YouTube Analytics API has not been used in project 123456 before or it is disabled.",
+                              "errors": [{"reason": "accessNotConfigured", "domain": "usageLimits", "message": "x"}],
+                              "details": [{"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": "SERVICE_DISABLED",
+                                           "metadata": {"consumer": "projects/123456"}}]}}
+        scope = {"error": {"code": 403, "status": "PERMISSION_DENIED", "errors": [{"reason": "insufficientPermissions"}]}}
+        plain = {"error": {"code": 403, "message": "Forbidden", "errors": [{"reason": "forbidden", "domain": "global"}]}}
+        odd = {"error": {"code": 403, "errors": [{"reason": "<script>alert(1)</script>"}, "x", {"reason": 7}], "details": "x"}}
+        cases = [
+            (disabled, "youtube_analytics_api_disabled", ("accessNotConfigured", "SERVICE_DISABLED", "PERMISSION_DENIED")),
+            (scope, "youtube_analytics_forbidden", ("insufficientPermissions", "PERMISSION_DENIED")),
+            (plain, "youtube_analytics_denied", ("forbidden",)),
+            (odd, "youtube_analytics_denied", ()),
+            ("not json", "youtube_analytics_denied", ()),
+            ([1, 2], "youtube_analytics_denied", ()),
+        ]
+        for body, code, reasons in cases:
+            def handler(_request, body=body):
+                return httpx.Response(403, json=body) if not isinstance(body, str) else httpx.Response(403, text=body)
+            with self.assertRaises(ga.AnalyticsError) as raised:
+                self._fetch(handler)
+            self.assertEqual((raised.exception.code, raised.exception.reasons), (code, reasons), body)
+            self.assertNotIn("123456", str(raised.exception) + "".join(raised.exception.reasons))
+
     def test_a_refused_report_is_named_and_carries_nothing_from_the_platform(self):
-        for status, code in ((401, "youtube_token_rejected"), (403, "youtube_analytics_forbidden"), (500, "youtube_analytics_failed")):
+        for status, code in ((401, "youtube_token_rejected"), (403, "youtube_analytics_denied"), (500, "youtube_analytics_failed")):
             def handler(_request, status=status):
                 return httpx.Response(status, json={"error": {"message": "secret detail"}})
             with self.assertRaises(ga.AnalyticsError) as raised:
@@ -313,6 +338,10 @@ class GrowthRouteTests(unittest.TestCase):
             (ga.AnalyticsError("youtube_token_rejected"), {"status": "reconnect_required"}),
             (ga.AnalyticsError("youtube_analytics_forbidden"),
              {"status": "needs_permission", "missing": [ga.YOUTUBE_ANALYTICS_SCOPE], "grant_via": "reconnect"}),
+            (ga.AnalyticsError("youtube_analytics_api_disabled", ["accessNotConfigured"]),
+             {"status": "setup_required", "setup": "youtube_analytics_api"}),
+            (ga.AnalyticsError("youtube_analytics_denied", ["forbidden"]),
+             {"status": "unavailable", "error_code": "youtube_analytics_denied"}),
             (ga.AnalyticsError("youtube_analytics_failed"), {"status": "unavailable", "error_code": "youtube_analytics_failed"}),
             (httpx.ConnectTimeout("https://secret.example/token"), {"status": "unavailable", "error_code": "youtube_unreachable"}),
         ]
@@ -349,6 +378,17 @@ class AnalyticsScreenTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
         self.assertIn("HT_STUDIO_ANALYTICS_RUNTIME_TESTS_OK", result.stdout)
 
+    @unittest.skipUnless(shutil.which("node"), "Node.js is required for the account figures runtime tests")
+    def test_account_figures_are_asked_once_more_with_the_current_session(self):
+        result = subprocess.run(
+            [shutil.which("node"), str(Path(__file__).with_name("account_figures_runtime_test.js"))],
+            cwd=self.root, capture_output=True, text=True, timeout=20, check=False,
+        )
+        self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+        self.assertIn("HT_STUDIO_ACCOUNT_FIGURES_RUNTIME_TESTS_OK", result.stdout)
+        self.assertIn("fetchWithCurrentSession('/api/v1/youtube/channel',token,epoch)", self.app)
+        self.assertIn("fetchWithCurrentSession('/api/v1/platform-stats',token,epoch)", self.app)
+
     def test_the_screen_is_a_destination_with_its_own_section_and_assets(self):
         self.assertIn('<a data-workspace-link data-workspace="analytics" href="#analytics"><span>▥</span>التحليلات</a>', self.html)
         self.assertIn('<a data-workspace-link data-workspace="analytics" href="#analytics">التحليلات</a>', self.html)
@@ -357,8 +397,8 @@ class AnalyticsScreenTests(unittest.TestCase):
                          [("7", "false"), ("28", "true"), ("90", "false")])
         self.assertIn('<div id="analyticsBody" aria-live="polite">', self.html)
         self.assertIn('href="/static/css/analytics.css?v=1"', self.html)
-        self.assertIn('src="/static/js/app.js?v=32"', self.html)
-        self.assertLess(self.html.index("app.js?v=32"), self.html.index('src="/static/js/studio_analytics.js?v=1"'))
+        self.assertIn('src="/static/js/app.js?v=33"', self.html)
+        self.assertLess(self.html.index("app.js?v=33"), self.html.index('src="/static/js/studio_analytics.js?v=2"'))
         self.assertIn("'contentLibrary','analytics','calendar'", self.app)
         self.assertIn("analytics:'التحليلات'", self.app)
         self.assertEqual(sorted(str(days) for days in ga.ALLOWED_DAYS), sorted(["7", "28", "90"]))

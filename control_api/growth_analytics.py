@@ -10,6 +10,8 @@ import asyncio
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Mapping, Sequence
 
+import re
+
 import httpx
 
 YOUTUBE_ANALYTICS_URL = "https://youtubeanalytics.googleapis.com/v2/reports"
@@ -33,11 +35,43 @@ _VIDEO_METRICS = ("views", "estimatedMinutesWatched", "subscribersGained", "like
 
 
 class AnalyticsError(Exception):
-    """A platform refused or failed a report; ``code`` says which way."""
+    """A platform refused or failed a report; ``code`` says which way.
 
-    def __init__(self, code: str) -> None:
+    ``reasons`` are the platform's own short machine reasons (for the log only);
+    its free-text message is never kept.
+    """
+
+    def __init__(self, code: str, reasons: Sequence[str] = ()) -> None:
         super().__init__(code)
         self.code = code
+        self.reasons = tuple(reasons)
+
+
+_REASON = re.compile(r"^[A-Za-z_]{1,48}$")
+# Google answers 403 for three different things; only the reason tells them apart.
+_API_DISABLED_REASONS = frozenset({"accessNotConfigured", "SERVICE_DISABLED"})
+_SCOPE_REASONS = frozenset({"insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIENT"})
+
+
+def _error_reasons(response: httpx.Response) -> list[str]:
+    """The machine reasons in a Google API error body: errors[].reason, details[].reason, status."""
+    try:
+        error = response.json().get("error")
+    except (ValueError, AttributeError):
+        return []
+    if not isinstance(error, dict):
+        return []
+    found: list[str] = []
+    for key in ("errors", "details"):
+        items = error.get(key)
+        for item in items if isinstance(items, list) else []:
+            reason = item.get("reason") if isinstance(item, dict) else None
+            if isinstance(reason, str) and _REASON.match(reason) and reason not in found:
+                found.append(reason)
+    status = error.get("status")
+    if isinstance(status, str) and _REASON.match(status) and status not in found:
+        found.append(status)
+    return found
 
 
 def report_period(days: int, today: date | None = None) -> tuple[date, date]:
@@ -65,15 +99,21 @@ async def _report(http: httpx.AsyncClient, access_token: str, params: Mapping[st
         params={"ids": "channel==MINE", **params},
         headers={"Authorization": f"Bearer {access_token}"},
     )
+    if response.status_code < 400:
+        return _rows(response.json())
+    reasons = _error_reasons(response)
     if response.status_code == 401:
-        raise AnalyticsError("youtube_token_rejected")
+        raise AnalyticsError("youtube_token_rejected", reasons)
     if response.status_code == 403:
-        raise AnalyticsError("youtube_analytics_forbidden")
+        if _API_DISABLED_REASONS.intersection(reasons):
+            # The YouTube Analytics API is switched off in the Google Cloud project of the OAuth client.
+            raise AnalyticsError("youtube_analytics_api_disabled", reasons)
+        if _SCOPE_REASONS.intersection(reasons):
+            raise AnalyticsError("youtube_analytics_forbidden", reasons)
+        raise AnalyticsError("youtube_analytics_denied", reasons)
     if response.status_code == 400:
-        raise AnalyticsError("youtube_report_rejected")
-    if response.status_code >= 400:
-        raise AnalyticsError("youtube_analytics_failed")
-    return _rows(response.json())
+        raise AnalyticsError("youtube_report_rejected", reasons)
+    raise AnalyticsError("youtube_analytics_failed", reasons)
 
 
 async def _video_report(http: httpx.AsyncClient, access_token: str, base: Mapping[str, Any]) -> list[dict[str, Any]]:

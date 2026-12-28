@@ -81,6 +81,32 @@ class ControlApiTests(unittest.TestCase):
             )
         self.assertEqual(response.status_code, 401)
 
+    def test_an_unreachable_auth_service_is_a_503_not_an_invalid_token(self):
+        import httpx
+
+        class AuthRetryableError(Exception):
+            pass
+
+        class AuthApiError(Exception):
+            def __init__(self, status):
+                super().__init__("auth")
+                self.status = status
+
+        cases = [
+            (httpx.ConnectTimeout("timeout"), 503), (httpx.ReadError("reset"), 503), (AuthRetryableError("x"), 503),
+            (AuthApiError(429), 503), (AuthApiError(502), 503),
+            (AuthApiError(401), 401), (AuthApiError(403), 401), (ValueError("no user"), 401),
+        ]
+        for error, expected in cases:
+            client = MagicMock()
+            client.auth.get_user.side_effect = error
+            with patch("control_api.main.get_supabase_client", return_value=client), self.assertLogs("control_api.main", level="WARNING"):
+                response = TestClient(app).get("/api/v1/connections", headers={"Authorization": "Bearer some-token"})
+            self.assertEqual(response.status_code, expected, repr(error))
+            if expected == 503:
+                self.assertEqual(response.headers.get("retry-after"), "2")
+                self.assertNotIn("some-token", response.text)
+
     def _authenticated_supabase_client(self, user_id):
         query = MagicMock()
         query.select.return_value = query
