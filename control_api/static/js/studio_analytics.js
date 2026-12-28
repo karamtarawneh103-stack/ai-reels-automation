@@ -122,6 +122,19 @@
       }
       return { text: lead + ' أعد ربط ' + label + ' من «الحسابات» ووافق عليها.', accounts: true };
     }
+    if (status === 'setup_required') {
+      return {
+        text: 'خدمة YouTube Analytics API غير مفعّلة في مشروع Google Cloud الذي تسجّل المنصة الدخول إلى YouTube من خلاله. '
+          + 'تُفعَّل من Google Cloud Console: APIs & Services ← Library ← YouTube Analytics API ← Enable، ثم اضغط «تحديث» هنا بعد دقائق.',
+        accounts: false,
+      };
+    }
+    if (status === 'unavailable' && state.error_code === 'youtube_analytics_denied') {
+      return {
+        text: 'YouTube رفض طلب تحليلات هذه القناة (403) مع أن الصلاحية ممنوحة. أعد المحاولة بعد قليل، وإن تكرر فالسبب مسجّل في سجل الخادم.',
+        accounts: false,
+      };
+    }
     if (status === 'reconnect_required') {
       return { text: 'انتهت صلاحية اتصال ' + label + ' وتعذر تجديده. أعد ربط الحساب من «الحسابات».', accounts: true };
     }

@@ -256,6 +256,14 @@ def get_supabase_client() -> Client:
         return client
 
 
+def _auth_service_failed(exc: Exception) -> bool:
+    """True when Supabase Auth itself failed, as opposed to rejecting the token."""
+    if isinstance(exc, httpx.TransportError) or type(exc).__name__ == "AuthRetryableError":
+        return True
+    status_code = getattr(exc, "status", None)
+    return isinstance(status_code, int) and (status_code == 429 or status_code >= 500)
+
+
 def get_authenticated_context(request: Request) -> tuple[Any, Client]:
     """Authenticate first, then return the user and server-side DB client."""
     authorization = request.headers.get("Authorization", "")
@@ -283,7 +291,14 @@ def get_authenticated_context(request: Request) -> tuple[Any, Client]:
     except HTTPException:
         raise
     except Exception as exc:
-        logger.info("Supabase access-token validation failed: %s", type(exc).__name__)
+        if _auth_service_failed(exc):
+            logger.warning("Supabase Auth is unavailable: %s", type(exc).__name__)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="تعذر التحقق من الجلسة الآن. أعد المحاولة بعد لحظات.",
+                headers={"Retry-After": "2"},
+            ) from exc
+        logger.warning("Supabase access-token validation failed: %s", type(exc).__name__)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired access token.",
@@ -562,11 +577,13 @@ async def _youtube_growth(supabase: Client, owner_user_id: str, connection: dict
         async with httpx.AsyncClient(timeout=20.0) as http:
             report = await growth_analytics.fetch_youtube_growth(access_token, days=days, http=http)
     except growth_analytics.AnalyticsError as exc:
-        logger.warning("YouTube growth report failed: %s", exc.code)
+        logger.warning("YouTube growth report failed: %s [%s]", exc.code, ",".join(exc.reasons))
         if exc.code == "youtube_token_rejected":
             return {"status": "reconnect_required"}
         if exc.code == "youtube_analytics_forbidden":
             return missing
+        if exc.code == "youtube_analytics_api_disabled":
+            return {"status": "setup_required", "setup": "youtube_analytics_api"}
         return {"status": "unavailable", "error_code": exc.code}
     except httpx.HTTPError as exc:
         logger.warning("YouTube growth report failed: %s", type(exc).__name__)

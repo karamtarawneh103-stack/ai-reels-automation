@@ -69,4 +69,12 @@ assert.deepEqual(message('instagram',{status:'not_built'}),{text:'صلاحية �
 assert.deepEqual(message('youtube',{status:'unavailable',error_code:'youtube_analytics_failed'}),{text:'تعذر جلب أرقام YouTube الآن. أعد المحاولة بعد قليل.',accounts:false});
 assert.deepEqual(message('facebook',undefined),{text:'تعذر جلب أرقام Facebook الآن. أعد المحاولة بعد قليل.',accounts:false});
 
+// A refusal that is not about the owner's permission must not send her to reconnect the account.
+const setup=message('youtube',{status:'setup_required',setup:'youtube_analytics_api'});
+assert.equal(setup.accounts,false);
+assert.ok(setup.text.includes('YouTube Analytics API')&&setup.text.includes('Google Cloud Console')&&setup.text.includes('Enable'));
+const denied=message('youtube',{status:'unavailable',error_code:'youtube_analytics_denied'});
+assert.equal(denied.accounts,false);
+assert.ok(denied.text.includes('403')&&!denied.text.includes('أعد ربط'));
+
 console.log('HT_STUDIO_ANALYTICS_RUNTIME_TESTS_OK');
