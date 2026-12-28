@@ -415,6 +415,12 @@ button,input,select,textarea{font-family:inherit}
 .home-runtime-actions{display:flex;flex-direction:column;align-items:flex-end;gap:10px;flex-shrink:0}
 .home-runtime-actions small{color:var(--muted);font-size:10px;text-align:end}
 .home-runtime-actions button{white-space:nowrap}
+@media(max-width:640px){
+ .home-runtime-card{flex-direction:column;align-items:stretch}
+ .home-runtime-actions{flex-direction:row;align-items:center;justify-content:space-between;width:100%}
+ .home-runtime-actions small{text-align:start}
+ .home-runtime-actions button{max-width:100%}
+}
 .datetime-input{direction:ltr!important;text-align:left!important;unicode-bidi:isolate}
 .auth-password-wrap{direction:ltr}
 .auth-password-toggle{inset-inline-end:8px;left:auto;right:auto}
