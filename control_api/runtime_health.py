@@ -176,10 +176,22 @@ def build_scheduler_health(
     tick_age = max(0, int((current - tick_created).total_seconds())) if tick_created else None
     next_run = _next_enabled_slot(enabled_schedules, current)
 
+    # A completed scheduler check (including no_op) consumes the due slot it
+    # evaluated. Do not keep warning about that same slot hours later merely
+    # because tick rows are event-driven rather than written every minute.
+    processed_due_slots = [
+        slot for slot in due_slots
+        if tick_created is not None
+        and tick_finished is not None
+        and outcome in {"completed", "no_op"}
+        and tick_created >= slot - timedelta(seconds=SCHEDULER_DISPATCH_EARLY_SECONDS)
+    ]
+    unprocessed_due_slots = [slot for slot in due_slots if slot not in processed_due_slots]
+
     status_value = "idle"
     message = "لا توجد مهام نشر مستحقة الآن؛ الخمول طبيعي."
     warning = False
-    expected_activity = bool(due_slots or active_jobs)
+    expected_activity = bool(unprocessed_due_slots or active_jobs)
 
     if not tick_log_available:
         status_value = "unknown"
@@ -226,6 +238,9 @@ def build_scheduler_health(
         else:
             status_value = "ok"
             message = "وصلت إشارة المجدول حديثاً؛ نتيجة آخر تشغيل مسجلة."
+    elif processed_due_slots and tick_age is not None and tick_age <= SCHEDULER_TICK_STALE_SECONDS:
+        status_value = "ok"
+        message = "اكتمل فحص الموعد مؤخراً؛ لا يوجد منشور جاهز للتنفيذ."
     elif enabled_schedules:
         status_value = "scheduled"
         message = "الجدولة مفعّلة، ولا توجد مهمة مستحقة في هذه اللحظة."
