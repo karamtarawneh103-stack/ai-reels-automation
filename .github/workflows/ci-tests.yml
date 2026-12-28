@@ -104,8 +104,8 @@ jobs:
           git diff -- control_api/static/js/runtime_health.js
           npx prettier --check "${prettier_files[@]}"
 
-      - name: Install Chromium and system dependencies
-        run: npx playwright install --with-deps chromium
+      - name: Install Chromium browser binary
+        run: npx playwright install chromium
 
       - name: Run responsive browser smoke tests
         run: node tests/browser_smoke.mjs
