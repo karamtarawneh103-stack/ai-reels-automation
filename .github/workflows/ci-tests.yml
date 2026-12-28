@@ -100,8 +100,6 @@ jobs:
           done
 
           npx eslint "${lint_files[@]}"
-          npx prettier --write "${prettier_files[@]}"
-          git diff -- control_api/static/js/runtime_health.js
           npx prettier --check "${prettier_files[@]}"
 
       - name: Install Chromium browser binary
