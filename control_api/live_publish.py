@@ -368,8 +368,11 @@ def _parse_mp4_mov_metadata(video_bytes: bytes) -> dict[str, float]:
         # ISO-BMFF tkhd matrices encode 0/90/180/270-degree display rotation.
         a, b, c, d = matrix[0], matrix[1], matrix[3], matrix[4]
         unit = 1 << 16
-        near_zero = lambda value: abs(value) <= 256
-        near_unit = lambda value: abs(abs(value) - unit) <= 256
+        def near_zero(value: int) -> bool:
+            return abs(value) <= 256
+
+        def near_unit(value: int) -> bool:
+            return abs(abs(value) - unit) <= 256
         if near_zero(a) and near_zero(d) and near_unit(b) and near_unit(c):
             width, height = height, width
         elif near_unit(a) and near_unit(d) and near_zero(b) and near_zero(c):
