@@ -1,0 +1,62 @@
+/* Reusable HT STUDIO components. Load tokens.css first. */
+.ht-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ht-space-2);
+  min-height: 40px;
+  padding: var(--ht-space-2) var(--ht-space-4);
+  border: 1px solid var(--ht-border);
+  border-radius: var(--ht-radius-md);
+  background: var(--ht-surface);
+  color: var(--ht-text);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color var(--ht-duration), border-color var(--ht-duration);
+}
+.ht-button--primary {
+  background: var(--ht-accent);
+  color: var(--ht-on-accent);
+  border-color: var(--ht-accent);
+}
+.ht-button:focus-visible, .ht-field:focus-visible {
+  outline: 2px solid var(--ht-accent);
+  outline-offset: 2px;
+}
+.ht-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.ht-card {
+  padding: var(--ht-space-4);
+  border: 1px solid var(--ht-border);
+  border-radius: var(--ht-radius-lg);
+  background: var(--ht-surface);
+  color: var(--ht-text);
+  box-shadow: var(--ht-shadow);
+}
+.ht-field {
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--ht-space-3);
+  border: 1px solid var(--ht-border);
+  border-radius: var(--ht-radius-md);
+  background: var(--ht-surface);
+  color: var(--ht-text);
+  font: inherit;
+}
+.ht-field::placeholder { color: var(--ht-text-muted); }
+.ht-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ht-space-1);
+  padding: var(--ht-space-1) var(--ht-space-2);
+  border: 1px solid currentColor;
+  border-radius: var(--ht-radius-sm);
+  color: var(--ht-text-muted);
+  font-size: var(--ht-text-sm);
+}
+.ht-badge--success { color: var(--ht-success); }
+.ht-badge--warning { color: var(--ht-warning); }
+.ht-badge--error { color: var(--ht-error); }
+.ht-badge--info { color: var(--ht-info); }
