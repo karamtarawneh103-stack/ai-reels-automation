@@ -1,0 +1,21 @@
+{
+  "name": "HT STUDIO",
+  "short_name": "HT STUDIO",
+  "description": "منصة إدارة وجدولة المحتوى والنشر عبر المنصات الرسمية",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b0d10",
+  "theme_color": "#0b0d10",
+  "icons": [
+    {
+      "src": "/static/assets/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
