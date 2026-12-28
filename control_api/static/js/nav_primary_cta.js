@@ -1,3 +1,4 @@
+/* global module */
 /* HT STUDIO Phase 1.4 — Five-destination nav labels, accurate routing, and fixed "New Post" CTA. */
 (function initPrimaryNavCta() {
   const NAV_ITEMS = Object.freeze([
