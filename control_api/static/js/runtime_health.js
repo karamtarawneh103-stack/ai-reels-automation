@@ -38,7 +38,11 @@
     if (!notice) return;
     const accountIssues = (Array.isArray(payload.accounts) ? payload.accounts : [])
       .filter((item) => item.status !== 'connected')
-      .map((item) => item.label + ': ' + item.status_label);
+      .map((item) => {
+        const accountName = item.account_name ? ' — ' + item.account_name : '';
+        const reason = item.attention_reason ? ' (' + item.attention_reason + ')' : '';
+        return item.label + ': ' + item.status_label + accountName + reason;
+      });
     const notices = [];
     if (scheduler.warning) notices.push('تنبيه المجدول: ' + (scheduler.message || 'تحتاج حالة التشغيل إلى مراجعة.'));
     if (accountIssues.length) notices.push('حسابات تحتاج متابعة: ' + accountIssues.join(' · '));
