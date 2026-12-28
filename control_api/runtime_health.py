@@ -184,9 +184,14 @@ def build_scheduler_health(
         status_value = "unknown"
         message = "تعذر قراءة سجل إشارات المجدول؛ لا يمكن تأكيد آخر تشغيل."
         warning = True
-    elif missed_slots:
+    elif missed_slots and not (
+        tick_created is not None
+        and tick_finished is not None
+        and outcome in {"completed", "no_op"}
+        and any(tick_created >= slot - timedelta(seconds=SCHEDULER_DISPATCH_EARLY_SECONDS) for slot in missed_slots)
+    ):
         status_value = "warning"
-        message = "تجاوز موعد نشر نافذة الاستدراك البالغة ست ساعات دون تسجيل إكماله."
+        message = "تجاوز موعد نشر نافذة الاستدراك البالغة ست ساعات دون تسجيل فحص مكتمل له."
         warning = True
     elif outcome in {"failed", "blocked"} and tick_age is not None and tick_age <= 24 * 60 * 60:
         status_value = "warning"
