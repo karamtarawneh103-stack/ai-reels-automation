@@ -98,6 +98,28 @@ class SchedulerRuntimeHealthTests(unittest.TestCase):
         result = build_scheduler_health([], [], stale, now=self.now)
         self.assertEqual(result["status"], "warning")
 
+    def test_completed_no_op_tick_during_catch_up_window_clears_a_late_slot_warning(self):
+        slot = self.now - timedelta(hours=6, minutes=1)
+        schedule = schedule_for(self.now, local_time="15:14", next_run=slot)
+        tick = {
+            "created_at": (slot + timedelta(minutes=5)).isoformat(),
+            "received_at": (slot + timedelta(minutes=6)).isoformat(),
+            "finished_at": (slot + timedelta(minutes=7)).isoformat(),
+            "outcome": "no_op",
+        }
+        result = build_scheduler_health([schedule], [], tick, now=self.now)
+        self.assertFalse(result["warning"])
+        self.assertEqual(result["status"], "scheduled")
+
+    def test_due_queued_job_without_recent_tick_warns(self):
+        job = {
+            "status": "queued",
+            "scheduled_for": (self.now - timedelta(minutes=12)).isoformat(),
+        }
+        result = build_scheduler_health([], [job], None, now=self.now)
+        self.assertEqual(result["status"], "warning")
+        self.assertEqual(result["active_publish_jobs"], 1)
+
     def test_tick_log_unavailable_is_not_reported_as_healthy(self):
         result = build_scheduler_health([], [], None, now=self.now, tick_log_available=False)
         self.assertEqual(result["status"], "unknown")
