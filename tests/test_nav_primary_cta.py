@@ -46,9 +46,14 @@ function makeEl(tag, initialAttrs) {{
   const listeners = {{}};
   const children = [];
   const classes = new Set();
+  let text = '';
   return {{
     tagName: tag.toUpperCase(),
-    textContent: '',
+    get textContent() {{ return text; }},
+    set textContent(val) {{
+      text = String(val);
+      if (text === '') children.length = 0;
+    }},
     children,
     classList: {{
       toggle(name, force) {{
