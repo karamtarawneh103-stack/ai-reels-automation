@@ -56,9 +56,7 @@
     const status = $('homeSchedulerStatus');
     const checked = $('homeRuntimeChecked');
     const notice = $('homeRuntimeNotice');
-    const message = error && typeof error.message === 'string'
-      ? error.message
-      : 'تعذر تحديث مؤشر صحة التشغيل.';
+    const message = error && typeof error.message === 'string' ? error.message : 'تعذر تحديث مؤشر صحة التشغيل.';
     if (status) {
       status.textContent = 'تعذر تحميل حالة المجدول.';
       status.dataset.state = 'warning';
@@ -91,11 +89,7 @@
         throw new Error(payload.detail || 'تعذر تحميل مؤشر صحة التشغيل.');
       }
       const currentSession = await getSession();
-      if (
-        sequence === refreshSequence &&
-        isAuthenticated() &&
-        (!ownerId || currentSession?.user?.id === ownerId)
-      ) {
+      if (sequence === refreshSequence && isAuthenticated() && (!ownerId || currentSession?.user?.id === ownerId)) {
         renderHealth(payload);
       }
     } catch (error) {
