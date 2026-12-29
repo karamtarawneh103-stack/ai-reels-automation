@@ -26,7 +26,10 @@ _MAX_ARTICLES = 20
 _ARABIC_LETTER_RE = re.compile(r"[\u0621-\u064A]")
 
 MAX_FACEBOOK_POSTS_PER_RUN = 3
+FACEBOOK_MAX_OUTPUT_TOKENS = 3072
 MAX_HASHTAGS = 5
+MAX_HASHTAG_WORDS = 3
+MAX_HASHTAG_CHARS = 30
 ALLOWED_TONES: tuple[str, ...] = ("funny", "serious")
 FACEBOOK_POST_STYLES: tuple[str, ...] = (
     "خبر بتعليق طريف",
@@ -488,13 +491,18 @@ def validate_hashtags(
         tag = item.lstrip("#")
         if not tag or "#" in tag:
             raise error_cls(f"{error_prefix}_hashtags_invalid")
+        parts = [part for part in tag.split("_") if part]
+        if len(parts) > MAX_HASHTAG_WORDS or len(tag) > MAX_HASHTAG_CHARS:
+            continue
         norm = normalize_arabic_text(tag.replace("_", " "))
         key = norm or tag.lower()
         if key in seen_normalized:
             raise error_cls(f"{error_prefix}_hashtags_duplicate")
         seen_normalized.add(key)
         cleaned.append(tag)
-    return cleaned
+    if not cleaned:
+        raise error_cls(f"{error_prefix}_hashtags_invalid")
+    return cleaned[:max_count]
 
 
 def _parse_job_schedule(job: Mapping[str, Any]) -> datetime:
@@ -633,7 +641,7 @@ def _facebook_voice_instructions(count: int) -> str:
         "حقل hook: جملة أولى حتى 8 كلمات تسمّي الترند أو الموضوع. "
         "حقل closing_question: سؤال قصير للمتابعين يوضع أيضاً في آخر نص message. "
         f"حقل style: نوّع بين الأنماط التالية دون تكرار النمط نفسه في التشغيل الواحد: {styles_list}. "
-        "حقل hashtags: خمسة وسوم على الأكثر بلا مسافات وبلا تكرار؛ أولها عبارة الترند نفسها بشرطات سفلية، ثم وسم محلي واحد هو الأردن، ثم وسوم الموضوع. "
+        "حقل hashtags: خمسة وسوم على الأكثر بلا مسافات وبلا تكرار؛ الوسم الأول اسم الموضوع في كلمة إلى ثلاث كلمات، ثم وسم محلي واحد هو الأردن، ثم وسوم الموضوع. "
         "لا تستخدم Google Search أو أي مصدر آخر. "
     )
 
@@ -873,6 +881,7 @@ class FacebookNewsGenerator:
         radar_summary: list[dict[str, Any]] = []
         selected_topics: list[RadarTopic] = []
         trend_error_code: str | None = None
+        trend_error_codes: list[str] = []
         if self._trend_radar is not None:
             try:
                 radar_topics = self._trend_radar.fetch_topics()
@@ -887,9 +896,13 @@ class FacebookNewsGenerator:
                     trend_error_code = raw_code
                 else:
                     trend_error_code = "trend_radar_fetch_failed"
+                if trend_error_code not in trend_error_codes and len(trend_error_codes) < 5:
+                    trend_error_codes.append(trend_error_code)
             else:
                 if len(selected_topics) < post_count:
                     trend_error_code = "trend_radar_insufficient_topics"
+                    if trend_error_code not in trend_error_codes and len(trend_error_codes) < 5:
+                        trend_error_codes.append(trend_error_code)
 
         if len(selected_topics) == post_count:
             allowed_urls = {
@@ -904,7 +917,7 @@ class FacebookNewsGenerator:
                 job=job,
                 prompt=prompt,
                 response_schema=response_schema,
-                max_output_tokens=900,
+                max_output_tokens=FACEBOOK_MAX_OUTPUT_TOKENS,
             )
             posts = _validate_generated_posts(
                 generated,
@@ -931,7 +944,7 @@ class FacebookNewsGenerator:
                 job=job,
                 prompt=prompt,
                 response_schema=response_schema,
-                max_output_tokens=900,
+                max_output_tokens=FACEBOOK_MAX_OUTPUT_TOKENS,
             )
             posts = _validate_generated_posts(
                 generated,
@@ -982,6 +995,8 @@ class FacebookNewsGenerator:
             response["radar_topics"] = radar_summary
         if trend_error_code and source_mode != "trend_radar":
             response["trend_error_code"] = trend_error_code
+        if trend_error_codes and source_mode != "trend_radar":
+            response["trend_error_codes"] = trend_error_codes[:5]
         return response
 
 

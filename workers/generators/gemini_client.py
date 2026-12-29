@@ -23,7 +23,8 @@ logger = logging.getLogger(__name__)
 MAX_FACEBOOK_CALLS_PER_ATTEMPT = 1
 MAX_INSTAGRAM_CALLS_PER_ATTEMPT = 3
 MAX_GEMINI_CALLS_PER_DAY = 16
-DEFAULT_FALLBACK_MODELS: tuple[str, ...] = ("gemini-3.5-flash-lite",)
+DEFAULT_PRIMARY_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_FALLBACK_MODELS: tuple[str, ...] = ("gemini-3.8-flash",)
 
 # Error codes raised strictly BEFORE any HTTP request (session.post) is sent to Gemini.
 # A failed attempt with one of these codes never reached Gemini and does not consume daily budget.
@@ -92,11 +93,11 @@ _PRE_CALL_FAILED_STATUSES: frozenset[str] = frozenset({
     "failed_permanent",
     "failed_retryable",
 })
-MAX_OUTPUT_TOKENS = 900
-DEFAULT_TIMEOUT_SECONDS = 150.0
+MAX_OUTPUT_TOKENS = 4096
+DEFAULT_TIMEOUT_SECONDS = 75.0
 MAX_TIMEOUT_SECONDS = 300.0
 MAX_REQUEST_ATTEMPTS = 3
-RETRY_BACKOFF_SECONDS: tuple[float, ...] = (8.0, 16.0)
+RETRY_BACKOFF_SECONDS: tuple[float, ...] = (10.0, 30.0)
 FACEBOOK_GENERATION_TARGET = "facebook_news_generate"
 INSTAGRAM_GENERATION_TARGET = "instagram_reels_generate"
 ALLOWED_GEMINI_TARGETS = frozenset({
@@ -174,6 +175,15 @@ def _parse_fallback_models(
             seen.add(candidate)
             models.append(candidate)
     return tuple(models)
+
+
+def _thinking_config_for_model(model_name: str) -> dict[str, str] | None:
+    normalized = str(model_name or "").strip().lower()
+    if normalized == "gemini-3.5-flash-lite" or normalized.startswith("gemini-3.5-flash-lite-"):
+        return {"thinkingLevel": "MINIMAL"}
+    if normalized == "gemini-3.8-flash" or normalized.startswith("gemini-3.8-flash-"):
+        return {"thinkingLevel": "LOW"}
+    return None
 
 
 class GeminiCallBudget:
@@ -318,7 +328,7 @@ class GeminiClient:
         sleep: Callable[[float], None] | None = None,
     ) -> None:
         self._api_key = (api_key if api_key is not None else os.getenv("GEMINI_API_KEY", "")).strip()
-        self._model = (model if model is not None else os.getenv("GEMINI_MODEL", "gemini-3.8-flash")).strip()
+        self._model = (model if model is not None else os.getenv("GEMINI_MODEL", DEFAULT_PRIMARY_MODEL)).strip()
         if not self._model or not _MODEL_PATTERN.fullmatch(self._model):
             raise GeminiPermanentError("gemini_model_invalid")
         self._fallback_models = _parse_fallback_models(fallback_models, self._model)
@@ -347,20 +357,23 @@ class GeminiClient:
 
         # Retries for the same request count as one single call in GeminiCallBudget.
         self._budget.reserve_call(owner_user_id, job)
-        body = {
-            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": {
+        models = (self._model, *self._fallback_models)
+
+        for attempt_index in range(MAX_REQUEST_ATTEMPTS):
+            model_name = models[attempt_index % len(models)]
+            generation_config: dict[str, Any] = {
                 "temperature": 0.25,
                 "maxOutputTokens": max_output_tokens,
                 "responseMimeType": "application/json",
                 "responseSchema": dict(response_schema),
-            },
-        }
-        models = (self._model, *self._fallback_models)
-        response = None
-
-        for attempt_index in range(MAX_REQUEST_ATTEMPTS):
-            model_name = models[min(attempt_index, len(models) - 1)]
+            }
+            thinking_config = _thinking_config_for_model(model_name)
+            if thinking_config is not None:
+                generation_config["thinkingConfig"] = thinking_config
+            body = {
+                "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                "generationConfig": generation_config,
+            }
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
             try:
                 response = self._session.post(
@@ -375,9 +388,10 @@ class GeminiClient:
                 )
             except requests.RequestException as exc:
                 logger.warning(
-                    "Gemini request attempt %d/%d failed with %s",
+                    "Gemini request attempt %d/%d on model %s failed with %s",
                     attempt_index + 1,
                     MAX_REQUEST_ATTEMPTS,
+                    model_name,
                     type(exc).__name__,
                 )
                 if attempt_index + 1 < MAX_REQUEST_ATTEMPTS:
@@ -386,9 +400,10 @@ class GeminiClient:
                 raise GeminiTransientError("gemini_network_error") from None
             except Exception as exc:
                 logger.warning(
-                    "Gemini request attempt %d/%d failed with %s",
+                    "Gemini request attempt %d/%d on model %s failed with %s",
                     attempt_index + 1,
                     MAX_REQUEST_ATTEMPTS,
+                    model_name,
                     type(exc).__name__,
                 )
                 if attempt_index + 1 < MAX_REQUEST_ATTEMPTS:
@@ -399,9 +414,10 @@ class GeminiClient:
             status = int(getattr(response, "status_code", 0) or 0)
             if status in {408, 429} or status >= 500 or status == 0:
                 logger.warning(
-                    "Gemini request attempt %d/%d returned HTTP %d",
+                    "Gemini request attempt %d/%d on model %s returned HTTP %d",
                     attempt_index + 1,
                     MAX_REQUEST_ATTEMPTS,
+                    model_name,
                     status,
                 )
                 if attempt_index + 1 < MAX_REQUEST_ATTEMPTS:
@@ -414,9 +430,10 @@ class GeminiClient:
                 raise GeminiTransientError("gemini_http_5xx")
             if 400 <= status < 500:
                 logger.warning(
-                    "Gemini request attempt %d/%d returned HTTP %d",
+                    "Gemini request attempt %d/%d on model %s returned HTTP %d",
                     attempt_index + 1,
                     MAX_REQUEST_ATTEMPTS,
+                    model_name,
                     status,
                 )
                 if status == 404 and attempt_index + 1 < len(models) and attempt_index + 1 < MAX_REQUEST_ATTEMPTS:
@@ -425,39 +442,149 @@ class GeminiClient:
                 raise GeminiPermanentError("gemini_http_4xx")
             if not 200 <= status < 300:
                 logger.warning(
-                    "Gemini request attempt %d/%d returned HTTP %d",
+                    "Gemini request attempt %d/%d on model %s returned HTTP %d",
                     attempt_index + 1,
                     MAX_REQUEST_ATTEMPTS,
+                    model_name,
                     status,
                 )
                 raise GeminiPermanentError("gemini_http_unexpected")
-            break
 
-        try:
-            payload = response.json()
-        except Exception:
-            raise GeminiPermanentError("gemini_invalid_response") from None
-        if not isinstance(payload, Mapping):
-            raise GeminiPermanentError("gemini_invalid_response")
-        prompt_feedback = payload.get("promptFeedback")
-        if isinstance(prompt_feedback, Mapping) and prompt_feedback.get("blockReason"):
-            raise GeminiPermanentError("gemini_safety_blocked")
-        candidates = payload.get("candidates")
-        if not isinstance(candidates, list) or not candidates or not isinstance(candidates[0], Mapping):
-            raise GeminiPermanentError("gemini_empty_response")
-        candidate = candidates[0]
-        if candidate.get("finishReason") in {"MAX_TOKENS", "SAFETY", "RECITATION"}:
-            raise GeminiPermanentError("gemini_response_incomplete")
-        content = candidate.get("content")
-        parts = content.get("parts") if isinstance(content, Mapping) else None
-        if not isinstance(parts, list):
-            raise GeminiPermanentError("gemini_empty_response")
-        text_parts = [part.get("text", "") for part in parts if isinstance(part, Mapping)]
-        raw = "".join(value for value in text_parts if isinstance(value, str)).strip()
-        try:
-            result = json.loads(raw)
-        except (TypeError, ValueError):
-            raise GeminiPermanentError("gemini_invalid_json") from None
-        if not isinstance(result, dict):
-            raise GeminiPermanentError("gemini_json_object_required")
-        return result
+            try:
+                payload = response.json()
+            except Exception:
+                logger.warning(
+                    "Gemini response attempt %d/%d on model %s had finishReason=%s",
+                    attempt_index + 1,
+                    MAX_REQUEST_ATTEMPTS,
+                    model_name,
+                    "INVALID_RESPONSE",
+                )
+                if attempt_index + 1 < MAX_REQUEST_ATTEMPTS:
+                    self._sleep(RETRY_BACKOFF_SECONDS[attempt_index])
+                    continue
+                raise GeminiPermanentError("gemini_invalid_response") from None
+            if not isinstance(payload, Mapping):
+                logger.warning(
+                    "Gemini response attempt %d/%d on model %s had finishReason=%s",
+                    attempt_index + 1,
+                    MAX_REQUEST_ATTEMPTS,
+                    model_name,
+                    "INVALID_RESPONSE",
+                )
+                if attempt_index + 1 < MAX_REQUEST_ATTEMPTS:
+                    self._sleep(RETRY_BACKOFF_SECONDS[attempt_index])
+                    continue
+                raise GeminiPermanentError("gemini_invalid_response")
+
+            prompt_feedback = payload.get("promptFeedback")
+            if isinstance(prompt_feedback, Mapping) and prompt_feedback.get("blockReason"):
+                raise GeminiPermanentError("gemini_safety_blocked")
+
+            candidates = payload.get("candidates")
+            if not isinstance(candidates, list) or not candidates or not isinstance(candidates[0], Mapping):
+                logger.warning(
+                    "Gemini response attempt %d/%d on model %s had finishReason=%s",
+                    attempt_index + 1,
+                    MAX_REQUEST_ATTEMPTS,
+                    model_name,
+                    "NONE",
+                )
+                if attempt_index + 1 < MAX_REQUEST_ATTEMPTS:
+                    self._sleep(RETRY_BACKOFF_SECONDS[attempt_index])
+                    continue
+                raise GeminiPermanentError("gemini_empty_response")
+
+            candidate = candidates[0]
+            raw_finish = candidate.get("finishReason")
+            finish_reason = str(raw_finish or "").strip().upper() or "UNKNOWN"
+            if finish_reason == "SAFETY":
+                logger.warning(
+                    "Gemini response attempt %d/%d on model %s had finishReason=%s",
+                    attempt_index + 1,
+                    MAX_REQUEST_ATTEMPTS,
+                    model_name,
+                    finish_reason,
+                )
+                raise GeminiPermanentError("gemini_safety_finish")
+            if finish_reason == "RECITATION":
+                logger.warning(
+                    "Gemini response attempt %d/%d on model %s had finishReason=%s",
+                    attempt_index + 1,
+                    MAX_REQUEST_ATTEMPTS,
+                    model_name,
+                    finish_reason,
+                )
+                raise GeminiPermanentError("gemini_recitation_finish")
+            if finish_reason == "MAX_TOKENS":
+                logger.warning(
+                    "Gemini response attempt %d/%d on model %s had finishReason=%s",
+                    attempt_index + 1,
+                    MAX_REQUEST_ATTEMPTS,
+                    model_name,
+                    finish_reason,
+                )
+                if attempt_index + 1 < MAX_REQUEST_ATTEMPTS:
+                    self._sleep(RETRY_BACKOFF_SECONDS[attempt_index])
+                    continue
+                raise GeminiPermanentError("gemini_output_truncated")
+
+            content = candidate.get("content")
+            parts = content.get("parts") if isinstance(content, Mapping) else None
+            if not isinstance(parts, list):
+                logger.warning(
+                    "Gemini response attempt %d/%d on model %s had finishReason=%s",
+                    attempt_index + 1,
+                    MAX_REQUEST_ATTEMPTS,
+                    model_name,
+                    finish_reason,
+                )
+                if attempt_index + 1 < MAX_REQUEST_ATTEMPTS:
+                    self._sleep(RETRY_BACKOFF_SECONDS[attempt_index])
+                    continue
+                raise GeminiPermanentError("gemini_empty_response")
+
+            text_parts = [part.get("text", "") for part in parts if isinstance(part, Mapping)]
+            raw = "".join(value for value in text_parts if isinstance(value, str)).strip()
+            if not raw:
+                logger.warning(
+                    "Gemini response attempt %d/%d on model %s had finishReason=%s",
+                    attempt_index + 1,
+                    MAX_REQUEST_ATTEMPTS,
+                    model_name,
+                    finish_reason,
+                )
+                if attempt_index + 1 < MAX_REQUEST_ATTEMPTS:
+                    self._sleep(RETRY_BACKOFF_SECONDS[attempt_index])
+                    continue
+                raise GeminiPermanentError("gemini_empty_response")
+
+            try:
+                result = json.loads(raw)
+            except (TypeError, ValueError):
+                logger.warning(
+                    "Gemini response attempt %d/%d on model %s had finishReason=%s",
+                    attempt_index + 1,
+                    MAX_REQUEST_ATTEMPTS,
+                    model_name,
+                    finish_reason,
+                )
+                if attempt_index + 1 < MAX_REQUEST_ATTEMPTS:
+                    self._sleep(RETRY_BACKOFF_SECONDS[attempt_index])
+                    continue
+                raise GeminiPermanentError("gemini_invalid_json") from None
+            if not isinstance(result, dict):
+                logger.warning(
+                    "Gemini response attempt %d/%d on model %s had finishReason=%s",
+                    attempt_index + 1,
+                    MAX_REQUEST_ATTEMPTS,
+                    model_name,
+                    finish_reason,
+                )
+                if attempt_index + 1 < MAX_REQUEST_ATTEMPTS:
+                    self._sleep(RETRY_BACKOFF_SECONDS[attempt_index])
+                    continue
+                raise GeminiPermanentError("gemini_json_object_required")
+            return result
+
+        raise GeminiPermanentError("gemini_empty_response")

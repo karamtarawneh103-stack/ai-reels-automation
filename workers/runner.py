@@ -435,6 +435,9 @@ def _safe_handler_summary(result: Mapping[str, Any]) -> dict[str, object]:
             if item:
                 safe_artifacts.append(item)
         summary["artifacts"] = safe_artifacts
+    trend_script_count = result.get("trend_script_count")
+    if type(trend_script_count) is int and 0 <= trend_script_count <= 20:
+        summary["trend_script_count"] = trend_script_count
     trend_error_code = result.get("trend_error_code")
     if (
         isinstance(trend_error_code, str)
@@ -442,6 +445,25 @@ def _safe_handler_summary(result: Mapping[str, Any]) -> dict[str, object]:
         and re.fullmatch(r"[A-Za-z0-9_.:-]+", trend_error_code)
     ):
         summary["trend_error_code"] = trend_error_code
+    raw_trend_error_codes = result.get("trend_error_codes")
+    if isinstance(raw_trend_error_codes, (list, tuple)):
+        safe_trend_codes: list[str] = []
+        seen_trend_codes: set[str] = set()
+        for entry in raw_trend_error_codes:
+            if not isinstance(entry, str):
+                continue
+            code = entry.strip()
+            if (
+                0 < len(code) <= 128
+                and re.fullmatch(r"[A-Za-z0-9_.:-]+", code)
+                and code not in seen_trend_codes
+            ):
+                seen_trend_codes.add(code)
+                safe_trend_codes.append(code)
+                if len(safe_trend_codes) >= 5:
+                    break
+        if safe_trend_codes:
+            summary["trend_error_codes"] = safe_trend_codes
     raw_radar_topics = result.get("radar_topics")
     if isinstance(raw_radar_topics, (list, tuple)):
         radar_titles: list[str] = []
