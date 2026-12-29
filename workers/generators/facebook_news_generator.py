@@ -872,6 +872,7 @@ class FacebookNewsGenerator:
 
         radar_summary: list[dict[str, Any]] = []
         selected_topics: list[RadarTopic] = []
+        trend_error_code: str | None = None
         if self._trend_radar is not None:
             try:
                 radar_topics = self._trend_radar.fetch_topics()
@@ -879,8 +880,16 @@ class FacebookNewsGenerator:
                 selected_topics = select_fresh_radar_topics(
                     radar_topics, history, drafts, count=post_count
                 )
-            except Exception:
+            except Exception as error:
                 selected_topics = []
+                raw_code = getattr(error, "error_code", None)
+                if isinstance(raw_code, str) and re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", raw_code):
+                    trend_error_code = raw_code
+                else:
+                    trend_error_code = "trend_radar_fetch_failed"
+            else:
+                if len(selected_topics) < post_count:
+                    trend_error_code = "trend_radar_insufficient_topics"
 
         if len(selected_topics) == post_count:
             allowed_urls = {
@@ -971,6 +980,8 @@ class FacebookNewsGenerator:
         }
         if radar_summary:
             response["radar_topics"] = radar_summary
+        if trend_error_code and source_mode != "trend_radar":
+            response["trend_error_code"] = trend_error_code
         return response
 
 

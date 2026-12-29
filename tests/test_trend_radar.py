@@ -475,6 +475,25 @@ class FakeGeneratorRepository:
         self.drafts.append(dict(draft))
         return dict(draft)
 
+    def upload_media_asset(self, owner_user_id, local_path, *, original_filename="generated-reel.mp4", duration_sec, width, height):
+        import uuid
+        asset_id = str(uuid.uuid4())
+        return {
+            "id": asset_id,
+            "asset_id": asset_id,
+            "owner_user_id": owner_user_id,
+            "storage_path": f"{owner_user_id}/{asset_id}.mp4",
+            "original_filename": original_filename,
+            "media_type": "video",
+            "mime_type": "video/mp4",
+            "size_bytes": Path(local_path).stat().st_size,
+            "status": "ready",
+            "metadata": {"properties": {"width": int(width), "height": int(height), "duration_sec": float(duration_sec)}},
+        }
+
+    def delete_media_asset(self, owner_user_id, asset_id, *, storage_path=None):
+        return None
+
 
 class FakeGeminiClient:
     def __init__(self, responses=None, error=None):
@@ -851,7 +870,7 @@ class FakeVoiceGenerator:
 
 class FakeRenderer:
     def render(self, *, workdir, scenes, clip_paths, voiceover_path, music_path, output_path):
-        Path(output_path).write_bytes(b"fake-mp4-bytes" * 10000)
+        Path(output_path).write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom" + b"\x00" * 140_000)
         return {
             "duration_sec": 24.0,
             "width": 1080,

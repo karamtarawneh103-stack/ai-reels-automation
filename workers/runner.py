@@ -385,7 +385,16 @@ def _safe_handler_summary(result: Mapping[str, Any]) -> dict[str, object]:
             if not isinstance(artifact, Mapping):
                 continue
             item: dict[str, object] = {}
-            for key in ("script_id", "video_path", "manifest_path", "attribution_path", "video_codec", "audio_codec"):
+            for key in (
+                "script_id",
+                "script_source",
+                "media_asset_id",
+                "video_path",
+                "manifest_path",
+                "attribution_path",
+                "video_codec",
+                "audio_codec",
+            ):
                 value = artifact.get(key)
                 if isinstance(value, str) and 0 < len(value) <= 2048:
                     item[key] = value
@@ -393,9 +402,44 @@ def _safe_handler_summary(result: Mapping[str, Any]) -> dict[str, object]:
                 value = artifact.get(key)
                 if type(value) in (int, float) and value >= 0:
                     item[key] = value
+            fallback_count = artifact.get("fallback_scene_count")
+            if type(fallback_count) is int and 0 <= fallback_count <= 100:
+                item["fallback_scene_count"] = fallback_count
+            fallback_types = artifact.get("fallback_types")
+            if isinstance(fallback_types, (list, tuple)) and len(fallback_types) <= 20:
+                safe_types = [
+                    str(entry).strip()
+                    for entry in fallback_types
+                    if isinstance(entry, str) and 0 < len(entry.strip()) <= 128
+                ]
+                item["fallback_types"] = safe_types
             if item:
                 safe_artifacts.append(item)
         summary["artifacts"] = safe_artifacts
+    trend_error_code = result.get("trend_error_code")
+    if (
+        isinstance(trend_error_code, str)
+        and 0 < len(trend_error_code) <= 128
+        and re.fullmatch(r"[A-Za-z0-9_.:-]+", trend_error_code)
+    ):
+        summary["trend_error_code"] = trend_error_code
+    raw_radar_topics = result.get("radar_topics")
+    if isinstance(raw_radar_topics, (list, tuple)):
+        radar_titles: list[str] = []
+        for entry in raw_radar_topics:
+            title: str | None = None
+            if isinstance(entry, str):
+                title = entry.strip()
+            elif isinstance(entry, Mapping):
+                raw_title = entry.get("title") or entry.get("query")
+                if isinstance(raw_title, str):
+                    title = raw_title.strip()
+            if title and len(title) <= 256:
+                radar_titles.append(title)
+            if len(radar_titles) >= 5:
+                break
+        if radar_titles:
+            summary["radar_topics"] = radar_titles
     external_request_count = result.get("external_request_count")
     if type(external_request_count) is int and 0 <= external_request_count <= 100:
         summary["external_request_count"] = external_request_count

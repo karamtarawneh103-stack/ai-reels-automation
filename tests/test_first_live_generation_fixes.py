@@ -1,5 +1,3 @@
-"""Offline unit tests for claimed-job durable attempt resolution and Wikimedia scene fallbacks."""
-
 import json
 import shutil
 import subprocess
@@ -101,6 +99,25 @@ class FakeBudgetRepository:
         self.drafts.append(dict(draft))
         return dict(draft)
 
+    def upload_media_asset(self, owner_user_id: str, local_path, *, original_filename="generated-reel.mp4", duration_sec, width, height):
+        import uuid
+        asset_id = str(uuid.uuid4())
+        return {
+            "id": asset_id,
+            "asset_id": asset_id,
+            "owner_user_id": owner_user_id,
+            "storage_path": f"{owner_user_id}/{asset_id}.mp4",
+            "original_filename": original_filename,
+            "media_type": "video",
+            "mime_type": "video/mp4",
+            "size_bytes": Path(local_path).stat().st_size,
+            "status": "ready",
+            "metadata": {"properties": {"width": int(width), "height": int(height), "duration_sec": float(duration_sec)}},
+        }
+
+    def delete_media_asset(self, owner_user_id: str, asset_id: str, *, storage_path=None):
+        return None
+
 
 class FakeGeminiResponse:
     def __init__(self, payload: dict):
@@ -144,7 +161,7 @@ class FakeVoiceGenerator:
 class FakeRenderer:
     def render(self, *, workdir, scenes, clip_paths, voiceover_path, music_path, output_path):
         Path(output_path).parent.mkdir(parents=True, exist_ok=True)
-        Path(output_path).write_bytes(b"fake-mp4" * 20000)
+        Path(output_path).write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom" + b"\x00" * 160_000)
         return {
             "duration_sec": 25.0,
             "width": 1080,

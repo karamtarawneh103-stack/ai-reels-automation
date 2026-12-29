@@ -63,6 +63,14 @@ class StudioRepository(Protocol):
         self, owner_user_id: str, draft_id: str, local_path: str | Path,
         *, duration_sec: float, aspect_ratio: float,
     ) -> dict[str, Any]: ...
+    def upload_media_asset(
+        self, owner_user_id: str, local_path: str | Path,
+        *, original_filename: str = "generated-reel.mp4",
+        duration_sec: float, width: int, height: int,
+    ) -> dict[str, Any]: ...
+    def delete_media_asset(
+        self, owner_user_id: str, asset_id: str, *, storage_path: str | None = None,
+    ) -> None: ...
     def get_media_asset(self, owner_user_id: str, asset_id: str) -> dict[str, Any] | None: ...
     def download_media_asset(self, owner_user_id: str, asset_id: str) -> dict[str, Any]: ...
     def create_signed_media_url(self, owner_user_id: str, asset_id: str, *, expires_in: int = 900) -> str: ...
@@ -257,6 +265,131 @@ class SupabaseStudioRepository:
                 except Exception:
                     pass
             raise
+
+    def upload_media_asset(
+        self,
+        owner_user_id: str,
+        local_path: str | Path,
+        *,
+        original_filename: str = "generated-reel.mp4",
+        duration_sec: float,
+        width: int,
+        height: int,
+    ) -> dict[str, Any]:
+        path = Path(local_path)
+        if not path.is_file() or path.suffix.lower() != ".mp4":
+            raise ValueError("Generated media must be a local MP4 file.")
+        data = path.read_bytes()
+        size_bytes = len(data)
+        if not 0 < size_bytes <= MAX_MEDIA_BYTES:
+            raise ValueError("Generated media exceeds the supported size.")
+        if not has_valid_media_signature("video/mp4", data[:32]):
+            raise ValueError("Generated media signature is invalid.")
+        duration_value = float(duration_sec)
+        width_value = int(width)
+        height_value = int(height)
+        if not 3 <= duration_value <= 90 or width_value <= 0 or height_value <= 0:
+            raise ValueError("Generated reel dimensions or duration are invalid.")
+
+        asset_id = str(uuid4())
+        storage_path = f"{owner_user_id}/{asset_id}.mp4"
+        safe_filename = Path(str(original_filename or "generated-reel.mp4")).name or "generated-reel.mp4"
+        metadata = {
+            "properties": {
+                "width": width_value,
+                "height": height_value,
+                "duration_sec": round(duration_value, 3),
+            }
+        }
+        now = datetime.now(timezone.utc).isoformat()
+        bucket = self._client.storage.from_("studio-media")
+        uploaded = False
+        row_created = False
+        try:
+            bucket.upload(
+                storage_path,
+                data,
+                file_options={"content-type": "video/mp4", "upsert": "false"},
+            )
+            uploaded = True
+            inserted = (
+                self._client.table("studio_media_assets")
+                .insert({
+                    "id": asset_id,
+                    "owner_user_id": owner_user_id,
+                    "storage_path": storage_path,
+                    "original_filename": safe_filename,
+                    "media_type": "video",
+                    "mime_type": "video/mp4",
+                    "size_bytes": size_bytes,
+                    "status": "ready",
+                    "metadata": metadata,
+                    "created_at": now,
+                    "updated_at": now,
+                })
+                .select("id")
+                .execute()
+            )
+            if len(getattr(inserted, "data", None) or []) != 1:
+                raise RuntimeError("Generated media asset row was not created.")
+            row_created = True
+            return {
+                "id": asset_id,
+                "asset_id": asset_id,
+                "owner_user_id": owner_user_id,
+                "storage_path": storage_path,
+                "original_filename": safe_filename,
+                "media_type": "video",
+                "mime_type": "video/mp4",
+                "size_bytes": size_bytes,
+                "status": "ready",
+                "metadata": metadata,
+            }
+        except Exception:
+            if row_created:
+                try:
+                    self._client.table("studio_media_assets").delete().eq("id", asset_id).eq("owner_user_id", owner_user_id).execute()
+                except Exception:
+                    pass
+            if uploaded:
+                try:
+                    bucket.remove([storage_path])
+                except Exception:
+                    pass
+            raise
+
+    def delete_media_asset(
+        self,
+        owner_user_id: str,
+        asset_id: str,
+        *,
+        storage_path: str | None = None,
+    ) -> None:
+        resolved_path = str(storage_path or "").strip()
+        if not resolved_path:
+            existing = self.get_media_asset(owner_user_id, asset_id)
+            if existing and existing.get("storage_path"):
+                resolved_path = str(existing["storage_path"])
+            else:
+                resolved_path = f"{owner_user_id}/{asset_id}.mp4"
+        first_error: Exception | None = None
+        try:
+            (
+                self._client.table("studio_media_assets")
+                .delete()
+                .eq("id", str(asset_id))
+                .eq("owner_user_id", owner_user_id)
+                .execute()
+            )
+        except Exception as error:
+            first_error = error
+        try:
+            self._client.storage.from_("studio-media").remove([resolved_path])
+        except Exception as error:
+            if first_error is None:
+                first_error = error
+        if first_error is not None:
+            raise first_error
 
     def get_media_asset(self, owner_user_id: str, asset_id: str) -> dict[str, Any] | None:
         result = (
@@ -619,6 +752,7 @@ class InMemoryStudioRepository:
         self._schedules: dict[tuple[str, str], dict[str, Any]] = {}
         self._jobs: list[dict[str, Any]] = []
         self._media_assets: dict[tuple[str, str], dict[str, Any]] = {}
+        self._media_blobs: dict[str, bytes] = {}
         self._content_history: list[dict[str, Any]] = []
         self._scheduler_ticks: dict[str, dict[str, Any]] = {}
 
@@ -883,6 +1017,70 @@ class InMemoryStudioRepository:
             }
             self._media_assets[(owner_user_id, asset_id)] = asset
             return {"asset_id": asset_id, "status": "ready", "size_bytes": len(data), "draft": saved}
+
+    def upload_media_asset(
+        self,
+        owner_user_id: str,
+        local_path: str | Path,
+        *,
+        original_filename: str = "generated-reel.mp4",
+        duration_sec: float,
+        width: int,
+        height: int,
+    ) -> dict[str, Any]:
+        path = Path(local_path)
+        if not path.is_file() or path.suffix.lower() != ".mp4":
+            raise ValueError("Generated media must be a local MP4 file.")
+        data = path.read_bytes()
+        if not 0 < len(data) <= MAX_MEDIA_BYTES or not has_valid_media_signature("video/mp4", data[:32]):
+            raise ValueError("Generated media size or signature is invalid.")
+        duration_value = float(duration_sec)
+        width_value = int(width)
+        height_value = int(height)
+        if not 3 <= duration_value <= 90 or width_value <= 0 or height_value <= 0:
+            raise ValueError("Generated reel dimensions or duration are invalid.")
+        asset_id = str(uuid4())
+        storage_path = f"{owner_user_id}/{asset_id}.mp4"
+        safe_filename = Path(str(original_filename or "generated-reel.mp4")).name or "generated-reel.mp4"
+        metadata = {
+            "properties": {
+                "width": width_value,
+                "height": height_value,
+                "duration_sec": round(duration_value, 3),
+            }
+        }
+        asset = {
+            "id": asset_id,
+            "asset_id": asset_id,
+            "owner_user_id": owner_user_id,
+            "storage_path": storage_path,
+            "original_filename": safe_filename,
+            "media_type": "video",
+            "mime_type": "video/mp4",
+            "size_bytes": len(data),
+            "status": "ready",
+            "metadata": metadata,
+        }
+        with self._lock:
+            self._media_blobs[storage_path] = data
+            self._media_assets[(owner_user_id, asset_id)] = asset
+            return dict(asset)
+
+    def delete_media_asset(
+        self,
+        owner_user_id: str,
+        asset_id: str,
+        *,
+        storage_path: str | None = None,
+    ) -> None:
+        with self._lock:
+            existing = self._media_assets.pop((owner_user_id, str(asset_id)), None)
+            resolved_path = str(
+                storage_path
+                or (existing.get("storage_path") if isinstance(existing, dict) else "")
+                or f"{owner_user_id}/{asset_id}.mp4"
+            )
+            self._media_blobs.pop(resolved_path, None)
 
     def get_media_asset(self, owner_user_id: str, asset_id: str) -> dict[str, Any] | None:
         with self._lock:
