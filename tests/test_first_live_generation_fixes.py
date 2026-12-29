@@ -1,3 +1,5 @@
+"""Offline unit tests for claimed-job durable attempt resolution and Wikimedia scene fallbacks."""
+
 import json
 import shutil
 import subprocess
