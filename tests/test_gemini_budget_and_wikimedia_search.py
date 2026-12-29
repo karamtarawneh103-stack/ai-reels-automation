@@ -15,6 +15,7 @@ import requests
 
 from workers.generators.gemini_client import (
     DEFAULT_FALLBACK_MODELS,
+    DEFAULT_PRIMARY_MODEL,
     MAX_FACEBOOK_CALLS_PER_ATTEMPT,
     MAX_GEMINI_CALLS_PER_DAY,
     MAX_INSTAGRAM_CALLS_PER_ATTEMPT,
@@ -345,12 +346,15 @@ class GeminiFallbackModelTests(unittest.TestCase):
         return _FakeBudgetRepo([job]), job
 
     def test_default_fallback_model_when_env_unset_or_empty(self):
-        self.assertEqual(DEFAULT_FALLBACK_MODELS, ("gemini-3.5-flash-lite",))
+        self.assertEqual(DEFAULT_PRIMARY_MODEL, "gemini-3.5-flash-lite")
+        self.assertEqual(DEFAULT_FALLBACK_MODELS, ("gemini-3.8-flash",))
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("GEMINI_FALLBACK_MODELS", None)
+            self.assertEqual(_parse_fallback_models(None, "gemini-3.5-flash-lite"), ("gemini-3.8-flash",))
+            # A primary of gemini-3.8-flash still gets the lighter model as its fallback.
             self.assertEqual(_parse_fallback_models(None, "gemini-3.8-flash"), ("gemini-3.5-flash-lite",))
         with mock.patch.dict(os.environ, {"GEMINI_FALLBACK_MODELS": "   "}, clear=False):
-            self.assertEqual(_parse_fallback_models(None, "gemini-3.8-flash"), ("gemini-3.5-flash-lite",))
+            self.assertEqual(_parse_fallback_models(None, "gemini-3.5-flash-lite"), ("gemini-3.8-flash",))
 
         repo, job = self._current_job_repo()
         ok_payload = {"candidates": [{"content": {"parts": [{"text": '{"ok": true}'}]}}]}
@@ -360,6 +364,7 @@ class GeminiFallbackModelTests(unittest.TestCase):
         ])
         sleeps: list[float] = []
         with mock.patch.dict(os.environ, {"GEMINI_FALLBACK_MODELS": ""}, clear=False):
+            os.environ.pop("GEMINI_MODEL", None)
             client = GeminiClient(
                 api_key="test-key",
                 session=session,
@@ -373,8 +378,8 @@ class GeminiFallbackModelTests(unittest.TestCase):
             response_schema={"type": "OBJECT"},
         )
         self.assertEqual(result, {"ok": True})
-        self.assertIn("/models/gemini-3.8-flash:generateContent", session.calls[0]["url"])
-        self.assertIn("/models/gemini-3.5-flash-lite:generateContent", session.calls[1]["url"])
+        self.assertIn("/models/gemini-3.5-flash-lite:generateContent", session.calls[0]["url"])
+        self.assertIn("/models/gemini-3.8-flash:generateContent", session.calls[1]["url"])
 
     def test_fallback_disabled_with_none_case_insensitive(self):
         for raw_val in ("none", "NONE", "  None  "):
@@ -389,6 +394,7 @@ class GeminiFallbackModelTests(unittest.TestCase):
             _FakeResponse(status_code=200, payload=ok_payload),
         ])
         with mock.patch.dict(os.environ, {"GEMINI_FALLBACK_MODELS": "None"}, clear=False):
+            os.environ.pop("GEMINI_MODEL", None)
             client = GeminiClient(
                 api_key="test-key",
                 session=session,
@@ -401,8 +407,8 @@ class GeminiFallbackModelTests(unittest.TestCase):
             prompt="hello",
             response_schema={"type": "OBJECT"},
         )
-        self.assertIn("/models/gemini-3.8-flash:generateContent", session.calls[0]["url"])
-        self.assertIn("/models/gemini-3.8-flash:generateContent", session.calls[1]["url"])
+        self.assertIn("/models/gemini-3.5-flash-lite:generateContent", session.calls[0]["url"])
+        self.assertIn("/models/gemini-3.5-flash-lite:generateContent", session.calls[1]["url"])
 
     def test_explicit_fallback_models_override_default(self):
         with mock.patch.dict(os.environ, {"GEMINI_FALLBACK_MODELS": "gemini-2.5-flash-lite"}, clear=False):

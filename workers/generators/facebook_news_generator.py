@@ -15,6 +15,7 @@ import requests
 
 from control_api.studio_models import StudioPostPayload
 from workers.generators.gemini_client import GeminiClient, GeminiPermanentError
+from workers.generators.offline_reel_scripts import strip_arabic_diacritics
 from workers.generators.schedule_slots import next_publication_times
 from workers.trends.radar import RadarTopic, summarize_radar_topics
 
@@ -27,6 +28,11 @@ _ARABIC_LETTER_RE = re.compile(r"[\u0621-\u064A]")
 
 MAX_FACEBOOK_POSTS_PER_RUN = 3
 MAX_HASHTAGS = 5
+# A hashtag is a short label. Longer ones are news headlines joined by underscores,
+# which nobody searches for; they are dropped instead of failing the whole text.
+MAX_HASHTAG_WORDS = 3
+MAX_HASHTAG_CHARS = 30
+FACEBOOK_MAX_OUTPUT_TOKENS = 3072
 ALLOWED_TONES: tuple[str, ...] = ("funny", "serious")
 FACEBOOK_POST_STYLES: tuple[str, ...] = (
     "خبر بتعليق طريف",
@@ -488,12 +494,17 @@ def validate_hashtags(
         tag = item.lstrip("#")
         if not tag or "#" in tag:
             raise error_cls(f"{error_prefix}_hashtags_invalid")
+        word_count = len([part for part in tag.split("_") if part])
+        if word_count > MAX_HASHTAG_WORDS or len(tag) > MAX_HASHTAG_CHARS:
+            continue
         norm = normalize_arabic_text(tag.replace("_", " "))
         key = norm or tag.lower()
         if key in seen_normalized:
             raise error_cls(f"{error_prefix}_hashtags_duplicate")
         seen_normalized.add(key)
         cleaned.append(tag)
+    if not cleaned:
+        raise error_cls(f"{error_prefix}_hashtags_invalid")
     return cleaned
 
 
@@ -633,7 +644,8 @@ def _facebook_voice_instructions(count: int) -> str:
         "حقل hook: جملة أولى حتى 8 كلمات تسمّي الترند أو الموضوع. "
         "حقل closing_question: سؤال قصير للمتابعين يوضع أيضاً في آخر نص message. "
         f"حقل style: نوّع بين الأنماط التالية دون تكرار النمط نفسه في التشغيل الواحد: {styles_list}. "
-        "حقل hashtags: خمسة وسوم على الأكثر بلا مسافات وبلا تكرار؛ أولها عبارة الترند نفسها بشرطات سفلية، ثم وسم محلي واحد هو الأردن، ثم وسوم الموضوع. "
+        "في الأسلوب funny اكتب بلا أي تشكيل نهائياً وبكلمات أردنية شائعة فقط. "
+        "حقل hashtags: خمسة وسوم على الأكثر بلا مسافات وبلا تكرار؛ أولها اسم الموضوع في كلمة إلى ثلاث كلمات بشرطات سفلية، ثم وسم محلي واحد هو الأردن، ثم وسوم الموضوع. كل وسم من كلمة إلى ثلاث كلمات ولا يتجاوز 30 حرفاً، ولا تستعمل عنوان الخبر كاملاً وسماً. "
         "لا تستخدم Google Search أو أي مصدر آخر. "
     )
 
@@ -767,6 +779,14 @@ def _validate_generated_posts(
                 raise GeminiPermanentError("facebook_source_domain_invalid")
         elif not _is_valid_https_url(source_url):
             raise GeminiPermanentError("facebook_source_domain_invalid")
+
+        if tone == "funny":
+            # Colloquial text carries no tashkeel; partial marks from the model read as typos.
+            title = strip_arabic_diacritics(title)
+            hook = strip_arabic_diacritics(hook)
+            message = strip_arabic_diacritics(message)
+            closing_question = strip_arabic_diacritics(closing_question)
+            hashtags = [strip_arabic_diacritics(tag) for tag in hashtags]
 
         used_urls.add(source_url)
         used_styles.add(style)
@@ -904,7 +924,7 @@ class FacebookNewsGenerator:
                 job=job,
                 prompt=prompt,
                 response_schema=response_schema,
-                max_output_tokens=900,
+                max_output_tokens=FACEBOOK_MAX_OUTPUT_TOKENS,
             )
             posts = _validate_generated_posts(
                 generated,
@@ -931,7 +951,7 @@ class FacebookNewsGenerator:
                 job=job,
                 prompt=prompt,
                 response_schema=response_schema,
-                max_output_tokens=900,
+                max_output_tokens=FACEBOOK_MAX_OUTPUT_TOKENS,
             )
             posts = _validate_generated_posts(
                 generated,
@@ -982,6 +1002,7 @@ class FacebookNewsGenerator:
             response["radar_topics"] = radar_summary
         if trend_error_code and source_mode != "trend_radar":
             response["trend_error_code"] = trend_error_code
+            response["trend_error_codes"] = [trend_error_code]
         return response
 
 

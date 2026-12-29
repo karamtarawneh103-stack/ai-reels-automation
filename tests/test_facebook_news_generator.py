@@ -166,7 +166,7 @@ class FacebookNewsGeneratorTests(unittest.TestCase):
         self.assertEqual(result["status"], "dry_run_completed")
         self.assertEqual(result["generated_count"], 2)
         self.assertEqual(len(self.gemini.calls), 1)
-        self.assertEqual(self.gemini.calls[0]["max_output_tokens"], 900)
+        self.assertEqual(self.gemini.calls[0]["max_output_tokens"], 3072)
         self.assertEqual(self.gemini.calls[0]["response_schema"]["properties"]["posts"]["maxItems"], 2)
 
         drafts = self.repo.list_drafts(OWNER)

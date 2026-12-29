@@ -96,12 +96,13 @@ class GeminiClientTests(unittest.TestCase):
         self.assertNotIn("googleSearch", body)
         self.assertNotIn("tools", body)
 
-    def test_output_tokens_cannot_exceed_900(self):
+    def test_output_tokens_cannot_exceed_the_client_ceiling(self):
+        self.assertEqual(MAX_OUTPUT_TOKENS, 4096)
         client, _repo, session, _budget = self._client()
         with self.assertRaises(GeminiPermanentError) as caught:
             client.generate_json(
                 owner_user_id=OWNER, job=JOB, prompt="x",
-                response_schema={"type": "OBJECT"}, max_output_tokens=901,
+                response_schema={"type": "OBJECT"}, max_output_tokens=MAX_OUTPUT_TOKENS + 1,
             )
         self.assertEqual(caught.exception.error_code, "gemini_output_limit_exceeded")
         self.assertEqual(session.calls, [])
@@ -154,7 +155,7 @@ class GeminiClientTests(unittest.TestCase):
             )
         self.assertEqual(caught.exception.error_code, "gemini_transport_error")
         self.assertEqual(len(session.calls), 3)
-        self.assertEqual(sleeps, [8.0, 16.0])
+        self.assertEqual(sleeps, [10.0, 30.0])
         self.assertNotIn("private transport detail", str(caught.exception))
 
     def test_budget_allows_sixteenth_call_and_blocks_seventeenth(self):
