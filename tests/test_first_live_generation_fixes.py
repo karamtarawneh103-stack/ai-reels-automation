@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 from zoneinfo import ZoneInfo
 
 from workers.generators.gemini_client import (
@@ -322,6 +323,31 @@ class WikimediaFallbackAndReportingTests(unittest.TestCase):
         for weather_q in WEATHER_FALLBACK_QUERIES:
             self.assertNotIn(weather_q, searched)
 
+    def test_generate_brand_gradient_background_invokes_ffmpeg_with_brand_color_0D1524(self):
+        captured: list[list[str]] = []
+
+        def fake_run(cmd, **kwargs):
+            captured.append(list(cmd))
+            out_path = Path(cmd[-1])
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_bytes(b"fake-h264-gradient" * 50)
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out = Path(tmpdir) / "bg.mp4"
+            with mock.patch("workers.generators.instagram_reels_generator.shutil.which", return_value="/usr/bin/ffmpeg"):
+                with mock.patch("workers.generators.instagram_reels_generator.subprocess.run", side_effect=fake_run):
+                    result_path = generate_brand_gradient_background(out, duration_seconds=6.5)
+
+            self.assertEqual(Path(result_path), out)
+            self.assertTrue(out.is_file())
+            self.assertEqual(len(captured), 1)
+            cmd_str = " ".join(captured[0])
+            self.assertIn(f"0x{BRAND_BACKGROUND_HEX}", cmd_str)
+            self.assertIn("geq=", cmd_str)
+            self.assertIn("scale=1080:1920", cmd_str)
+            self.assertIn("6.500", cmd_str)
+
     def test_generate_brand_gradient_background_creates_real_vertical_mp4(self):
         if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
             self.skipTest("ffmpeg/ffprobe unavailable")
@@ -447,7 +473,11 @@ class WikimediaFallbackAndReportingTests(unittest.TestCase):
                 gemini_client=gemini_client,
                 trend_radar=FakeTrendRadar([topic]),
             )
-            result = generator.handle(OWNER, claimed)
+            with mock.patch(
+                "workers.generators.instagram_reels_generator.generate_brand_gradient_background",
+                side_effect=_fake_bg_generator,
+            ):
+                result = generator.handle(OWNER, claimed)
 
             self.assertEqual(result["generated_count"], 3)
             self.assertEqual(result["trend_script_count"], 1)
