@@ -345,12 +345,12 @@ class GeminiFallbackModelTests(unittest.TestCase):
         return _FakeBudgetRepo([job]), job
 
     def test_default_fallback_model_when_env_unset_or_empty(self):
-        self.assertEqual(DEFAULT_FALLBACK_MODELS, ("gemini-3.5-flash-lite",))
+        self.assertEqual(DEFAULT_FALLBACK_MODELS, ("gemini-3.8-flash",))
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("GEMINI_FALLBACK_MODELS", None)
-            self.assertEqual(_parse_fallback_models(None, "gemini-3.8-flash"), ("gemini-3.5-flash-lite",))
+            self.assertEqual(_parse_fallback_models(None, "gemini-3.5-flash-lite"), ("gemini-3.8-flash",))
         with mock.patch.dict(os.environ, {"GEMINI_FALLBACK_MODELS": "   "}, clear=False):
-            self.assertEqual(_parse_fallback_models(None, "gemini-3.8-flash"), ("gemini-3.5-flash-lite",))
+            self.assertEqual(_parse_fallback_models(None, "gemini-3.5-flash-lite"), ("gemini-3.8-flash",))
 
         repo, job = self._current_job_repo()
         ok_payload = {"candidates": [{"content": {"parts": [{"text": '{"ok": true}'}]}}]}
@@ -360,6 +360,7 @@ class GeminiFallbackModelTests(unittest.TestCase):
         ])
         sleeps: list[float] = []
         with mock.patch.dict(os.environ, {"GEMINI_FALLBACK_MODELS": ""}, clear=False):
+            os.environ.pop("GEMINI_MODEL", None)
             client = GeminiClient(
                 api_key="test-key",
                 session=session,
@@ -373,14 +374,14 @@ class GeminiFallbackModelTests(unittest.TestCase):
             response_schema={"type": "OBJECT"},
         )
         self.assertEqual(result, {"ok": True})
-        self.assertIn("/models/gemini-3.8-flash:generateContent", session.calls[0]["url"])
-        self.assertIn("/models/gemini-3.5-flash-lite:generateContent", session.calls[1]["url"])
+        self.assertIn("/models/gemini-3.5-flash-lite:generateContent", session.calls[0]["url"])
+        self.assertIn("/models/gemini-3.8-flash:generateContent", session.calls[1]["url"])
 
     def test_fallback_disabled_with_none_case_insensitive(self):
         for raw_val in ("none", "NONE", "  None  "):
             with self.subTest(raw_val=raw_val):
                 with mock.patch.dict(os.environ, {"GEMINI_FALLBACK_MODELS": raw_val}, clear=False):
-                    self.assertEqual(_parse_fallback_models(None, "gemini-3.8-flash"), ())
+                    self.assertEqual(_parse_fallback_models(None, "gemini-3.5-flash-lite"), ())
 
         repo, job = self._current_job_repo()
         ok_payload = {"candidates": [{"content": {"parts": [{"text": '{"ok": true}'}]}}]}
@@ -389,6 +390,7 @@ class GeminiFallbackModelTests(unittest.TestCase):
             _FakeResponse(status_code=200, payload=ok_payload),
         ])
         with mock.patch.dict(os.environ, {"GEMINI_FALLBACK_MODELS": "None"}, clear=False):
+            os.environ.pop("GEMINI_MODEL", None)
             client = GeminiClient(
                 api_key="test-key",
                 session=session,
@@ -401,12 +403,12 @@ class GeminiFallbackModelTests(unittest.TestCase):
             prompt="hello",
             response_schema={"type": "OBJECT"},
         )
-        self.assertIn("/models/gemini-3.8-flash:generateContent", session.calls[0]["url"])
-        self.assertIn("/models/gemini-3.8-flash:generateContent", session.calls[1]["url"])
+        self.assertIn("/models/gemini-3.5-flash-lite:generateContent", session.calls[0]["url"])
+        self.assertIn("/models/gemini-3.5-flash-lite:generateContent", session.calls[1]["url"])
 
     def test_explicit_fallback_models_override_default(self):
         with mock.patch.dict(os.environ, {"GEMINI_FALLBACK_MODELS": "gemini-2.5-flash-lite"}, clear=False):
-            self.assertEqual(_parse_fallback_models(None, "gemini-3.8-flash"), ("gemini-2.5-flash-lite",))
+            self.assertEqual(_parse_fallback_models(None, "gemini-3.5-flash-lite"), ("gemini-2.5-flash-lite",))
 
     def test_runner_main_configures_warning_logging_when_unconfigured(self):
         root_logger = logging.getLogger()
