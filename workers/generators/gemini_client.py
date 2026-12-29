@@ -11,9 +11,24 @@ from zoneinfo import ZoneInfo
 import requests
 
 
-MAX_GEMINI_CALLS_PER_DAY = 4
+# Daily Gemini call budget across both automated generators:
+# - facebook_news_generate: 1 call/run (up to 4 calls/day including retries)
+# - instagram_reels_generate: up to 3 calls/run (1 per trend Reel script, up to 2 runs/day = 6 calls/day)
+# Combined daily cap = 10 calls/day (well within free-tier RPD limits while preventing runaway loops).
+MAX_FACEBOOK_CALLS_PER_ATTEMPT = 1
+MAX_INSTAGRAM_CALLS_PER_ATTEMPT = 3
+MAX_GEMINI_CALLS_PER_DAY = 10
 MAX_OUTPUT_TOKENS = 900
 FACEBOOK_GENERATION_TARGET = "facebook_news_generate"
+INSTAGRAM_GENERATION_TARGET = "instagram_reels_generate"
+ALLOWED_GEMINI_TARGETS = frozenset({
+    FACEBOOK_GENERATION_TARGET,
+    INSTAGRAM_GENERATION_TARGET,
+})
+MAX_CALLS_PER_ATTEMPT: dict[str, int] = {
+    FACEBOOK_GENERATION_TARGET: MAX_FACEBOOK_CALLS_PER_ATTEMPT,
+    INSTAGRAM_GENERATION_TARGET: MAX_INSTAGRAM_CALLS_PER_ATTEMPT,
+}
 _AMMAN = ZoneInfo("Asia/Amman")
 _MODEL_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
 
@@ -51,7 +66,7 @@ def _as_aware_datetime(value: Any) -> datetime | None:
 
 
 class GeminiCallBudget:
-    """Durable daily budget derived from owner-scoped Facebook generation job attempts."""
+    """Durable daily budget derived from owner-scoped Facebook and Instagram generation job attempts."""
 
     def __init__(
         self,
@@ -63,7 +78,7 @@ class GeminiCallBudget:
         self._now_override = now
         self._lock = threading.Lock()
         self._calls_in_process = 0
-        self._reserved_attempts: set[tuple[str, int]] = set()
+        self._reserved_attempt_counts: dict[tuple[str, int], int] = {}
 
     def _now(self) -> datetime:
         value = self._now_override or datetime.now(timezone.utc)
@@ -78,13 +93,15 @@ class GeminiCallBudget:
             attempt = int(job.get("attempts") or 0)
         except (TypeError, ValueError):
             raise GeminiPermanentError("gemini_job_attempt_invalid") from None
-        if target_key != FACEBOOK_GENERATION_TARGET or not job_id or attempt < 1:
+        if target_key not in ALLOWED_GEMINI_TARGETS or not job_id or attempt < 1:
             raise GeminiPermanentError("gemini_budget_job_invalid")
 
         now = self._now()
         attempt_key = (job_id, attempt)
+        max_for_attempt = MAX_CALLS_PER_ATTEMPT[target_key]
         with self._lock:
-            if attempt_key in self._reserved_attempts:
+            used_in_attempt = self._reserved_attempt_counts.get(attempt_key, 0)
+            if used_in_attempt >= max_for_attempt:
                 raise GeminiPermanentError("gemini_duplicate_call_for_attempt")
             if self._calls_in_process >= MAX_GEMINI_CALLS_PER_DAY:
                 raise GeminiPermanentError("gemini_daily_limit_reached")
@@ -94,21 +111,23 @@ class GeminiCallBudget:
             except Exception:
                 raise GeminiTransientError("gemini_budget_unavailable") from None
 
-            durable_attempts = 0
+            durable_calls = 0
             current_attempt_seen = False
             for row in jobs:
                 if not isinstance(row, Mapping):
                     continue
                 if str(row.get("owner_user_id") or owner_user_id) != owner_user_id:
                     continue
-                if row.get("target_key") != FACEBOOK_GENERATION_TARGET:
+                row_target = str(row.get("target_key") or "")
+                if row_target not in ALLOWED_GEMINI_TARGETS:
                     continue
                 try:
                     attempts = max(0, int(row.get("attempts") or 0))
                 except (TypeError, ValueError):
                     raise GeminiPermanentError("gemini_budget_data_invalid") from None
                 row_id = str(row.get("id") or row.get("job_id") or "")
-                if row_id == job_id and attempts >= attempt:
+                is_current_job = row_id == job_id and row_target == target_key
+                if is_current_job and attempts >= attempt:
                     current_attempt_seen = True
                 if attempts == 0:
                     continue
@@ -118,16 +137,19 @@ class GeminiCallBudget:
                 if timestamp is None:
                     raise GeminiPermanentError("gemini_budget_timestamp_invalid")
                 if timestamp.astimezone(_AMMAN).date() == now.date():
-                    durable_attempts += attempts
+                    weight = MAX_CALLS_PER_ATTEMPT[row_target]
+                    if is_current_job:
+                        prior_attempts = max(0, attempts - 1)
+                        durable_calls += prior_attempts * weight + (used_in_attempt + 1)
+                    else:
+                        durable_calls += attempts * weight
 
-            # The current claim must be present in the durable query. A total of
-            # four includes the current fourth call; the fifth claim is blocked.
             if not current_attempt_seen:
                 raise GeminiPermanentError("gemini_budget_current_job_missing")
-            if durable_attempts > MAX_GEMINI_CALLS_PER_DAY:
+            if durable_calls > MAX_GEMINI_CALLS_PER_DAY:
                 raise GeminiPermanentError("gemini_daily_limit_reached")
 
-            self._reserved_attempts.add(attempt_key)
+            self._reserved_attempt_counts[attempt_key] = used_in_attempt + 1
             self._calls_in_process += 1
 
 

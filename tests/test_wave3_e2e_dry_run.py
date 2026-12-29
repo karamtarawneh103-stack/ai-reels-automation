@@ -324,7 +324,7 @@ class Wave3EndToEndDryRunTests(unittest.TestCase):
         self.assertEqual(len(generation_results), 2)
         self.assertTrue(all(item["status"] == "dry_run_completed" for item in generation_results))
         self.assertEqual(len(gemini_session.calls), 1)
-        self.assertEqual(MAX_GEMINI_CALLS_PER_DAY, 4)
+        self.assertEqual(MAX_GEMINI_CALLS_PER_DAY, 10)
         facebook_generation_jobs = [
             row for row in repository.list_publish_jobs(OWNER)
             if row.get("target_key") == "facebook_news_generate"
