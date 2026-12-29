@@ -756,6 +756,13 @@
   font-size: 13px;
 }
 
+/* Hide legacy local draft export/import controls (drafts are server-synced) */
+:root[data-ui="v3"] .sidebar-owner-menu .owner-menu-actions > :not(#logoutSidebarBtn),
+:root[data-ui="v3"] .mobile-owner-actions > :not(button.secondary),
+:root[data-ui="v3"] .owner-menu-title {
+  display: none;
+}
+
 /* Responsive layout at or below 680px */
 @media (max-width: 680px) {
   :root[data-ui="v3"] main.wrap {

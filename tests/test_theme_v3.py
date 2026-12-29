@@ -233,6 +233,23 @@ class TestThemeV3(unittest.TestCase):
         has_login_rule = any("#loginBtn" in header for _, header, _ in _iter_rules(css))
         self.assertTrue(has_login_rule, "theme_v3.css must define a rule for #loginBtn")
 
+    def test_legacy_local_draft_controls_hidden_rules_present(self) -> None:
+        css = _strip_comments(THEME_V3_CSS.read_text(encoding="utf-8"))
+        required_selectors = (
+            ':root[data-ui="v3"] .sidebar-owner-menu .owner-menu-actions > :not(#logoutSidebarBtn)',
+            ':root[data-ui="v3"] .mobile-owner-actions > :not(button.secondary)',
+            ':root[data-ui="v3"] .owner-menu-title',
+        )
+        rules = _iter_rules(css)
+        for target in required_selectors:
+            matched = False
+            for _, header, body in rules:
+                selectors = [re.sub(r"\s+", " ", s.strip()) for s in header.split(",")]
+                if target in selectors and re.search(r"display\s*:\s*none\b", body):
+                    matched = True
+                    break
+            self.assertTrue(matched, f"Missing display: none rule for {target}")
+
 
 if __name__ == "__main__":
     unittest.main()

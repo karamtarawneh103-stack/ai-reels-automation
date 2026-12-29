@@ -9,14 +9,14 @@
     { source: 'queue', target: 'accounts', label: 'الحسابات والإعدادات' },
   ]);
 
-  const ACCOUNTS_GROUP = new Set(['accounts', 'queue', 'settings']);
+  const ACCOUNTS_GROUP = new Set(['accounts', 'settings']);
+  const CALENDAR_GROUP = new Set(['calendar', 'queue']);
 
   function resolveTarget(hashValue) {
-    const raw = String(hashValue || '')
-      .replace(/^#/, '')
-      .trim();
-    const match = raw.match(/(?:^|&)section=([a-zA-Z0-9_-]+)/);
-    return match ? match[1] : raw;
+    const raw = String(hashValue || '');
+    const cleaned = raw.replace(/^#/, '').trim();
+    const match = cleaned.match(/(?:^|&)section=([a-zA-Z0-9_-]+)/);
+    return match ? match[1] : cleaned;
   }
 
   function updatePrimaryNavLabels(doc) {
@@ -45,11 +45,13 @@
   function syncActiveNavGroup(doc, loc) {
     const current = resolveTarget(loc ? loc.hash : '');
     const accountsLink = doc.querySelector('.primary-nav [data-workspace="accounts"]');
-    if (!accountsLink) {
-      return;
+    if (accountsLink) {
+      accountsLink.classList.toggle('is-current-group', ACCOUNTS_GROUP.has(current));
     }
-    const isAccountsGroup = ACCOUNTS_GROUP.has(current);
-    accountsLink.classList.toggle('is-current-group', isAccountsGroup);
+    const calendarLink = doc.querySelector('.primary-nav [data-workspace="calendar"]');
+    if (calendarLink) {
+      calendarLink.classList.toggle('is-current-group', CALENDAR_GROUP.has(current));
+    }
   }
 
   function focusComposer(doc) {
@@ -115,6 +117,8 @@
 
   const api = {
     NAV_ITEMS,
+    ACCOUNTS_GROUP,
+    CALENDAR_GROUP,
     updatePrimaryNavLabels,
     syncActiveNavGroup,
     focusComposer,
