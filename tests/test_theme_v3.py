@@ -192,9 +192,26 @@ class TestThemeV3(unittest.TestCase):
             f"Sidebar layout properties must be inside @media (min-width: 681px) only: {violations}",
         )
 
-    def test_general_button_rule_has_no_display_or_width(self) -> None:
+    def test_no_bare_button_selector_after_root(self) -> None:
         css = _strip_comments(THEME_V3_CSS.read_text(encoding="utf-8"))
-        general_button_re = re.compile(r'^:root\[data-ui="v3"\]\s+button(?::[a-z-]+)?$')
+        bare_button_re = re.compile(r'^:root\[data-ui="v3"\]\s+button(?::[a-z-]+)?$')
+        violations: list[str] = []
+        for _, header, _ in _iter_rules(css):
+            for selector in header.split(","):
+                sel = re.sub(r"\s+", " ", selector.strip())
+                if bare_button_re.match(sel):
+                    violations.append(sel)
+        self.assertEqual(
+            violations,
+            [],
+            f'No rule may use a bare button selector after :root[data-ui="v3"]: {violations}',
+        )
+
+    def test_scoped_general_button_rules_have_no_display_or_width(self) -> None:
+        css = _strip_comments(THEME_V3_CSS.read_text(encoding="utf-8"))
+        scoped_button_re = re.compile(
+            r'^:root\[data-ui="v3"\]\s+(?:\.workspace-section|aside\.app-sidebar)\s+button(?::[a-z-]+)?$'
+        )
         violations: list[str] = []
         for _, header, body in _iter_rules(css):
             props = _parse_property_names(body)
@@ -203,13 +220,18 @@ class TestThemeV3(unittest.TestCase):
                 continue
             for selector in header.split(","):
                 sel = re.sub(r"\s+", " ", selector.strip())
-                if general_button_re.match(sel):
+                if scoped_button_re.match(sel):
                     violations.append(f"{sel} -> {forbidden}")
         self.assertEqual(
             violations,
             [],
-            f"General button rules must not set display or width: {violations}",
+            f"Scoped general button rules must not set display or width: {violations}",
         )
+
+    def test_login_button_rule_present(self) -> None:
+        css = _strip_comments(THEME_V3_CSS.read_text(encoding="utf-8"))
+        has_login_rule = any("#loginBtn" in header for _, header, _ in _iter_rules(css))
+        self.assertTrue(has_login_rule, "theme_v3.css must define a rule for #loginBtn")
 
 
 if __name__ == "__main__":

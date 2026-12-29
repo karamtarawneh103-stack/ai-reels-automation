@@ -97,7 +97,9 @@
 
 /* Keyboard focus ring */
 :root[data-ui="v3"] a:focus-visible,
-:root[data-ui="v3"] button:focus-visible,
+:root[data-ui="v3"] .workspace-section button:focus-visible,
+:root[data-ui="v3"] aside.app-sidebar button:focus-visible,
+:root[data-ui="v3"] #authView button:focus-visible,
 :root[data-ui="v3"] input:focus-visible,
 :root[data-ui="v3"] textarea:focus-visible,
 :root[data-ui="v3"] select:focus-visible,
@@ -105,6 +107,41 @@
 :root[data-ui="v3"] [tabindex]:focus-visible {
   outline: 2px solid var(--v3-gold);
   outline-offset: 2px;
+}
+
+/* Auth screen (#authView) specific controls */
+:root[data-ui="v3"] #loginBtn.auth-submit {
+  background: var(--v3-gold);
+  color: var(--v3-on-gold);
+  border: 1px solid var(--v3-gold);
+  border-radius: var(--v3-radius-control);
+  min-height: 44px;
+  font-family: var(--v3-font-ui);
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: none;
+  transition: border-color var(--v3-duration) ease, transform var(--v3-duration) ease;
+}
+
+:root[data-ui="v3"] #loginBtn.auth-submit:hover {
+  border-color: var(--v3-text);
+}
+
+:root[data-ui="v3"] #forgotPassword.auth-text-button {
+  background: transparent;
+  border: 0;
+  color: var(--v3-muted);
+  font-family: var(--v3-font-ui);
+  font-size: 14px;
+  font-weight: 500;
+  box-shadow: none;
+  text-decoration: none;
+}
+
+:root[data-ui="v3"] #forgotPassword.auth-text-button:hover {
+  background: transparent;
+  color: var(--v3-text);
+  text-decoration: underline;
 }
 
 /* Sidebar visual styling (color, background, border-color, font only — no layout outside desktop media query) */
@@ -353,7 +390,8 @@
   color: var(--v3-text);
 }
 
-:root[data-ui="v3"] button {
+:root[data-ui="v3"] .workspace-section button,
+:root[data-ui="v3"] aside.app-sidebar button {
   min-height: 40px;
   padding: var(--v3-space-2) var(--v3-space-4);
   border: 1px solid var(--v3-line);
@@ -371,6 +409,7 @@
     color var(--v3-duration) ease, transform var(--v3-duration) ease;
 }
 
+:root[data-ui="v3"] #newPostFab,
 :root[data-ui="v3"] .ht-button {
   display: inline-flex;
   align-items: center;
@@ -393,19 +432,22 @@
     color var(--v3-duration) ease, transform var(--v3-duration) ease;
 }
 
-:root[data-ui="v3"] button:hover,
+:root[data-ui="v3"] .workspace-section button:hover,
+:root[data-ui="v3"] aside.app-sidebar button:hover,
 :root[data-ui="v3"] .ht-button:hover {
   background: var(--v3-surface);
   border-color: var(--v3-muted);
 }
 
-:root[data-ui="v3"] button.secondary {
+:root[data-ui="v3"] .workspace-section button.secondary,
+:root[data-ui="v3"] aside.app-sidebar button.secondary {
   background: transparent;
   color: var(--v3-text);
   border: 1px solid var(--v3-line);
 }
 
-:root[data-ui="v3"] button.secondary:hover {
+:root[data-ui="v3"] .workspace-section button.secondary:hover,
+:root[data-ui="v3"] aside.app-sidebar button.secondary:hover {
   background: var(--v3-raised);
   border-color: var(--v3-muted);
 }
@@ -657,7 +699,13 @@
   border-color: var(--v3-muted);
 }
 
+:root[data-ui="v3"] section#dashboard section.home-accounts a.home-platform strong,
+:root[data-ui="v3"] section#dashboard section.home-accounts a.home-platform span {
+  font-size: 13px;
+}
+
 :root[data-ui="v3"] section#dashboard section.home-accounts a.home-platform .home-platform-name {
+  font-size: 14px;
   font-weight: 600;
   color: var(--v3-text);
 }
@@ -671,7 +719,11 @@
 }
 
 :root[data-ui="v3"] section#dashboard section.card.home-upcoming-card a {
+  color: var(--v3-text);
   font-size: 14px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 :root[data-ui="v3"] section#dashboard section.card.home-upcoming-card.home-runtime-card .home-runtime-content {
