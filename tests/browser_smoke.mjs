@@ -330,6 +330,47 @@ async function main() {
           null,
           { timeout: 5_000 },
         );
+        await page.locator('.primary-nav a[data-workspace="calendar"]').click();
+        await page.waitForFunction(
+          () => {
+            const el = document.getElementById('calendar');
+            return window.location.hash === '#calendar' && el && !el.classList.contains('hidden');
+          },
+          null,
+          { timeout: 5_000 },
+        );
+        await page.locator('#scheduleTabs_calendar a[href="#queue"]').click();
+        await page.waitForFunction(
+          () => {
+            const el = document.getElementById('queue');
+            const tab = document.querySelector('#scheduleTabs_queue a[href="#queue"]');
+            return (
+              window.location.hash === '#queue' &&
+              el &&
+              !el.classList.contains('hidden') &&
+              tab &&
+              tab.getAttribute('aria-current') === 'page'
+            );
+          },
+          null,
+          { timeout: 5_000 },
+        );
+        await page.locator('#scheduleTabs_queue a[href="#calendar"]').click();
+        await page.waitForFunction(
+          () => {
+            const el = document.getElementById('calendar');
+            const tab = document.querySelector('#scheduleTabs_calendar a[href="#calendar"]');
+            return (
+              window.location.hash === '#calendar' &&
+              el &&
+              !el.classList.contains('hidden') &&
+              tab &&
+              tab.getAttribute('aria-current') === 'page'
+            );
+          },
+          null,
+          { timeout: 5_000 },
+        );
       }
 
       await page.close();

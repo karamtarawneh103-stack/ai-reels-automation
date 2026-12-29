@@ -1,0 +1,55 @@
+/* HT STUDIO — Schedule & Approvals screen (#calendar / #queue) sub-navigation tabs.
+ * Scoped under :root[data-ui="v3"] using --v3-* design tokens only.
+ */
+:root[data-ui="v3"] .ht-schedule-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--v3-space-2);
+  margin-block-end: var(--v3-space-4);
+  padding-block-end: var(--v3-space-3);
+  border-block-end: 1px solid var(--v3-line);
+}
+
+:root[data-ui="v3"] .ht-schedule-tab {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: var(--v3-space-2) var(--v3-space-4);
+  border: 1px solid var(--v3-line);
+  border-radius: var(--v3-radius-control);
+  background: var(--v3-surface);
+  color: var(--v3-muted);
+  font-family: var(--v3-font-ui);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    border-color var(--v3-duration),
+    background-color var(--v3-duration),
+    color var(--v3-duration);
+}
+
+:root[data-ui="v3"] .ht-schedule-tab:hover,
+:root[data-ui="v3"] .ht-schedule-tab.is-active,
+:root[data-ui="v3"] .ht-schedule-tab[aria-current="page"] {
+  border-color: var(--v3-gold);
+  background: var(--v3-raised);
+  color: var(--v3-text);
+}
+
+:root[data-ui="v3"] .ht-schedule-tab:focus-visible {
+  outline: 2px solid var(--v3-gold);
+  outline-offset: 2px;
+}
+
+@media (max-width: 680px) {
+  :root[data-ui="v3"] .ht-schedule-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  :root[data-ui="v3"] .ht-schedule-tab {
+    justify-content: center;
+    padding-inline: var(--v3-space-2);
+  }
+}

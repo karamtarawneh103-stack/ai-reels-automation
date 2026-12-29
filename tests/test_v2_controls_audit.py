@@ -86,12 +86,14 @@ class TestV2ControlsAudit(unittest.TestCase):
         const win = {{ location: {{ hash: '#queue' }}, listeners: {{}}, addEventListener(e, fn) {{ this.listeners[e] = fn; }} }};
         api.apply(doc, win);
         fabEl = shell.children.find((c) => c.id === 'newPostFab');
-        const queueGroupActive = navLinks[4].classList.contains('is-current-group');
+        const queueCalendarActive = navLinks[3].classList.contains('is-current-group');
+        const queueAccountsActive = navLinks[4].classList.contains('is-current-group');
         fabEl.click();
         process.stdout.write(JSON.stringify({{
           navHrefs: navLinks.map((l) => l.getAttribute('href')),
           navWorkspaces: navLinks.map((l) => l.getAttribute('data-workspace')),
-          queueGroupActive,
+          queueCalendarActive,
+          queueAccountsActive,
           fabHref: fabEl.href,
           hashAfterFabClick: win.location.hash,
           composerFocused: composer.focused,
@@ -100,7 +102,8 @@ class TestV2ControlsAudit(unittest.TestCase):
         data = _run_node(script)
         self.assertEqual(data["navHrefs"], ["#dashboard", "#studio", "#analytics", "#calendar", "#accounts"])
         self.assertEqual(data["navWorkspaces"], ["dashboard", "studio", "analytics", "calendar", "accounts"])
-        self.assertTrue(data["queueGroupActive"])
+        self.assertTrue(data["queueCalendarActive"])
+        self.assertFalse(data["queueAccountsActive"])
         self.assertEqual(data["fabHref"], "#studio")
         self.assertEqual(data["hashAfterFabClick"], "#studio")
         self.assertTrue(data["composerFocused"])
