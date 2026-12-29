@@ -443,8 +443,10 @@ class FacebookTrendIntegrationTests(unittest.TestCase):
                 "execution_mode": "live",
                 "require_approval": True,
                 "timezone": "Asia/Amman",
-                "times_of_day": ["10:00", "16:00"],
-                "days_of_week": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+                "schedule_slots": [
+                    {"local_time": "10:00", "weekdays": list(range(7))},
+                    {"local_time": "16:00", "weekdays": list(range(7))},
+                ],
             }
         ]
 
@@ -635,18 +637,21 @@ class FakeWikimediaClient:
         ]
 
     def download_video(self, candidate, destination):
+        Path(destination).parent.mkdir(parents=True, exist_ok=True)
         Path(destination).write_bytes(b"fake-video-bytes")
         return str(destination)
 
 
 class FakeVoiceGenerator:
     def generate(self, narration, output_path):
+        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
         Path(output_path).write_bytes(b"fake-audio-bytes" * 100)
         return str(output_path)
 
 
 class FakeRenderer:
     def render(self, *, workdir, scenes, clip_paths, voiceover_path, music_path, output_path):
+        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
         Path(output_path).write_bytes(b"fake-mp4-bytes" * 10000)
         return {
             "duration_sec": 24.0,
@@ -722,8 +727,11 @@ class InstagramTrendIntegrationTests(unittest.TestCase):
                 "execution_mode": "live",
                 "require_approval": True,
                 "timezone": "Asia/Amman",
-                "times_of_day": ["12:00", "17:00", "21:00"],
-                "days_of_week": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+                "schedule_slots": [
+                    {"local_time": "12:00", "weekdays": list(range(7))},
+                    {"local_time": "17:00", "weekdays": list(range(7))},
+                    {"local_time": "21:00", "weekdays": list(range(7))},
+                ],
             }
         ]
         repo = FakeGeneratorRepository()
