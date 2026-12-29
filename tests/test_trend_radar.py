@@ -1,25 +1,36 @@
 import inspect
+import json
 import socket
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from unittest import mock
 from zoneinfo import ZoneInfo
 
 from workers.generators.facebook_news_generator import (
+    CONTENT_VOICE_BOUNDARIES,
     FacebookNewsGenerator,
     SarayaArticle,
+    build_facebook_news_prompt,
+    build_facebook_trend_prompt,
+    validate_hashtags,
 )
 from workers.generators.factory import build_generation_handlers
+from workers.generators.gemini_client import GeminiPermanentError
 from workers.generators.instagram_reels_generator import (
     InstagramReelsGenerator,
     ReelArtifactError,
     WikimediaVideoCandidate,
+    build_trend_reel_script_prompt,
+    download_wikimedia_only_scene_videos,
+    generate_reel_artifact,
     validate_trend_reel_script,
 )
 from workers.trends import (
     JORDAN_CITIES,
+    OCCASION_SCORE_BOOST,
+    OCCASIONS_PATH,
     OPEN_METEO_ATTRIBUTION,
     GoogleTrendItem,
     GoogleTrendsClient,
@@ -28,7 +39,10 @@ from workers.trends import (
     TrendEvidence,
     TrendSourceError,
     WeatherSignal,
+    active_occasions,
+    apply_occasion_boost,
     build_radar,
+    load_occasions,
     parse_google_trends_rss,
     parse_weather_signals,
     summarize_radar_topics,
@@ -38,6 +52,13 @@ import workers.trends.weather as weather_module
 
 OWNER = "00000000-0000-4000-8000-000000000001"
 NOW = datetime(2026, 12, 29, 7, 5, tzinfo=ZoneInfo("Asia/Amman"))
+EXPECTED_BOUNDARIES = (
+    "السخرية من الموقف لا من شخص أو جهة أو عشيرة أو منطقة أو دين أو جنسية بالاسم. "
+    "لا معلومة ولا رقم ولا اقتباس غير موجود في الأدلة. "
+    "لا شتائم. "
+    "لا موقف مع أو ضد قرار سياسي أو جهة رسمية. "
+    "لا نصيحة مالية أو قانونية أو طبية."
+)
 
 
 SAMPLE_RSS = """<?xml version="1.0" encoding="UTF-8"?>
@@ -360,7 +381,7 @@ class TrendRadarBuildTests(unittest.TestCase):
             )
         ]
 
-        topics = build_radar(trends, weather_signals)
+        topics = build_radar(trends, weather_signals, today=date(2026, 12, 29))
         self.assertEqual(len(topics), 2)
 
         weather_topic = next(t for t in topics if t.kind == "weather")
@@ -376,6 +397,65 @@ class TrendRadarBuildTests(unittest.TestCase):
         self.assertEqual(len(summary), 2)
         self.assertIn("topic_id", summary[0])
         self.assertIn("sensitive", summary[0])
+
+
+class OccasionsCalendarTests(unittest.TestCase):
+    def test_occasions_json_contains_exact_three_fixed_date_examples(self):
+        raw = json.loads(OCCASIONS_PATH.read_text(encoding="utf-8"))
+        self.assertEqual(len(raw), 3)
+        dates = [(item["start_date"], item["end_date"]) for item in raw]
+        self.assertEqual(dates, [("01-01", "01-01"), ("05-01", "05-01"), ("05-25", "05-25")])
+        for item in raw:
+            self.assertTrue(item["name"])
+            self.assertIsInstance(item["keywords"], list)
+            self.assertTrue(item["keywords"])
+
+    def test_apply_occasion_boost_raises_matching_topic_score_only_on_active_date(self):
+        occasions = load_occasions()
+        self.assertEqual(len(active_occasions(date(2026, 5, 25), occasions)), 1)
+        self.assertEqual(active_occasions(date(2026, 7, 10), occasions), [])
+
+        independence_topic = RadarTopic(
+            topic_id="1111111111111111",
+            query="احتفالات عيد الاستقلال",
+            score=500,
+            approx_traffic=500,
+            kind="news",
+            evidence=(
+                {
+                    "title": "الأردن يحتفل بعيد الاستقلال اليوم",
+                    "snippet": "فعاليات وطنية في مختلف المحافظات.",
+                    "url": "https://www.almamlakatv.com/news/ind",
+                    "source": "قناة المملكة",
+                },
+            ),
+            sensitive=False,
+        )
+        other_topic = RadarTopic(
+            topic_id="2222222222222222",
+            query="أسعار الخضار",
+            score=1000,
+            approx_traffic=1000,
+            kind="news",
+            evidence=(
+                {
+                    "title": "نشرة أسعار الخضار المركزية",
+                    "snippet": "استقرار في أسعار السوق المركزي.",
+                    "url": "https://www.ammonnews.net/article/veg",
+                    "source": "عمون",
+                },
+            ),
+            sensitive=False,
+        )
+
+        boosted = apply_occasion_boost([other_topic, independence_topic], today=date(2026, 5, 25))
+        self.assertEqual(boosted[0].topic_id, independence_topic.topic_id)
+        self.assertEqual(boosted[0].score, 500 + OCCASION_SCORE_BOOST)
+        self.assertEqual(boosted[1].score, 1000)
+
+        unboosted = apply_occasion_boost([other_topic, independence_topic], today=date(2026, 7, 10))
+        self.assertEqual(unboosted[0].topic_id, other_topic.topic_id)
+        self.assertEqual(unboosted[1].score, 500)
 
 
 class FakeGeneratorRepository:
@@ -433,7 +513,7 @@ class FakeSarayaFetcher:
 
 
 class FacebookTrendIntegrationTests(unittest.TestCase):
-    def _schedules(self):
+    def _schedules(self, times=("10:00", "16:00")):
         return [
             {
                 "id": "sched-fb-1",
@@ -444,8 +524,8 @@ class FacebookTrendIntegrationTests(unittest.TestCase):
                 "require_approval": True,
                 "timezone": "Asia/Amman",
                 "schedule_slots": [
-                    {"local_time": "10:00", "weekdays": list(range(7))},
-                    {"local_time": "16:00", "weekdays": list(range(7))},
+                    {"local_time": t, "weekdays": list(range(7))}
+                    for t in times
                 ],
             }
         ]
@@ -500,28 +580,62 @@ class FacebookTrendIntegrationTests(unittest.TestCase):
                 ),
                 sensitive=False,
             ),
+            RadarTopic(
+                topic_id="eeeeeeeeeeeeeeee",
+                query="عطلة المدارس",
+                score=400,
+                approx_traffic=150,
+                kind="news",
+                evidence=(
+                    {
+                        "title": "التربية توضح دوام المدارس خلال المنخفض",
+                        "snippet": "متابعة الحالة الجوية بالتنسيق مع مديريات التربية.",
+                        "url": "https://www.almamlakatv.com/news/schools-1",
+                        "source": "قناة المملكة",
+                    },
+                ),
+                sensitive=False,
+            ),
         ]
 
-    def test_facebook_uses_top_two_non_sensitive_radar_topics_and_allows_evidence_urls(self):
+    def _valid_fb_posts(self, count=2):
+        posts = [
+            {
+                "title": "الأرصاد تحذر من كتلة هوائية باردة غداً",
+                "hook": "كتلة هوائية باردة جاية علينا بكرا",
+                "message": "اليوم وأنا بقرأ نشرة الأرصاد حسيت إنه الصوبة رح ترجع تشتغل بكل قوة، لأنه المملكة على موعد مع كتلة هوائية باردة وأمطار غزيرة وانخفاض واضح بالحرارة. جهزتوا الجاكيت الشتوي ولا لسه؟",
+                "closing_question": "جهزتوا الجاكيت الشتوي ولا لسه؟",
+                "tone": "funny",
+                "style": "خبر بتعليق طريف",
+                "hashtags": ["كتلة_هوائية", "الأردن", "الطقس", "شتاء"],
+                "source_url": "https://www.almamlakatv.com/news/weather-1",
+            },
+            {
+                "title": "الضمان يوضح موعد صرف رواتب التقاعد",
+                "hook": "راتب التقاعد بموعده المعتاد هالشهر",
+                "message": "خبر مريح اليوم من الضمان الاجتماعي، صرف رواتب التقاعد رح يكون بموعده المعتاد بدون أي تأخير للمتقاعدين بكل المحافظات. أول إشي بتعملوه يوم ينزل الراتب شو هو؟",
+                "closing_question": "أول إشي بتعملوه يوم ينزل الراتب شو هو؟",
+                "tone": "funny",
+                "style": "سؤال اليوم عن الترند",
+                "hashtags": ["راتب_التقاعد", "الأردن", "الضمان"],
+                "source_url": "https://www.ammonnews.net/article/pension-1",
+            },
+            {
+                "title": "التربية توضح متابعة دوام المدارس",
+                "hook": "عطلة المدارس بمتابعة مستمرة اليوم",
+                "message": "معلومة سريعة للأهالي: وزارة التربية بتابع الحالة الجوية مع المديريات أولاً بأول بخصوص دوام المدارس خلال المنخفض. هل بتتابعوا القرارات الرسمية من الصبح؟",
+                "closing_question": "هل بتتابعوا القرارات الرسمية من الصبح؟",
+                "tone": "serious",
+                "style": "معلومة مفيدة قصيرة",
+                "hashtags": ["عطلة_المدارس", "الأردن", "التربية"],
+                "source_url": "https://www.almamlakatv.com/news/schools-1",
+            },
+        ]
+        return posts[:count]
+
+    def test_facebook_uses_top_non_sensitive_radar_topics_and_allows_evidence_urls(self):
         repo = FakeGeneratorRepository()
-        gemini = FakeGeminiClient(
-            responses=[
-                {
-                    "posts": [
-                        {
-                            "title": "الأرصاد تحذر من كتلة هوائية باردة غداً",
-                            "message": "توقعت دائرة الأرصاد الجوية تأثر المملكة بكتلة هوائية باردة مصحوبة بأمطار غزيرة وانخفاض واضح في درجات الحرارة في مختلف المناطق الأردنية.\n\nالمصدر: قناة المملكة",
-                            "source_url": "https://www.almamlakatv.com/news/weather-1",
-                        },
-                        {
-                            "title": "الضمان يوضح موعد صرف رواتب التقاعد",
-                            "message": "أعلنت المؤسسة العامة للضمان الاجتماعي أن صرف رواتب التقاعد سيتم في موعده المعتاد دون أي تأخير للمتقاعدين في مختلف المحافظات.\n\nالمصدر: عمون",
-                            "source_url": "https://www.ammonnews.net/article/pension-1",
-                        },
-                    ]
-                }
-            ]
-        )
+        gemini = FakeGeminiClient(responses=[{"posts": self._valid_fb_posts(2)}])
         saraya = FakeSarayaFetcher()
         radar = FakeTrendRadar(topics=self._radar_topics())
 
@@ -537,7 +651,7 @@ class FacebookTrendIntegrationTests(unittest.TestCase):
             "target_key": "facebook_news_generate",
             "attempts": 1,
             "scheduled_for": NOW.astimezone(timezone.utc).isoformat(),
-            "_schedule_rows": self._schedules(),
+            "_schedule_rows": self._schedules(("10:00", "16:00")),
         }
         result = generator.handle(OWNER, job)
 
@@ -545,7 +659,7 @@ class FacebookTrendIntegrationTests(unittest.TestCase):
         self.assertEqual(result["generated_count"], 2)
         self.assertEqual(saraya.calls, 0)
         self.assertEqual(len(repo.saved_drafts), 2)
-        self.assertEqual(len(result["radar_topics"]), 3)
+        self.assertEqual(len(result["radar_topics"]), 4)
         urls = [d["payload"]["variants"]["facebook"]["link_url"] for d in repo.saved_drafts]
         self.assertEqual(
             urls,
@@ -554,6 +668,84 @@ class FacebookTrendIntegrationTests(unittest.TestCase):
                 "https://www.ammonnews.net/article/pension-1",
             ],
         )
+
+    def test_facebook_generates_three_posts_for_three_daily_slots(self):
+        repo = FakeGeneratorRepository()
+        gemini = FakeGeminiClient(responses=[{"posts": self._valid_fb_posts(3)}])
+        saraya = FakeSarayaFetcher()
+        radar = FakeTrendRadar(topics=self._radar_topics())
+
+        generator = FacebookNewsGenerator(
+            repository=repo,
+            gemini_client=gemini,
+            source_fetcher=saraya,
+            trend_radar=radar,
+        )
+        job = {
+            "id": "job-fb-trend-3slots",
+            "owner_user_id": OWNER,
+            "target_key": "facebook_news_generate",
+            "attempts": 1,
+            "scheduled_for": NOW.astimezone(timezone.utc).isoformat(),
+            "_schedule_rows": self._schedules(("09:00", "17:00", "21:00")),
+        }
+        result = generator.handle(OWNER, job)
+        self.assertEqual(result["generated_count"], 3)
+        self.assertEqual(len(repo.saved_drafts), 3)
+        self.assertEqual(
+            [d["payload"]["scheduled_for"] for d in repo.saved_drafts],
+            [
+                "2026-12-29T09:00:00+03:00",
+                "2026-12-29T17:00:00+03:00",
+                "2026-12-29T21:00:00+03:00",
+            ],
+        )
+
+    def test_facebook_rejects_duplicate_style_in_same_run(self):
+        posts = self._valid_fb_posts(2)
+        posts[1]["style"] = posts[0]["style"]
+        repo = FakeGeneratorRepository()
+        gemini = FakeGeminiClient(responses=[{"posts": posts}])
+        generator = FacebookNewsGenerator(
+            repository=repo,
+            gemini_client=gemini,
+            source_fetcher=FakeSarayaFetcher(),
+            trend_radar=FakeTrendRadar(topics=self._radar_topics()),
+        )
+        job = {
+            "id": "job-fb-dup-style",
+            "owner_user_id": OWNER,
+            "target_key": "facebook_news_generate",
+            "attempts": 1,
+            "scheduled_for": NOW.astimezone(timezone.utc).isoformat(),
+            "_schedule_rows": self._schedules(("10:00", "16:00")),
+        }
+        with self.assertRaises(GeminiPermanentError) as caught:
+            generator.handle(OWNER, job)
+        self.assertEqual(caught.exception.error_code, "facebook_style_duplicate")
+
+    def test_facebook_rejects_invalid_tone(self):
+        posts = self._valid_fb_posts(2)
+        posts[0]["tone"] = "sarcastic"
+        repo = FakeGeneratorRepository()
+        gemini = FakeGeminiClient(responses=[{"posts": posts}])
+        generator = FacebookNewsGenerator(
+            repository=repo,
+            gemini_client=gemini,
+            source_fetcher=FakeSarayaFetcher(),
+            trend_radar=FakeTrendRadar(topics=self._radar_topics()),
+        )
+        job = {
+            "id": "job-fb-bad-tone",
+            "owner_user_id": OWNER,
+            "target_key": "facebook_news_generate",
+            "attempts": 1,
+            "scheduled_for": NOW.astimezone(timezone.utc).isoformat(),
+            "_schedule_rows": self._schedules(("10:00", "16:00")),
+        }
+        with self.assertRaises(GeminiPermanentError) as caught:
+            generator.handle(OWNER, job)
+        self.assertEqual(caught.exception.error_code, "facebook_tone_invalid")
 
     def test_facebook_falls_back_to_saraya_when_radar_fails(self):
         repo = FakeGeneratorRepository()
@@ -579,12 +771,22 @@ class FacebookTrendIntegrationTests(unittest.TestCase):
                     "posts": [
                         {
                             "title": "خبر سرايا الأول حول الاقتصاد",
-                            "message": "تفاصيل موجزة عن التطورات الاقتصادية في الأردن وفق ما نشرته وكالة سرايا الإخبارية اليوم لمتابعة المستجدات المحلية في القطاعات الإنتاجية.\n\nالمصدر: سرايا",
+                            "hook": "تطورات اقتصادية جديدة في الأردن اليوم",
+                            "message": "اليوم وأنا بقرأ تفاصيل التطورات الاقتصادية في الأردن حسب وكالة سرايا، الموضوع بيفتح باب تساؤلات كثيرة حول دعم القطاعات الإنتاجية. شو أكثر قطاع بتشوفوا إنه بحاجة دعم؟",
+                            "closing_question": "شو أكثر قطاع بتشوفوا إنه بحاجة دعم؟",
+                            "tone": "funny",
+                            "style": "خبر بتعليق طريف",
+                            "hashtags": ["الاقتصاد_الأردني", "الأردن", "أخبار"],
                             "source_url": "https://www.sarayanews.com/article/1001",
                         },
                         {
                             "title": "خبر سرايا الثاني حول التعليم",
-                            "message": "تفاصيل موجزة حول قرارات التعليم العالي الجديدة في الجامعات الأردنية وفق ما نشرته وكالة سرايا الإخبارية اليوم للفصل الدراسي القادم.\n\nالمصدر: سرايا",
+                            "hook": "قرارات جديدة للتعليم العالي والجامعات",
+                            "message": "معلومة سريعة للطلاب والأهالي: الجامعات الأردنية اعتمدت خططاً أكاديمية جديدة للفصل القادم بهدف تحسين جودة البرامج الجامعية حسب وكالة سرايا. جاهزين للفصل الجديد؟",
+                            "closing_question": "جاهزين للفصل الجديد؟",
+                            "tone": "serious",
+                            "style": "معلومة مفيدة قصيرة",
+                            "hashtags": ["التعليم_العالي", "الأردن", "الجامعات"],
                             "source_url": "https://www.sarayanews.com/article/1002",
                         },
                     ]
@@ -606,7 +808,7 @@ class FacebookTrendIntegrationTests(unittest.TestCase):
             "target_key": "facebook_news_generate",
             "attempts": 1,
             "scheduled_for": NOW.astimezone(timezone.utc).isoformat(),
-            "_schedule_rows": self._schedules(),
+            "_schedule_rows": self._schedules(("10:00", "16:00")),
         }
         result = generator.handle(OWNER, job)
         self.assertEqual(result["source_mode"], "saraya")
@@ -637,21 +839,18 @@ class FakeWikimediaClient:
         ]
 
     def download_video(self, candidate, destination):
-        Path(destination).parent.mkdir(parents=True, exist_ok=True)
         Path(destination).write_bytes(b"fake-video-bytes")
         return str(destination)
 
 
 class FakeVoiceGenerator:
     def generate(self, narration, output_path):
-        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
         Path(output_path).write_bytes(b"fake-audio-bytes" * 100)
         return str(output_path)
 
 
 class FakeRenderer:
     def render(self, *, workdir, scenes, clip_paths, voiceover_path, music_path, output_path):
-        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
         Path(output_path).write_bytes(b"fake-mp4-bytes" * 10000)
         return {
             "duration_sec": 24.0,
@@ -664,26 +863,28 @@ class FakeRenderer:
 
 
 class InstagramTrendIntegrationTests(unittest.TestCase):
-    def _valid_tashkeel_narration(self):
+    def _colloquial_narration_without_full_tashkeel(self):
         return (
-            "أَعْلَنَتْ دَائِرَةُ الْأَرْصَادِ الْجَوِّيَّةِ فِي الْأُرْدُنِّ تَأَثُّرَ الْمَمْلَكَةِ بِكُتْلَةٍ هَوَائِيَّةٍ بَارِدَةٍ "
-            "تُؤَدِّي إِلَى انْخِفَاضٍ مَلْمُوسٍ عَلَى دَرَجَاتِ الْحَرَارَةِ وَهُطُولِ أَمْطَارٍ غَزِيرَةٍ فِي مُعْظَمِ الْمَنَاطِقِ. "
-            "وَدَعَا الدِّفَاعُ الْمَدَنِيُّ الْمُوَاطِنِينَ إِلَى الِابْتِعَادِ عَنْ مَجَارِي السُّيُولِ وَالْأَوْدِيَةِ وَمُتَابَعَةِ النَّشَرَاتِ الرَّسْمِيَّةِ "
-            "أَوَّلًا بِأَوَّلٍ لِضَمَانِ السَّلَامَةِ الْعَامَّةِ خِلَالَ سَاعَاتِ الْمُنْخَفَضِ الْجَوِّيِّ الْمُقْبِلَةِ فِي جَمِيعِ الْمُحَافَظَاتِ بِشَكْلٍ مُسْتَمِرٍّ."
+            "كتلة هوائية باردة جاية علينا بكرا بالأردن، وأنا أول ما قرأت نشرة الأرصاد حسيت إنه الصوبة رح ترجع تشتغل من أول وجديد. "
+            "الدائرة حذرت من انخفاض واضح بدرجات الحرارة وأمطار غزيرة بمعظم المناطق، والدفاع المدني نبه نبتعد عن مجاري السيول والأودية. "
+            "يعني بكرا الجو مش جو مشاوير، جو شاي وميرمية بالبيت. إنتوا جاهزين للبرد ولا لسه بالملابس الخفيفة؟"
         )
 
     def _valid_script_response(self):
         return {
             "topic": "كتلة هوائية باردة تؤثر على الأردن",
-            "narration": self._valid_tashkeel_narration(),
-            "caption": "الأرصاد الجوية توضح تفاصيل الكتلة الهوائية الباردة وتحذيرات الدفاع المدني للمواطنين.\n\nالمصدر: قناة المملكة",
-            "hashtags": ["الأردن", "الطقس", "عمان", "طقس_الأردن"],
+            "tone": "funny",
+            "hook": "كتلة هوائية باردة جاية علينا بكرا",
+            "closing_question": "إنتوا جاهزين للبرد ولا لسه بالملابس الخفيفة؟",
+            "narration": self._colloquial_narration_without_full_tashkeel(),
+            "caption": "الأرصاد حذرت من كتلة هوائية باردة وأمطار غزيرة على معظم المناطق.\nإنتوا جاهزين للبرد ولا لسه بالملابس الخفيفة؟\nالمصدر: قناة المملكة",
+            "hashtags": ["كتلة_هوائية", "الأردن", "الطقس", "عمان", "طقس_الأردن"],
             "scenes": [
-                {"heading": "كتلة هوائية باردة", "body": "الأرصاد الجوية تتوقع انخفاضاً ملموساً في درجات الحرارة.", "search_query": "rainy city street clouds"},
+                {"heading": "كتلة هوائية باردة جاية علينا بكرا", "body": "الأرصاد الجوية تتوقع انخفاضاً ملموساً في درجات الحرارة.", "search_query": "rainy city street clouds"},
                 {"heading": "أمطار غزيرة مرتقبة", "body": "هطول أمطار متوقعة في معظم محافظات المملكة.", "search_query": "heavy rain clouds sky"},
                 {"heading": "تحذيرات الدفاع المدني", "body": "دعوات رسمية للابتعاد عن مجاري السيول والأودية.", "search_query": "storm clouds mountain road"},
                 {"heading": "متابعة النشرات الرسمية", "body": "الجهات المختصة توصي بمتابعة تحديثات الطقس باستمرار.", "search_query": "weather forecast clouds timelapse"},
-                {"heading": "السلامة العامة أولاً", "body": "الالتزام بالإرشادات الرسمية يحد من مخاطر الطقس.", "search_query": "amman jordan skyline clouds"},
+                {"heading": "جو شاي بالبيت", "body": "الالتزام بالإرشادات الرسمية يحد من مخاطر الطقس.", "search_query": "amman jordan skyline clouds"},
             ],
         }
 
@@ -705,17 +906,128 @@ class InstagramTrendIntegrationTests(unittest.TestCase):
             sensitive=False,
         )
 
-    def test_validate_trend_reel_script_accepts_valid_and_rejects_ungrounded_numbers(self):
+    def test_prompts_contain_fixed_boundaries_verbatim(self):
+        topic = self._topic()
+        reel_prompt = build_trend_reel_script_prompt(topic)
+        fb_trend_prompt = build_facebook_trend_prompt([topic])
+        fb_news_prompt = build_facebook_news_prompt(
+            [
+                SarayaArticle(
+                    title="خبر تجريبي",
+                    url="https://www.sarayanews.com/article/1",
+                    summary="ملخص",
+                    body="تفاصيل " * 20,
+                )
+            ]
+        )
+        self.assertEqual(CONTENT_VOICE_BOUNDARIES, EXPECTED_BOUNDARIES)
+        for prompt in (reel_prompt, fb_trend_prompt, fb_news_prompt):
+            self.assertIn(EXPECTED_BOUNDARIES, prompt)
+            self.assertNotIn("محايد تماماً", prompt)
+            self.assertNotIn("لا رأي", prompt)
+
+    def test_validate_trend_reel_script_accepts_colloquial_without_tashkeel_and_rejects_bad_fields(self):
         topic = self._topic()
         valid = validate_trend_reel_script(self._valid_script_response(), topic)
         self.assertEqual(len(valid["scenes"]), 5)
+        self.assertEqual(valid["tone"], "funny")
+        self.assertEqual(valid["hook"], valid["scenes"][0]["heading"])
         self.assertTrue(valid["caption"].endswith("المصدر: قناة المملكة"))
 
-        bad = self._valid_script_response()
-        bad["scenes"][0]["body"] = "الأرصاد تتوقع هطول 95 ملم في العاصمة."
-        with self.assertRaises(ReelArtifactError) as caught:
-            validate_trend_reel_script(bad, topic)
-        self.assertEqual(caught.exception.error_code, "trend_script_ungrounded_numbers")
+        # Reject invalid tone (only funny / serious allowed)
+        bad_tone = self._valid_script_response()
+        bad_tone["tone"] = "neutral"
+        with self.assertRaises(ReelArtifactError) as caught_tone:
+            validate_trend_reel_script(bad_tone, topic)
+        self.assertEqual(caught_tone.exception.error_code, "trend_script_tone_invalid")
+
+        # Reject ungrounded numbers
+        bad_num = self._valid_script_response()
+        bad_num["scenes"][0]["body"] = "الأرصاد تتوقع هطول 95 ملم في العاصمة."
+        with self.assertRaises(ReelArtifactError) as caught_num:
+            validate_trend_reel_script(bad_num, topic)
+        self.assertEqual(caught_num.exception.error_code, "trend_script_ungrounded_numbers")
+
+        # Reject hook > 8 words
+        bad_hook = self._valid_script_response()
+        long_hook = "كلمة واحد اثنين ثلاثة أربعة خمسة ستة سبعة ثمانية تسعة"
+        bad_hook["hook"] = long_hook
+        bad_hook["scenes"][0]["heading"] = long_hook
+        with self.assertRaises(ReelArtifactError) as caught_hook:
+            validate_trend_reel_script(bad_hook, topic)
+        self.assertEqual(caught_hook.exception.error_code, "trend_script_hook_invalid")
+
+        # Reject hook != scenes[0].heading
+        mismatch_hook = self._valid_script_response()
+        mismatch_hook["scenes"][0]["heading"] = "عنوان مختلف تماماً"
+        with self.assertRaises(ReelArtifactError) as caught_mismatch:
+            validate_trend_reel_script(mismatch_hook, topic)
+        self.assertEqual(caught_mismatch.exception.error_code, "trend_script_hook_scene_mismatch")
+
+    def test_colloquial_trend_script_without_full_tashkeel_passes_generate_reel_artifact(self):
+        topic = self._topic()
+        trend_script = validate_trend_reel_script(self._valid_script_response(), topic)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            video_assets = download_wikimedia_only_scene_videos(
+                trend_script["scenes"],
+                tmpdir,
+                FakeWikimediaClient(),
+            )
+            artifact = generate_reel_artifact(
+                workdir=tmpdir,
+                script=trend_script,
+                video_assets=video_assets,
+                voice_generator=FakeVoiceGenerator(),
+                renderer=FakeRenderer(),
+            )
+            self.assertEqual(artifact["script_id"], trend_script["script_id"])
+            self.assertTrue(Path(artifact["video_path"]).is_file())
+
+        # Non-trend (offline bank) script without full tashkeel still fails at 0.55 threshold
+        offline_no_tashkeel = dict(trend_script)
+        offline_no_tashkeel["script_id"] = "offline-test-01"
+        with tempfile.TemporaryDirectory() as tmpdir:
+            video_assets = download_wikimedia_only_scene_videos(
+                offline_no_tashkeel["scenes"],
+                tmpdir,
+                FakeWikimediaClient(),
+            )
+            with self.assertRaises(ReelArtifactError) as caught:
+                generate_reel_artifact(
+                    workdir=tmpdir,
+                    script=offline_no_tashkeel,
+                    video_assets=video_assets,
+                    voice_generator=FakeVoiceGenerator(),
+                    renderer=FakeRenderer(),
+                )
+            self.assertEqual(caught.exception.error_code, "reel_arabic_tashkeel_insufficient")
+
+    def test_hashtags_validation_max_five_no_duplicates_no_spaces(self):
+        # Valid 5 hashtags
+        cleaned = validate_hashtags(["كتلة_هوائية", "الأردن", "الطقس", "عمان", "شتاء"])
+        self.assertEqual(len(cleaned), 5)
+
+        # > 5 rejected
+        with self.assertRaises(GeminiPermanentError) as c1:
+            validate_hashtags(["أ", "ب", "ج", "د", "هـ", "و"])
+        self.assertEqual(c1.exception.error_code, "facebook_hashtags_too_many")
+
+        # Duplicate rejected
+        with self.assertRaises(GeminiPermanentError) as c2:
+            validate_hashtags(["الأردن", "الاردن"])
+        self.assertEqual(c2.exception.error_code, "facebook_hashtags_duplicate")
+
+        # Whitespace inside tag rejected
+        with self.assertRaises(GeminiPermanentError) as c3:
+            validate_hashtags(["كتلة هوائية", "الأردن"])
+        self.assertEqual(c3.exception.error_code, "facebook_hashtags_whitespace")
+
+        # Instagram validator rejects > 5 hashtags as well
+        bad_ig = self._valid_script_response()
+        bad_ig["hashtags"] = ["كتلة_هوائية", "الأردن", "الطقس", "عمان", "شتاء", "أمطار"]
+        with self.assertRaises(ReelArtifactError) as c4:
+            validate_trend_reel_script(bad_ig, self._topic())
+        self.assertEqual(c4.exception.error_code, "trend_script_hashtags_too_many")
 
     def test_instagram_uses_trend_script_and_fills_shortfall_from_offline_bank(self):
         schedules = [
