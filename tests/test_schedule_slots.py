@@ -60,16 +60,50 @@ class PublicationScheduleTests(unittest.TestCase):
             next_publication_times([row(enabled=False)], OWNER, "facebook_news_publish", after, 2)
         self.assertEqual(caught.exception.error_code, "publication_schedule_disabled")
 
-    def test_live_or_unapproved_schedule_is_rejected(self):
+    def test_live_schedule_with_require_approval_returns_times(self):
+        after = datetime(2026, 12, 19, 7, 0, tzinfo=AMMAN)
+        result = next_publication_times(
+            [row(execution_mode="live", require_approval=True, times=["10:30", "13:45", "18:20"])],
+            OWNER,
+            "facebook_news_publish",
+            after,
+            2,
+        )
+        self.assertEqual(
+            [item.isoformat() for item in result],
+            ["2026-12-19T10:30:00+03:00", "2026-12-19T13:45:00+03:00"],
+        )
+
+    def test_unapproved_schedule_is_rejected(self):
         after = datetime(2026, 12, 19, 7, 0, tzinfo=AMMAN)
         for unsafe in (
-            row(execution_mode="live"),
-            row(require_approval=False),
-            row(timezone_name="UTC"),
+            row(execution_mode="dry_run", require_approval=False),
+            row(execution_mode="live", require_approval=False),
         ):
             with self.subTest(unsafe=unsafe):
-                with self.assertRaises(PublicationScheduleError):
+                with self.assertRaises(PublicationScheduleError) as caught:
                     next_publication_times([unsafe], OWNER, "facebook_news_publish", after, 2)
+                self.assertEqual(caught.exception.error_code, "publication_schedule_unsafe")
+
+    def test_unknown_execution_mode_is_rejected(self):
+        after = datetime(2026, 12, 19, 7, 0, tzinfo=AMMAN)
+        for mode in ("auto", "staging", "", None):
+            with self.subTest(execution_mode=mode):
+                with self.assertRaises(PublicationScheduleError) as caught:
+                    next_publication_times(
+                        [row(execution_mode=mode, require_approval=True)],
+                        OWNER,
+                        "facebook_news_publish",
+                        after,
+                        2,
+                    )
+                self.assertEqual(caught.exception.error_code, "publication_schedule_unsafe")
+
+    def test_non_amman_timezone_is_rejected(self):
+        after = datetime(2026, 12, 19, 7, 0, tzinfo=AMMAN)
+        with self.assertRaises(PublicationScheduleError) as caught:
+            next_publication_times([row(timezone_name="UTC")], OWNER, "facebook_news_publish", after, 2)
+        self.assertEqual(caught.exception.error_code, "publication_schedule_timezone_invalid")
 
     def test_weekday_rules_and_next_day_are_respected(self):
         after = datetime(2026, 12, 19, 20, 0, tzinfo=AMMAN)  # Saturday
