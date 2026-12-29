@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import math
 import os
@@ -27,6 +28,7 @@ from workers.generators.facebook_news_generator import (
     MAX_HASHTAGS,
     validate_hashtags,
 )
+from workers.generators.gemini_client import MAX_INSTAGRAM_CALLS_PER_ATTEMPT
 from workers.generators.offline_reel_scripts import (
     normalize_arabic_text,
     script_fingerprint,
@@ -47,16 +49,36 @@ _MAX_VIDEO_BYTES = 30 * 1024 * 1024
 _ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".webm", ".ogv"}
 _ALLOWED_VIDEO_MIMES = {"video/mp4", "video/webm", "video/ogg"}
 DEFAULT_ARABIC_TTS_VOICE = "ar-JO-TaimNeural"
+INSTAGRAM_MAX_OUTPUT_TOKENS = 2048
+_ARABIC_TASHKEEL_RE = re.compile(r"[\u064B-\u065F\u0670\u06D6-\u06ED]")
 WEATHER_FALLBACK_QUERIES: tuple[str, ...] = (
     "rain clouds",
     "snow city",
     "winter street",
+    "storm clouds",
+    "rain street",
+    "wind trees",
+    "fog road",
+    "thunderstorm",
+    "umbrella rain",
+    "winter mountains",
 )
 GENERAL_FALLBACK_QUERIES: tuple[str, ...] = (
+    "Amman",
+    "Amman street",
+    "Jordan city",
+    "Amman traffic",
+    "Jordan landscape",
     "city street",
     "people walking",
     "office work",
+    "coffee shop",
+    "market street",
 )
+
+
+def strip_arabic_tashkeel(value: Any) -> str:
+    return _ARABIC_TASHKEEL_RE.sub("", str(value or ""))
 BRAND_BACKGROUND_HEX = "0D1524"
 DEFAULT_FALLBACK_SCENE_DURATION_SEC = 8.0
 
@@ -344,6 +366,8 @@ def _scene_fallback_queries(
     original_query: str,
     *,
     topic_kind: str | None = None,
+    rotation_seed: str | None = None,
+    scene_index: int = 0,
 ) -> list[tuple[str, str]]:
     cleaned = " ".join(original_query.split()).strip()
     steps: list[tuple[str, str]] = [("original", cleaned)]
@@ -356,8 +380,32 @@ def _scene_fallback_queries(
             steps.append(("first_two_words", short_query))
             seen.add(short_query.lower())
 
+    keyword_candidates: list[tuple[int, str]] = []
+    for idx, raw_word in enumerate(words):
+        word = re.sub(r"^[^A-Za-z0-9]+|[^A-Za-z0-9]+$", "", raw_word)
+        if len(word) >= 4:
+            keyword_candidates.append((idx, word))
+    keyword_candidates.sort(key=lambda item: (-len(item[1]), item[0]))
+    added_keywords = 0
+    for _idx, keyword in keyword_candidates:
+        if added_keywords >= 2:
+            break
+        if keyword.lower() not in seen:
+            steps.append(("single_keyword", keyword))
+            seen.add(keyword.lower())
+            added_keywords += 1
+
     generic_pool = WEATHER_FALLBACK_QUERIES if _is_weather_topic(topic_kind) else GENERAL_FALLBACK_QUERIES
-    for generic in generic_pool:
+    if generic_pool:
+        if rotation_seed:
+            digest = hashlib.sha256(f"{rotation_seed}:{scene_index}".encode("utf-8")).digest()
+            offset = int.from_bytes(digest[:4], "big") % len(generic_pool)
+        else:
+            offset = scene_index % len(generic_pool)
+        rotated_pool = generic_pool[offset:] + generic_pool[:offset]
+    else:
+        rotated_pool = ()
+    for generic in rotated_pool:
         if generic.lower() not in seen:
             steps.append(("generic_query", generic))
             seen.add(generic.lower())
@@ -414,6 +462,8 @@ def download_wikimedia_only_scene_videos(
     topic_kind: str | None = None,
     scene_duration_sec: float = DEFAULT_FALLBACK_SCENE_DURATION_SEC,
     background_generator: Any | None = None,
+    job_id: str | None = None,
+    reel_index: int = 0,
 ) -> list[WikimediaVideoAsset]:
     if len(scenes) != 5:
         raise ReelArtifactError("reel_scene_count_invalid")
@@ -432,7 +482,13 @@ def download_wikimedia_only_scene_videos(
         selected_asset: WikimediaVideoAsset | None = None
         last_wikimedia_error: str | None = None
         eligible_candidate_count = 0
-        for fallback_type, search_text in _scene_fallback_queries(query, topic_kind=topic_kind):
+        seed = f"{job_id}:{reel_index}" if job_id else None
+        for fallback_type, search_text in _scene_fallback_queries(
+            query,
+            topic_kind=topic_kind,
+            rotation_seed=seed,
+            scene_index=index,
+        ):
             try:
                 candidates = client.search_videos(search_text, limit=_WIKIMEDIA_SEARCH_LIMIT)
             except WikimediaError as error:
@@ -837,12 +893,12 @@ def build_trend_reel_script_prompt(topic: RadarTopic) -> str:
         f"الحدود الثابتة الإلزامية: {CONTENT_VOICE_BOUNDARIES} "
         "القيود الإلزامية: "
         "1) حقل hook: جملة أولى حتى 8 كلمات تسمّي الترند، وتكون هي نفسها عنوان المشهد الأول (scenes[0].heading). "
-        "2) حقل narration: طوله بين 45 و75 كلمة، بتشكيل للكلمات الملتبسة فقط بلا حد أدنى للتشكيل، وينتهي بحقل closing_question. "
+        "2) حقل narration: طوله بين 45 و75 كلمة، إذا كان tone يساوي funny فاكتب بلا تشكيل نهائياً، وإذا كان tone يساوي serious فاكتب بتشكيل للكلمات الملتبسة فقط بلا حد أدنى للتشكيل، وينتهي بحقل closing_question. "
         "3) حقل closing_question: سؤال قصير للمتابعين يوضع في آخر narration وفي آخر caption مباشرة قبل سطر المصدر. "
         f"4) حقل caption: ينتهي بـ closing_question ثم حرفياً بالعبارة: «المصدر: {primary_source}». "
-        "5) حقل hashtags: خمسة وسوم على الأكثر بلا مسافات وبلا تكرار؛ أولها عبارة الترند نفسها بشرطات سفلية، ثم وسم محلي واحد هو الأردن، ثم وسوم الموضوع. "
+        "5) حقل hashtags: خمسة وسوم على الأكثر بلا مسافات وبلا تكرار؛ الوسم الأول اسم الموضوع في كلمة إلى ثلاث كلمات، ثم وسم محلي واحد هو الأردن، ثم وسوم الموضوع. "
         "6) حقل scenes يضم 5 مشاهد بالضبط: المشهد الأول عنوانه heading مطابق لـ hook، والمشاهد 2 إلى 5 عنوانها عربي لا يتجاوز 5 كلمات، "
-        "وكل مشهد فيه body عربي لا يتجاوز 14 كلمة، وsearch_query بالإنجليزية فقط (2 إلى 6 كلمات) للبحث عن فيديو خلفي مناسب. "
+        "وكل مشهد فيه body عربي لا يتجاوز 14 كلمة، وsearch_query بالإنجليزية فقط من 1 إلى 3 كلمات تصف شيئاً أو مشهداً ملموساً قابلاً للتصوير (مثل old man walking أو office desk أو rain street) لا مفاهيم مجردة. "
         "أعد JSON فقط وفق المخطط المطلوب.\n"
         f"TREND_TOPIC={payload}"
     )
@@ -957,6 +1013,20 @@ def validate_trend_reel_script(raw: Mapping[str, Any], topic: RadarTopic) -> dic
     if not used_numbers.issubset(allowed_numbers):
         raise ReelArtifactError("trend_script_ungrounded_numbers")
 
+    if tone == "funny":
+        hook = strip_arabic_tashkeel(hook)
+        narration = strip_arabic_tashkeel(narration)
+        caption = strip_arabic_tashkeel(caption)
+        hashtags = [strip_arabic_tashkeel(tag) for tag in hashtags]
+        scenes = [
+            {
+                "heading": strip_arabic_tashkeel(scene["heading"]),
+                "body": strip_arabic_tashkeel(scene["body"]),
+                "search_query": scene["search_query"],
+            }
+            for scene in scenes
+        ]
+
     return {
         "script_id": f"trend-{topic.topic_id}",
         "category": "trend_weather" if topic.kind == "weather" else "trend_news",
@@ -1037,7 +1107,12 @@ def generate_reel_artifact(
     output_path = root / "final_reel.mp4"
     script_path.write_text(json.dumps(dict(script), ensure_ascii=False, indent=2), encoding="utf-8")
     caption_path.write_text(str(script.get("caption") or ""), encoding="utf-8")
-    voice_generator.generate(narration, voiceover_path)
+    tts_narration = (
+        strip_arabic_tashkeel(narration)
+        if is_trend_script and str(script.get("tone") or "").strip() == "funny"
+        else narration
+    )
+    voice_generator.generate(tts_narration, voiceover_path)
     create_original_music(music_path, duration_seconds=70)
     render_info = renderer.render(
         workdir=root,
@@ -1248,48 +1323,57 @@ class InstagramReelsGenerator:
         drafts: list[dict[str, Any]],
         *,
         max_scripts: int = 3,
-    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str | None]:
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str | None, list[str]]:
         if self._trend_radar is None or self._gemini is None:
-            return [], [], "trend_radar_unconfigured"
+            return [], [], "trend_radar_unconfigured", ["trend_radar_unconfigured"]
         try:
             topics = self._trend_radar.fetch_topics()
         except Exception as error:
-            return [], [], self._safe_error_code(error, "trend_radar_fetch_failed")
+            code = self._safe_error_code(error, "trend_radar_fetch_failed")
+            return [], [], code, [code]
 
         radar_summary = summarize_radar_topics(topics, limit=5)
         scripts: list[dict[str, Any]] = []
-        last_error_code: str | None = None
+        error_codes: list[str] = []
         eligible_count = 0
+        calls_made = 0
         for topic in topics:
             if len(scripts) >= max_scripts:
+                break
+            if calls_made >= MAX_INSTAGRAM_CALLS_PER_ATTEMPT:
                 break
             if topic.sensitive or not topic.evidence:
                 continue
             if _topic_is_used(topic, history, drafts):
                 continue
             eligible_count += 1
+            calls_made += 1
             try:
                 raw = self._gemini.generate_json(
                     owner_user_id=owner_user_id,
                     job=job,
                     prompt=build_trend_reel_script_prompt(topic),
                     response_schema=TREND_REEL_SCRIPT_SCHEMA,
-                    max_output_tokens=900,
+                    max_output_tokens=INSTAGRAM_MAX_OUTPUT_TOKENS,
                 )
                 validated = validate_trend_reel_script(raw, topic)
                 scripts.append(validated)
             except Exception as error:
-                last_error_code = self._safe_error_code(error, "trend_script_generation_failed")
+                code = self._safe_error_code(error, "trend_script_generation_failed")
+                if code not in error_codes and len(error_codes) < 5:
+                    error_codes.append(code)
                 continue
         trend_error_code: str | None = None
         if len(scripts) < max_scripts:
-            if last_error_code:
-                trend_error_code = last_error_code
+            if error_codes:
+                trend_error_code = error_codes[0]
             elif eligible_count < max_scripts:
                 trend_error_code = "trend_radar_insufficient_topics"
+                error_codes.append(trend_error_code)
             else:
                 trend_error_code = "trend_scripts_insufficient"
-        return scripts, radar_summary, trend_error_code
+                error_codes.append(trend_error_code)
+        return scripts, radar_summary, trend_error_code, error_codes[:5]
 
     def handle(self, owner_user_id: str, job: Mapping[str, Any]) -> dict[str, Any]:
         try:
@@ -1324,7 +1408,7 @@ class InstagramReelsGenerator:
         )
         history = self._repository.list_content_history(owner_user_id, limit=500)
 
-        trend_scripts, radar_summary, trend_error_code = self._generate_trend_scripts(
+        trend_scripts, radar_summary, trend_error_code, trend_error_codes = self._generate_trend_scripts(
             owner_user_id, job, history, drafts, max_scripts=3
         )
         scripts: list[dict[str, Any]] = list(trend_scripts)
@@ -1350,6 +1434,8 @@ class InstagramReelsGenerator:
                 self._wikimedia,
                 used_download_urls=used_wikimedia_urls,
                 topic_kind=str(script.get("category") or ""),
+                job_id=job_id,
+                reel_index=index,
             )
             artifact = generate_reel_artifact(
                 workdir=workdir,
@@ -1457,6 +1543,8 @@ class InstagramReelsGenerator:
             response["radar_topics"] = radar_summary
         if trend_error_code and len(trend_scripts) < 3:
             response["trend_error_code"] = trend_error_code
+        if trend_error_codes and len(trend_scripts) < 3:
+            response["trend_error_codes"] = trend_error_codes[:5]
         return response
 
 

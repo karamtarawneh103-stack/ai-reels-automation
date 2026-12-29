@@ -6,6 +6,56 @@ import unicodedata
 from typing import Any, Mapping
 
 
+_ARABIC_TASHKEEL_RE = re.compile(r"[\u064B-\u065F\u0670\u06D6-\u06ED]")
+
+
+def strip_arabic_tashkeel(value: Any) -> str:
+    return _ARABIC_TASHKEEL_RE.sub("", str(value or ""))
+
+
+def _split_narration_for_scenes(
+    narration: str,
+    *,
+    count: int = 5,
+    max_words: int = 14,
+) -> list[str]:
+    cleaned = strip_arabic_tashkeel(narration)
+    words = cleaned.split()
+    if not words:
+        return [""] * count
+    base, rem = divmod(len(words), count)
+    parts: list[str] = []
+    cursor = 0
+    for idx in range(count):
+        size = base + (1 if idx < rem else 0)
+        if size == 0:
+            chunk = words[min(cursor, len(words) - 1) : min(cursor, len(words) - 1) + 1]
+        else:
+            chunk = words[cursor : cursor + size]
+            cursor += size
+        parts.append(" ".join(chunk[:max_words]))
+    return parts
+
+
+def _localize_offline_script(script: Mapping[str, Any]) -> dict[str, Any]:
+    topic = str(script.get("topic") or "").strip()
+    narration = str(script.get("narration") or "")
+    raw_scenes = list(script.get("scenes") or [])
+    body_slices = _split_narration_for_scenes(
+        narration, count=max(1, len(raw_scenes)), max_words=14
+    )
+    localized_scenes: list[dict[str, str]] = []
+    for idx, scene in enumerate(raw_scenes):
+        localized_scenes.append({
+            "heading": topic,
+            "body": body_slices[idx],
+            "search_query": str(scene.get("search_query") or ""),
+        })
+    result = dict(script)
+    result["scenes"] = localized_scenes
+    return result
+
+
 def normalize_arabic_text(value: Any) -> str:
     text = unicodedata.normalize("NFKC", str(value or ""))
     text = re.sub(r"[\u064B-\u065F\u0670\u0640]", "", text)
@@ -481,6 +531,10 @@ _EXTRA_SCRIPT_ROWS: tuple[dict[str, Any], ...] = (
 )
 
 
-OFFLINE_SCRIPT_BANK = OFFLINE_SCRIPT_BANK + tuple(
-    _build_extra_script(row) for row in _EXTRA_SCRIPT_ROWS
+OFFLINE_SCRIPT_BANK = tuple(
+    _localize_offline_script(item)
+    for item in (
+        OFFLINE_SCRIPT_BANK
+        + tuple(_build_extra_script(row) for row in _EXTRA_SCRIPT_ROWS)
+    )
 )
