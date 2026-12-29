@@ -76,6 +76,7 @@ class GeminiClientTests(unittest.TestCase):
             model="gemini-3.8-flash",
             session=session,
             budget=budget,
+            sleep=lambda _s: None,
         )
         return client, repository, session, budget
 
@@ -105,16 +106,16 @@ class GeminiClientTests(unittest.TestCase):
         self.assertEqual(caught.exception.error_code, "gemini_output_limit_exceeded")
         self.assertEqual(session.calls, [])
 
-    def test_http_429_is_permanent_and_never_retried(self):
+    def test_http_429_retries_up_to_three_times_and_fails_retryably(self):
         client, _repo, session, _budget = self._client(FakeResponse(429, {}))
-        with self.assertRaises(GeminiPermanentError) as caught:
+        with self.assertRaises(GeminiTransientError) as caught:
             client.generate_json(
                 owner_user_id=OWNER, job=JOB, prompt="x",
                 response_schema={"type": "OBJECT"},
             )
         self.assertEqual(caught.exception.error_code, "gemini_quota_exceeded")
-        self.assertFalse(caught.exception.retryable)
-        self.assertEqual(len(session.calls), 1)
+        self.assertTrue(caught.exception.retryable)
+        self.assertEqual(len(session.calls), 3)
 
     def test_other_4xx_is_permanent_and_never_retried(self):
         client, _repo, session, _budget = self._client(FakeResponse(403, {}))
@@ -127,7 +128,7 @@ class GeminiClientTests(unittest.TestCase):
         self.assertFalse(caught.exception.retryable)
         self.assertEqual(len(session.calls), 1)
 
-    def test_5xx_is_retryable_by_job_policy_but_client_does_not_retry(self):
+    def test_5xx_retries_up_to_three_times_and_remains_retryable(self):
         client, _repo, session, _budget = self._client(FakeResponse(503, {}))
         with self.assertRaises(GeminiTransientError) as caught:
             client.generate_json(
@@ -135,15 +136,16 @@ class GeminiClientTests(unittest.TestCase):
                 response_schema={"type": "OBJECT"},
             )
         self.assertTrue(caught.exception.retryable)
-        self.assertEqual(len(session.calls), 1)
+        self.assertEqual(len(session.calls), 3)
 
-    def test_network_error_is_retryable_but_client_does_not_retry(self):
+    def test_network_error_retries_up_to_three_times_and_stays_retryable(self):
         repository = FakeRepository()
         budget = GeminiCallBudget(repository, now=NOW)
         session = FakeSession(error=OSError("private transport detail"))
+        sleeps = []
         client = GeminiClient(
             api_key="test-secret", model="gemini-3.8-flash",
-            session=session, budget=budget,
+            session=session, budget=budget, sleep=sleeps.append,
         )
         with self.assertRaises(GeminiTransientError) as caught:
             client.generate_json(
@@ -151,7 +153,8 @@ class GeminiClientTests(unittest.TestCase):
                 response_schema={"type": "OBJECT"},
             )
         self.assertEqual(caught.exception.error_code, "gemini_transport_error")
-        self.assertEqual(len(session.calls), 1)
+        self.assertEqual(len(session.calls), 3)
+        self.assertEqual(sleeps, [8.0, 16.0])
         self.assertNotIn("private transport detail", str(caught.exception))
 
     def test_budget_allows_tenth_call_and_blocks_eleventh(self):
@@ -159,6 +162,7 @@ class GeminiClientTests(unittest.TestCase):
         self.assertEqual(MAX_FACEBOOK_CALLS_PER_ATTEMPT, 1)
         self.assertEqual(MAX_INSTAGRAM_CALLS_PER_ATTEMPT, 3)
 
+        # 3 previous instagram_reels_generate attempts (3 * 3 = 9 calls) + 1 current facebook attempt (1 call) = 10
         rows = [
             {
                 "id": f"ig-{index}",
@@ -214,6 +218,7 @@ class GeminiClientTests(unittest.TestCase):
         }
         rows.append(ig_current)
         budget = GeminiCallBudget(FakeRepository(rows), now=NOW)
+        # Instagram allows up to 3 calls within the same attempt (1 fb + 3 ig = 4 <= 10)
         budget.reserve_call(OWNER, ig_current)
         budget.reserve_call(OWNER, ig_current)
         budget.reserve_call(OWNER, ig_current)
