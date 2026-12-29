@@ -18,10 +18,11 @@ class ThemeV3WiringTests(unittest.TestCase):
         head = DASHBOARD.split("</head>", 1)[0]
         last_screen = head.index("/static/css/accounts_screen_v2.css?v=1")
         fonts = head.index('<link rel="stylesheet" href="/static/css/fonts.css?v=1">')
-        theme = head.index('<link rel="stylesheet" href="/static/css/theme_v3.css?v=1">')
+        theme_tag = '<link rel="stylesheet" href="/static/css/theme_v3.css?v=1">'
+        theme = head.index(theme_tag)
         self.assertLess(last_screen, fonts)
         self.assertLess(fonts, theme)
-        self.assertNotIn("/static/css/", head[theme + 10 :])
+        self.assertNotIn("/static/css/", head[theme + len(theme_tag) :])
 
     def test_every_typeface_file_is_in_the_repository_with_its_licence(self) -> None:
         urls = re.findall(r'url\("(/static/fonts/[^"]+)"\)', FONTS_CSS)
@@ -33,10 +34,18 @@ class ThemeV3WiringTests(unittest.TestCase):
             self.assertIn("SIL Open Font License", (STATIC / "fonts" / licence).read_text(encoding="utf-8"))
 
     def test_each_family_covers_arabic_and_latin(self) -> None:
+        def covers(block: str, code_point: int) -> bool:
+            for token in re.findall(r"U\+([0-9A-Fa-f]+)(?:-([0-9A-Fa-f]+))?", block.split("unicode-range:", 1)[1]):
+                low = int(token[0], 16)
+                high = int(token[1], 16) if token[1] else low
+                if low <= code_point <= high:
+                    return True
+            return False
+
         for family in ("IBM Plex Sans Arabic", "Reem Kufi"):
             blocks = [b for b in FONTS_CSS.split("@font-face")[1:] if f'"{family}"' in b]
-            self.assertTrue(any("U+0600" in b for b in blocks), family)
-            self.assertTrue(any("U+0000-00FF" in b for b in blocks), family)
+            self.assertTrue(any(covers(b, 0x0628) for b in blocks), f"{family}: Arabic letter beh")
+            self.assertTrue(any(covers(b, 0x0041) for b in blocks), f"{family}: Latin capital A")
             self.assertTrue(all("font-display: swap" in b for b in blocks), family)
 
 
