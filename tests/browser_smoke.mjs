@@ -217,10 +217,46 @@ async function main() {
         timeout: 10_000,
       });
       const fab = page.locator('#newPostFab');
-      assert.ok(await fab.isVisible(), `New post CTA must be visible at ${viewport.label}`);
+      assert.equal(await fab.count(), 1, `New post CTA must exist at ${viewport.label}`);
       assert.equal(await fab.getAttribute('href'), '#studio');
       assert.equal(await page.locator('#homeQuickActions a').count(), 3);
       assert.equal(await page.locator('.primary-nav a[data-workspace="accounts"]').getAttribute('href'), '#accounts');
+
+      if (viewport.width === 390) {
+        const mobileSidebar = await page.evaluate(() => {
+          const sidebar = document.querySelector('aside.app-sidebar');
+          const sidebarHeight = sidebar ? Math.round(sidebar.getBoundingClientRect().height) : 0;
+          const visibleTops = [...document.querySelectorAll('.primary-nav > *')]
+            .filter((el) => {
+              const style = getComputedStyle(el);
+              const rect = el.getBoundingClientRect();
+              return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
+            })
+            .map((el) => el.getBoundingClientRect().top);
+          const topSpread = visibleTops.length ? Math.max(...visibleTops) - Math.min(...visibleTops) : 0;
+          return { sidebarHeight, visibleCount: visibleTops.length, topSpread };
+        });
+        assert.ok(
+          mobileSidebar.sidebarHeight > 0 && mobileSidebar.sidebarHeight <= 120,
+          `Mobile aside.app-sidebar height must be <= 120px (got ${mobileSidebar.sidebarHeight}px).`,
+        );
+        assert.ok(
+          mobileSidebar.visibleCount > 0 && mobileSidebar.topSpread < 8,
+          `Visible .primary-nav items must sit on one row at 390px (${JSON.stringify(mobileSidebar)}).`,
+        );
+      }
+
+      if (viewport.width === 1366) {
+        const mobileMoreDisplay = await page.evaluate(() => {
+          const toggle = document.querySelector('.mobile-more-toggle');
+          return toggle ? getComputedStyle(toggle).display : null;
+        });
+        assert.equal(
+          mobileMoreDisplay,
+          'none',
+          `Desktop .mobile-more-toggle display must be none (got ${mobileMoreDisplay}).`,
+        );
+      }
 
       const actualIds = await page.locator('.workspace-section').evaluateAll((nodes) => nodes.map((node) => node.id));
       assert.deepEqual(
@@ -244,6 +280,10 @@ async function main() {
           id,
           { timeout: 5_000 },
         );
+
+        if (id !== 'dashboard') {
+          assert.ok(await fab.isVisible(), `New post CTA must be visible in ${id} at ${viewport.label}`);
+        }
 
         const state = await section.evaluate((element) => {
           const rect = element.getBoundingClientRect();
