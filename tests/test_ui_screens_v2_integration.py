@@ -1,73 +1,74 @@
-"""Integration test verifying studio_payload.js mounts all Phase 1.4/1.5 UI assets idempotently."""
-
 from __future__ import annotations
 
-import shutil
-import subprocess
+import pathlib
 import unittest
-from pathlib import Path
 
-STATIC_DIR = Path(__file__).resolve().parent.parent / "control_api" / "static"
-PAYLOAD_JS = STATIC_DIR / "js" / "studio_payload.js"
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+DASHBOARD_HTML = ROOT / "control_api" / "dashboard.html"
+PAYLOAD_JS = ROOT / "control_api" / "static" / "js" / "studio_payload.js"
+CSS_DIR = ROOT / "control_api" / "static" / "css"
+JS_DIR = ROOT / "control_api" / "static" / "js"
+
+UI_V2_CSS = (
+    "home_screen_v2.css",
+    "content_screen_v2.css",
+    "calendar_screen_v2.css",
+    "analytics_screen_v2.css",
+    "accounts_screen_v2.css",
+)
+
+UI_V2_JS = (
+    "nav_primary_cta.js",
+    "home_screen_v2.js",
+    "content_screen_v2.js",
+    "calendar_screen_v2.js",
+    "analytics_screen_v2.js",
+    "accounts_screen_v2.js",
+)
 
 
-class UiScreensV2IntegrationTest(unittest.TestCase):
-    """Verify the dynamic loader injects all screen CSS and JS files once without modifying dashboard.html."""
-
+class TestUiScreensV2Integration(unittest.TestCase):
     def test_all_ui_v2_assets_exist(self) -> None:
-        for rel in (
-            "css/home_screen_v2.css",
-            "css/content_screen_v2.css",
-            "css/calendar_screen_v2.css",
-            "css/analytics_screen_v2.css",
-            "css/accounts_screen_v2.css",
-            "js/nav_primary_cta.js",
-            "js/home_screen_v2.js",
-            "js/content_screen_v2.js",
-            "js/calendar_screen_v2.js",
-            "js/analytics_screen_v2.js",
-            "js/accounts_screen_v2.js",
-        ):
-            self.assertTrue((STATIC_DIR / rel).is_file(), f"Missing {rel}")
+        for name in UI_V2_CSS:
+            self.assertTrue((CSS_DIR / name).is_file(), f"Missing CSS asset: {name}")
+        for name in UI_V2_JS:
+            self.assertTrue((JS_DIR / name).is_file(), f"Missing JS asset: {name}")
 
-    @unittest.skipUnless(shutil.which("node"), "node runtime not available")
-    def test_payload_loader_mounts_assets_once_with_node(self) -> None:
-        script = f"""
-const assert = require('assert');
-const fs = require('fs');
-const vm = require('vm');
+    def test_studio_payload_has_no_dom_injection(self) -> None:
+        source = PAYLOAD_JS.read_text(encoding="utf-8")
+        self.assertNotIn("createElement", source)
+        self.assertIn("function normalize(", source)
+        self.assertIn("function fingerprint(", source)
+        self.assertIn("window.HTStudioPayload={normalize,fingerprint};", source)
 
-const headChildren = [];
-const bodyChildren = [];
-const doc = {{
-  readyState: 'complete',
-  head: {{ appendChild(el) {{ headChildren.push(el); return el; }} }},
-  body: {{ appendChild(el) {{ bodyChildren.push(el); return el; }} }},
-  createElement(tag) {{ return {{ tagName: tag.toUpperCase(), rel: '', href: '', src: '', defer: false }}; }},
-  querySelector(sel) {{
-    const linkMatch = sel.match(/^link\\[href="([^"]+)"\\]$/);
-    if (linkMatch) return headChildren.find((el) => el.href === linkMatch[1]) || null;
-    const scriptMatch = sel.match(/^script\\[src="([^"]+)"\\]$/);
-    if (scriptMatch) return bodyChildren.find((el) => el.src === scriptMatch[1]) || null;
-    return null;
-  }},
-}};
-const win = {{}};
-const code = fs.readFileSync({str(PAYLOAD_JS)!r}, 'utf8');
-vm.runInNewContext(code, {{ window: win, document: doc, URL }});
+    def test_dashboard_stylesheet_order_and_static_ui_v2_css_tags(self) -> None:
+        html = DASHBOARD_HTML.read_text(encoding="utf-8")
+        head_html = html.split("</head>", 1)[0]
 
-assert.strictEqual(headChildren.length, 5);
-assert.strictEqual(bodyChildren.length, 6);
-const second = win.HTStudioPayload.mountUiV2Assets(doc);
-assert.strictEqual(second.styles, 0);
-assert.strictEqual(second.scripts, 0);
-assert.strictEqual(typeof win.HTStudioPayload.normalize, 'function');
-assert.strictEqual(typeof win.HTStudioPayload.fingerprint, 'function');
-console.log('UI_V2_INTEGRATION_OK');
-"""
-        proc = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False)
-        self.assertEqual(proc.returncode, 0, msg=f"stderr:\n{proc.stderr}\nstdout:\n{proc.stdout}")
-        self.assertIn("UI_V2_INTEGRATION_OK", proc.stdout)
+        tokens_pos = head_html.index('/static/css/tokens.css?v=1')
+        app_pos = head_html.index('/static/css/app.css?v=44')
+        analytics_pos = head_html.index('/static/css/analytics.css?v=1')
+        components_pos = head_html.index('/static/css/components.css?v=1')
+
+        self.assertLess(tokens_pos, app_pos)
+        self.assertLess(analytics_pos, components_pos)
+
+        prev_pos = components_pos
+        for name in UI_V2_CSS:
+            tag = f'<link rel="stylesheet" href="/static/css/{name}?v=1">'
+            pos = head_html.index(tag)
+            self.assertGreater(pos, prev_pos, f"{name} must appear after previous stylesheet tag in <head>")
+            prev_pos = pos
+
+    def test_dashboard_static_ui_v2_script_tags_and_order(self) -> None:
+        html = DASHBOARD_HTML.read_text(encoding="utf-8")
+        prev_pos = html.index('/static/js/studio_analytics.js?v=2')
+
+        for name in UI_V2_JS:
+            tag = f'<script src="/static/js/{name}?v=1"></script>'
+            pos = html.index(tag)
+            self.assertGreater(pos, prev_pos, f"{name} must appear in required order after existing app scripts")
+            prev_pos = pos
 
 
 if __name__ == "__main__":
