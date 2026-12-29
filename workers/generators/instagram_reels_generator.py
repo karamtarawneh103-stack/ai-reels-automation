@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 
+from control_api.studio_approval_service import request_generated_drafts_approvals
 from control_api.studio_models import StudioPostPayload
 from workers.generators.offline_reel_scripts import (
     normalize_arabic_text,
@@ -1067,16 +1068,41 @@ class InstagramReelsGenerator:
         # No database draft is created until all three independent Reel artifacts
         # and all three payloads have passed local validation.
         saved_ids: list[str] = []
+        saved_drafts: list[dict[str, Any]] = []
         for draft in prepared_drafts:
             saved = self._repository.save_draft(owner_user_id, draft)
-            saved_ids.append(str(saved.get("id") or draft["id"]))
+            saved_id = str(saved.get("id") or draft["id"])
+            saved_ids.append(saved_id)
+            saved_drafts.append({
+                "id": saved_id,
+                "payload": (
+                    saved.get("payload")
+                    if isinstance(saved, Mapping) and saved.get("payload") is not None
+                    else draft["payload"]
+                ),
+                "asset_url": (
+                    saved.get("asset_url")
+                    if isinstance(saved, Mapping)
+                    else draft.get("asset_url")
+                ),
+            })
+        approval_summary = request_generated_drafts_approvals(
+            self._repository,
+            owner_user_id,
+            saved_drafts,
+            platforms=("instagram",),
+        )
         response: dict[str, Any] = {
             "status": "dry_run_completed",
             "draft_ids": saved_ids,
             "generated_count": len(saved_ids),
             "artifacts": artifacts,
             "trend_script_count": len(trend_scripts),
+            "approvals": approval_summary["approvals"],
+            "approval_errors": approval_summary["approval_errors"],
         }
+        if approval_summary.get("error_code"):
+            response["error_code"] = approval_summary["error_code"]
         if radar_summary:
             response["radar_topics"] = radar_summary
         return response
