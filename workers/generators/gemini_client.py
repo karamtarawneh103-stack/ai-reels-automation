@@ -89,20 +89,26 @@ class GeminiCallBudget:
     def reserve_call(self, owner_user_id: str, job: Mapping[str, Any]) -> None:
         job_id = str(job.get("job_id") or job.get("id") or "")
         target_key = str(job.get("target_key") or "")
-        try:
-            attempt = int(job.get("attempts") or 0)
-        except (TypeError, ValueError):
-            raise GeminiPermanentError("gemini_job_attempt_invalid") from None
-        if target_key not in ALLOWED_GEMINI_TARGETS or not job_id or attempt < 1:
+        raw_attempt = job.get("attempts")
+        if raw_attempt is None:
+            passed_attempt = 0
+        else:
+            if isinstance(raw_attempt, bool):
+                raise GeminiPermanentError("gemini_job_attempt_invalid")
+            try:
+                passed_attempt = int(raw_attempt)
+            except (TypeError, ValueError):
+                raise GeminiPermanentError("gemini_job_attempt_invalid") from None
+        if target_key not in ALLOWED_GEMINI_TARGETS or not job_id:
             raise GeminiPermanentError("gemini_budget_job_invalid")
 
         now = self._now()
-        attempt_key = (job_id, attempt)
         max_for_attempt = MAX_CALLS_PER_ATTEMPT[target_key]
         with self._lock:
-            used_in_attempt = self._reserved_attempt_counts.get(attempt_key, 0)
-            if used_in_attempt >= max_for_attempt:
-                raise GeminiPermanentError("gemini_duplicate_call_for_attempt")
+            if passed_attempt >= 1:
+                early_key = (job_id, passed_attempt)
+                if self._reserved_attempt_counts.get(early_key, 0) >= max_for_attempt:
+                    raise GeminiPermanentError("gemini_duplicate_call_for_attempt")
             if self._calls_in_process >= MAX_GEMINI_CALLS_PER_DAY:
                 raise GeminiPermanentError("gemini_daily_limit_reached")
 
@@ -110,6 +116,31 @@ class GeminiCallBudget:
                 jobs = self._repository.list_publish_jobs(owner_user_id, limit=500)
             except Exception:
                 raise GeminiTransientError("gemini_budget_unavailable") from None
+
+            attempt = passed_attempt
+            if attempt < 1:
+                resolved_attempt = 0
+                for row in jobs:
+                    if not isinstance(row, Mapping):
+                        continue
+                    if str(row.get("owner_user_id") or owner_user_id) != owner_user_id:
+                        continue
+                    row_target = str(row.get("target_key") or "")
+                    row_id = str(row.get("id") or row.get("job_id") or "")
+                    if row_id == job_id and row_target == target_key:
+                        try:
+                            resolved_attempt = max(0, int(row.get("attempts") or 0))
+                        except (TypeError, ValueError):
+                            raise GeminiPermanentError("gemini_budget_data_invalid") from None
+                        break
+                if resolved_attempt < 1:
+                    raise GeminiPermanentError("gemini_budget_job_invalid")
+                attempt = resolved_attempt
+
+            attempt_key = (job_id, attempt)
+            used_in_attempt = self._reserved_attempt_counts.get(attempt_key, 0)
+            if used_in_attempt >= max_for_attempt:
+                raise GeminiPermanentError("gemini_duplicate_call_for_attempt")
 
             durable_calls = 0
             current_attempt_seen = False
