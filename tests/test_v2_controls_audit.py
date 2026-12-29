@@ -353,24 +353,17 @@ class TestV2ControlsAudit(unittest.TestCase):
         self.assertNotIn(".ht-accounts-tab-btn", css)
         self.assertIn(".ht-accounts-status-badge", css)
 
-    def test_calendar_and_analytics_v2_cosmetic_controls_and_styles_are_removed(self) -> None:
-        calendar_js = (JS_DIR / "calendar_screen_v2.js").read_text(encoding="utf-8")
-        analytics_js = (JS_DIR / "analytics_screen_v2.js").read_text(encoding="utf-8")
-        calendar_css = (CSS_DIR / "calendar_screen_v2.css").read_text(encoding="utf-8")
-        analytics_css = (CSS_DIR / "analytics_screen_v2.css").read_text(encoding="utf-8")
-
-        self.assertNotIn("calendarScreenToolbar", calendar_js)
-        self.assertNotIn("data-calendar-filter", calendar_js)
-        self.assertNotIn("data-calendar-view", calendar_js)
-        self.assertNotIn(".ht-calendar-toolbar", calendar_css)
-        self.assertNotIn(".ht-calendar-btn", calendar_css)
-
-        self.assertNotIn("analyticsScreenToolbar", analytics_js)
-        self.assertNotIn("analyticsRangeSummary", analytics_js)
-        self.assertNotIn("30d", analytics_js)
-        self.assertNotIn("آخر 30 يوماً", analytics_js)
-        self.assertNotIn(".ht-analytics-toolbar", analytics_css)
-        self.assertNotIn(".ht-analytics-range-btn", analytics_css)
+    def test_calendar_and_analytics_v2_layers_are_gone_entirely(self) -> None:
+        for path in (
+            JS_DIR / "calendar_screen_v2.js",
+            JS_DIR / "analytics_screen_v2.js",
+            CSS_DIR / "calendar_screen_v2.css",
+            CSS_DIR / "analytics_screen_v2.css",
+        ):
+            self.assertFalse(path.exists(), path.name)
+        dashboard = (ROOT / "control_api" / "dashboard.html").read_text(encoding="utf-8")
+        self.assertNotIn("calendar_screen_v2", dashboard)
+        self.assertNotIn("analytics_screen_v2", dashboard)
 
 
 if __name__ == "__main__":
