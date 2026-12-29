@@ -157,12 +157,12 @@ class GeminiClientTests(unittest.TestCase):
         self.assertEqual(sleeps, [8.0, 16.0])
         self.assertNotIn("private transport detail", str(caught.exception))
 
-    def test_budget_allows_tenth_call_and_blocks_eleventh(self):
-        self.assertEqual(MAX_GEMINI_CALLS_PER_DAY, 10)
+    def test_budget_allows_sixteenth_call_and_blocks_seventeenth(self):
+        self.assertEqual(MAX_GEMINI_CALLS_PER_DAY, 16)
         self.assertEqual(MAX_FACEBOOK_CALLS_PER_ATTEMPT, 1)
         self.assertEqual(MAX_INSTAGRAM_CALLS_PER_ATTEMPT, 3)
 
-        # 3 previous instagram_reels_generate attempts (3 * 3 = 9 calls) + 1 current facebook attempt (1 call) = 10
+        # 5 previous instagram_reels_generate attempts (5 * 3 = 15 calls) + 1 current facebook attempt (1 call) = 16
         rows = [
             {
                 "id": f"ig-{index}",
@@ -171,7 +171,7 @@ class GeminiClientTests(unittest.TestCase):
                 "attempts": 1,
                 "updated_at": NOW.astimezone(timezone.utc).isoformat(),
             }
-            for index in range(3)
+            for index in range(5)
         ]
         current = {
             "id": "fb-current",
