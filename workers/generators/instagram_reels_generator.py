@@ -43,6 +43,18 @@ _MAX_VIDEO_BYTES = 30 * 1024 * 1024
 _ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".webm", ".ogv"}
 _ALLOWED_VIDEO_MIMES = {"video/mp4", "video/webm", "video/ogg"}
 DEFAULT_ARABIC_TTS_VOICE = "ar-JO-TaimNeural"
+WEATHER_FALLBACK_QUERIES: tuple[str, ...] = (
+    "rain clouds",
+    "snow city",
+    "winter street",
+)
+GENERAL_FALLBACK_QUERIES: tuple[str, ...] = (
+    "city street",
+    "people walking",
+    "office work",
+)
+BRAND_BACKGROUND_HEX = "0D1524"
+DEFAULT_FALLBACK_SCENE_DURATION_SEC = 8.0
 
 class WikimediaError(RuntimeError):
     def __init__(self, error_code: str, *, retryable: bool) -> None:
@@ -89,9 +101,11 @@ class WikimediaVideoCandidate:
 class WikimediaVideoAsset:
     candidate: WikimediaVideoCandidate
     local_path: str
+    fallback_type: str = "original"
+    matched_query: str | None = None
 
     def attribution_record(self) -> dict[str, Any]:
-        return {
+        record: dict[str, Any] = {
             "file_name": Path(self.local_path).name,
             "source_title": self.candidate.title,
             "source_page_url": self.candidate.source_page_url,
@@ -103,7 +117,11 @@ class WikimediaVideoAsset:
             "artist": self.candidate.artist,
             "credit": self.candidate.credit,
             "attribution": self.candidate.attribution_text,
+            "fallback_type": self.fallback_type,
         }
+        if self.matched_query:
+            record["matched_query"] = self.matched_query
+        return record
 
 
 def _clean_html(value: Any) -> str:
@@ -305,12 +323,85 @@ class WikimediaCommonsClient:
         return str(destination)
 
 
+def _is_weather_topic(topic_kind: str | None) -> bool:
+    normalized = str(topic_kind or "").strip().lower()
+    return normalized in {"weather", "trend_weather"} or "weather" in normalized
+
+
+def _scene_fallback_queries(
+    original_query: str,
+    *,
+    topic_kind: str | None = None,
+) -> list[tuple[str, str]]:
+    cleaned = " ".join(original_query.split()).strip()
+    steps: list[tuple[str, str]] = [("original", cleaned)]
+    seen = {cleaned.lower()}
+
+    words = cleaned.split()
+    if len(words) > 2:
+        short_query = " ".join(words[:2])
+        if short_query.lower() not in seen:
+            steps.append(("first_two_words", short_query))
+            seen.add(short_query.lower())
+
+    generic_pool = WEATHER_FALLBACK_QUERIES if _is_weather_topic(topic_kind) else GENERAL_FALLBACK_QUERIES
+    for generic in generic_pool:
+        if generic.lower() not in seen:
+            steps.append(("generic_query", generic))
+            seen.add(generic.lower())
+    return steps
+
+
+def generate_brand_gradient_background(
+    destination: str | Path,
+    *,
+    duration_seconds: float = DEFAULT_FALLBACK_SCENE_DURATION_SEC,
+    width: int = 1080,
+    height: int = 1920,
+) -> str:
+    """Generate a local vertical brand-color (#0D1524) subtle-gradient MP4 via ffmpeg."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise ReelArtifactError("ffmpeg_unavailable", retryable=True)
+    target = Path(destination)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    dur = max(1.0, float(duration_seconds))
+    # Base color #0D1524 = RGB(13, 21, 36) with subtle vertical gradient to RGB(25, 39, 64).
+    lavfi_expr = (
+        f"color=c=0x{BRAND_BACKGROUND_HEX}:s=108x192:r=30:d={dur:.3f},"
+        "format=rgb24,"
+        "geq=r='clip(13+12*Y/H,0,255)':g='clip(21+18*Y/H,0,255)':b='clip(36+28*Y/H,0,255)',"
+        f"scale={width}:{height}:flags=bicubic,"
+        "format=yuv420p"
+    )
+    proc = subprocess.run(
+        [
+            ffmpeg, "-y",
+            "-f", "lavfi", "-i", lavfi_expr,
+            "-t", f"{dur:.3f}",
+            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "22",
+            "-pix_fmt", "yuv420p", "-r", "30", "-an",
+            str(target),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    if proc.returncode != 0 or not target.is_file() or target.stat().st_size == 0:
+        raise ReelArtifactError("ffmpeg_gradient_failed", retryable=True)
+    return str(target)
+
+
 def download_wikimedia_only_scene_videos(
     scenes: list[Mapping[str, Any]],
     workdir: str | Path,
     client: Any,
     *,
     used_download_urls: set[str] | None = None,
+    topic_kind: str | None = None,
+    scene_duration_sec: float = DEFAULT_FALLBACK_SCENE_DURATION_SEC,
+    background_generator: Any | None = None,
 ) -> list[WikimediaVideoAsset]:
     if len(scenes) != 5:
         raise ReelArtifactError("reel_scene_count_invalid")
@@ -319,26 +410,71 @@ def download_wikimedia_only_scene_videos(
     assets_dir.mkdir(parents=True, exist_ok=True)
     downloaded: list[WikimediaVideoAsset] = []
     used_urls = used_download_urls if used_download_urls is not None else set()
+    bg_gen = background_generator or generate_brand_gradient_background
+
     for index, scene in enumerate(scenes, start=1):
         query = scene.get("search_query")
         if not isinstance(query, str) or not query.strip():
             raise ReelArtifactError("reel_scene_query_missing")
-        candidates = client.search_videos(query, limit=10)
-        candidate = next(
-            (item for item in candidates if isinstance(item, WikimediaVideoCandidate)
-             and item.download_url not in used_urls
-             and is_allowed_wikimedia_candidate(item)),
-            None,
-        )
-        if candidate is None:
-            raise WikimediaError("wikimedia_no_licensed_video", retryable=True)
-        destination = assets_dir / f"scene_{index:02d}{candidate.extension}"
-        local_path = client.download_video(candidate, destination)
-        resolved = Path(local_path).resolve()
-        if not resolved.is_relative_to(root) or not resolved.is_file():
-            raise ReelArtifactError("wikimedia_asset_path_invalid")
-        downloaded.append(WikimediaVideoAsset(candidate=candidate, local_path=str(resolved)))
-        used_urls.add(candidate.download_url)
+
+        selected_asset: WikimediaVideoAsset | None = None
+        for fallback_type, search_text in _scene_fallback_queries(query, topic_kind=topic_kind):
+            try:
+                candidates = client.search_videos(search_text, limit=10)
+            except WikimediaError:
+                candidates = []
+            eligible = [
+                item for item in candidates
+                if isinstance(item, WikimediaVideoCandidate)
+                and item.download_url not in used_urls
+                and is_allowed_wikimedia_candidate(item)
+            ]
+            for candidate in eligible:
+                destination = assets_dir / f"scene_{index:02d}{candidate.extension}"
+                try:
+                    local_path = client.download_video(candidate, destination)
+                except WikimediaError:
+                    continue
+                resolved = Path(local_path).resolve()
+                if not resolved.is_relative_to(root) or not resolved.is_file():
+                    raise ReelArtifactError("wikimedia_asset_path_invalid")
+                selected_asset = WikimediaVideoAsset(
+                    candidate=candidate,
+                    local_path=str(resolved),
+                    fallback_type=fallback_type,
+                    matched_query=search_text,
+                )
+                used_urls.add(candidate.download_url)
+                break
+            if selected_asset is not None:
+                break
+
+        if selected_asset is None:
+            bg_dest = assets_dir / f"scene_{index:02d}_bg.mp4"
+            local_path = bg_gen(bg_dest, duration_seconds=scene_duration_sec)
+            resolved = Path(local_path).resolve()
+            if not resolved.is_relative_to(root) or not resolved.is_file():
+                raise ReelArtifactError("wikimedia_asset_path_invalid")
+            bg_candidate = WikimediaVideoCandidate(
+                title=f"Local brand gradient background (#{BRAND_BACKGROUND_HEX})",
+                source_page_url=f"local://ffmpeg/brand-gradient-{BRAND_BACKGROUND_HEX}",
+                download_url=f"local://ffmpeg/brand-gradient-{BRAND_BACKGROUND_HEX}/scene_{index:02d}.mp4",
+                mime_type="video/mp4",
+                size_bytes=resolved.stat().st_size,
+                license_short_name="Original local render",
+                license_url="",
+                artist="HT Studio",
+                credit="Local FFmpeg gradient background",
+                description=f"Local gradient background generated from brand color #{BRAND_BACKGROUND_HEX}",
+            )
+            selected_asset = WikimediaVideoAsset(
+                candidate=bg_candidate,
+                local_path=str(resolved),
+                fallback_type="ffmpeg_gradient",
+                matched_query=f"color:{BRAND_BACKGROUND_HEX}",
+            )
+
+        downloaded.append(selected_asset)
     return downloaded
 
 
@@ -858,8 +994,16 @@ def generate_reel_artifact(
         raise ReelArtifactError("reel_arabic_tashkeel_insufficient")
     if not isinstance(scenes, list) or len(scenes) != 5 or len(video_assets) != 5:
         raise ReelArtifactError("reel_scene_count_invalid")
-    if any(not is_allowed_wikimedia_candidate(asset.candidate) for asset in video_assets):
-        raise ReelArtifactError("reel_asset_license_invalid")
+    for asset in video_assets:
+        if asset.fallback_type == "ffmpeg_gradient":
+            if (
+                asset.candidate.license_short_name != "Original local render"
+                or asset.candidate.source_page_url != f"local://ffmpeg/brand-gradient-{BRAND_BACKGROUND_HEX}"
+                or asset.candidate.mime_type != "video/mp4"
+            ):
+                raise ReelArtifactError("reel_asset_license_invalid")
+        elif not is_allowed_wikimedia_candidate(asset.candidate):
+            raise ReelArtifactError("reel_asset_license_invalid")
     clip_paths = [Path(asset.local_path).resolve() for asset in video_assets]
     if any(not path.is_relative_to(root) or not path.is_file() for path in clip_paths):
         raise ReelArtifactError("reel_asset_path_invalid")
@@ -890,13 +1034,32 @@ def generate_reel_artifact(
         json.dumps(attributions, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
+    script_id = str(script.get("script_id") or "")
+    script_source = "radar" if script_id.startswith("trend-") else "offline_bank"
+    fallback_scene_count = sum(1 for asset in video_assets if asset.fallback_type != "original")
+    fallback_types = list(dict.fromkeys(
+        asset.fallback_type for asset in video_assets if asset.fallback_type != "original"
+    ))
+    scene_fallbacks = [
+        {
+            "scene": idx,
+            "fallback_type": asset.fallback_type,
+            "query": asset.matched_query,
+        }
+        for idx, asset in enumerate(video_assets, start=1)
+    ]
+
     manifest = {
         "artifact_version": 1,
-        "script_id": script.get("script_id"),
+        "script_id": script_id,
+        "script_source": script_source,
         "category": script.get("category"),
         "topic": script.get("topic"),
         "script_fingerprint": script_fingerprint(script),
         "tashkeel_ratio": round(tashkeel_ratio(narration), 3),
+        "fallback_scene_count": fallback_scene_count,
+        "fallback_types": fallback_types,
+        "scene_fallbacks": scene_fallbacks,
         "video_file": output_path.name,
         "caption_file": caption_path.name,
         "voiceover_file": voiceover_path.name,
@@ -915,7 +1078,11 @@ def generate_reel_artifact(
         "manifest_path": str(manifest_path),
         "attribution_path": str(attribution_path),
         **render_info,
-        "script_id": str(script.get("script_id") or ""),
+        "script_id": script_id,
+        "script_source": script_source,
+        "fallback_scene_count": fallback_scene_count,
+        "fallback_types": fallback_types,
+        "scene_fallbacks": scene_fallbacks,
     }
 
 
@@ -970,6 +1137,45 @@ class InstagramReelsGenerator:
         self._workdir_root = Path(workdir_root or (Path(tempfile.gettempdir()) / "ht-studio-reels")).resolve()
         self._gemini = gemini_client
         self._trend_radar = trend_radar
+
+    def _resolve_job_attempt(
+        self,
+        owner_user_id: str,
+        job_id: str,
+        job: Mapping[str, Any],
+    ) -> int:
+        raw_attempt = job.get("attempts")
+        if raw_attempt is not None:
+            if isinstance(raw_attempt, bool):
+                raise ReelArtifactError("instagram_job_attempt_invalid")
+            try:
+                parsed = int(raw_attempt)
+            except (TypeError, ValueError):
+                raise ReelArtifactError("instagram_job_attempt_invalid") from None
+            if parsed >= 1:
+                return parsed
+        list_jobs = getattr(self._repository, "list_publish_jobs", None)
+        if callable(list_jobs):
+            try:
+                rows = list_jobs(owner_user_id, limit=500)
+            except Exception:
+                rows = []
+            for row in rows:
+                if not isinstance(row, Mapping):
+                    continue
+                if str(row.get("owner_user_id") or owner_user_id) != owner_user_id:
+                    continue
+                row_id = str(row.get("id") or row.get("job_id") or "")
+                row_target = str(row.get("target_key") or "")
+                if row_id == job_id and row_target == "instagram_reels_generate":
+                    try:
+                        durable_attempt = int(row.get("attempts") or 0)
+                    except (TypeError, ValueError):
+                        break
+                    if durable_attempt >= 1:
+                        return durable_attempt
+                    break
+        return 1
 
     def _generate_trend_scripts(
         self,
@@ -1054,10 +1260,7 @@ class InstagramReelsGenerator:
         if len(scripts) != 3:
             raise ReelArtifactError("instagram_offline_script_bank_exhausted")
 
-        try:
-            attempt = max(1, int(job.get("attempts") or 1))
-        except (TypeError, ValueError):
-            raise ReelArtifactError("instagram_job_attempt_invalid") from None
+        attempt = self._resolve_job_attempt(owner_user_id, job_id, job)
         batch_root = self._workdir_root / owner_user_id / job_id / f"attempt-{attempt}"
         batch_root.mkdir(parents=True, exist_ok=False)
 
@@ -1072,6 +1275,7 @@ class InstagramReelsGenerator:
                 workdir,
                 self._wikimedia,
                 used_download_urls=used_wikimedia_urls,
+                topic_kind=str(script.get("category") or ""),
             )
             artifact = generate_reel_artifact(
                 workdir=workdir,
