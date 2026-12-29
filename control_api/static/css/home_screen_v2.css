@@ -1,0 +1,122 @@
+/* HT STUDIO Phase 1.5 — Home screen (#dashboard) layout and status styling.
+ * Load after tokens.css and components.css.
+ */
+#dashboard .home-focus-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--ht-space-4);
+  padding: var(--ht-space-6);
+  border: 1px solid var(--ht-border);
+  border-radius: var(--ht-radius-lg);
+  background: var(--ht-surface);
+  color: var(--ht-text);
+  box-shadow: var(--ht-shadow);
+}
+
+.ht-home-quick-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--ht-space-3);
+  margin-block: var(--ht-space-4);
+}
+
+.ht-home-action-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ht-space-1);
+  padding: var(--ht-space-4);
+  border: 1px solid var(--ht-border);
+  border-radius: var(--ht-radius-md);
+  background: var(--ht-surface);
+  color: var(--ht-text);
+  text-decoration: none;
+  transition: border-color var(--ht-duration), background-color var(--ht-duration);
+}
+
+.ht-home-action-card:hover {
+  border-color: var(--ht-accent);
+  background: var(--ht-surface-raised);
+}
+
+.ht-home-action-card:focus-visible {
+  outline: 2px solid var(--ht-accent);
+  outline-offset: 2px;
+}
+
+.ht-home-action-card strong {
+  font-size: var(--ht-text-base);
+}
+
+.ht-home-action-card span {
+  font-size: var(--ht-text-sm);
+  color: var(--ht-text-muted);
+}
+
+#dashboard .home-accounts-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ht-space-2);
+}
+
+.ht-home-summary-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--ht-space-1) var(--ht-space-2);
+  border: 1px solid currentColor;
+  border-radius: var(--ht-radius-sm);
+  font-size: var(--ht-text-sm);
+  color: var(--ht-info);
+}
+
+.ht-home-summary-badge[data-tone="success"] { color: var(--ht-success); }
+.ht-home-summary-badge[data-tone="warning"] { color: var(--ht-warning); }
+.ht-home-summary-badge[data-tone="error"] { color: var(--ht-error); }
+
+#dashboard .home-platform-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--ht-space-3);
+}
+
+#dashboard .home-platform {
+  border: 1px solid var(--ht-border);
+  border-radius: var(--ht-radius-md);
+  background: var(--ht-surface);
+  color: var(--ht-text);
+  padding: var(--ht-space-4);
+  text-decoration: none;
+  transition: border-color var(--ht-duration);
+}
+
+#dashboard .home-platform:hover {
+  border-color: var(--ht-accent);
+}
+
+#dashboard .home-platform strong[data-state="connected"],
+#dashboard .home-platform strong[data-state="ready"] {
+  color: var(--ht-success);
+}
+
+#dashboard .home-platform strong[data-state="warning"] {
+  color: var(--ht-warning);
+}
+
+#dashboard .home-platform strong[data-state="error"],
+#dashboard .home-platform strong[data-state="disconnected"] {
+  color: var(--ht-error);
+}
+
+@media (max-width: 680px) {
+  #dashboard .home-focus-card {
+    grid-template-columns: 1fr;
+    padding: var(--ht-space-4);
+  }
+
+  .ht-home-quick-actions,
+  #dashboard .home-platform-strip {
+    grid-template-columns: 1fr;
+  }
+}

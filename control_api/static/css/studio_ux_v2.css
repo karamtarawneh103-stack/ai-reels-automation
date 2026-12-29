@@ -363,3 +363,24 @@
 .studio-media-manual>summary{cursor:pointer;font-weight:700;font-size:13px}
 .studio-media-manual[open]>summary{margin-bottom:10px}
 .studio-media-manual input[readonly]{opacity:.75;cursor:default}
+
+/* Keep the "New Post" CTA clear of aside.app-sidebar in RTL on desktop and mobile */
+#newPostFab {
+  position: fixed;
+  inset-block-end: max(20px, env(safe-area-inset-bottom));
+  inset-inline-start: auto;
+  inset-inline-end: max(20px, env(safe-area-inset-left));
+  right: auto;
+  left: max(20px, env(safe-area-inset-left));
+  z-index: 80;
+}
+
+@media (max-width: 680px) {
+  #newPostFab {
+    inset-block-end: max(16px, env(safe-area-inset-bottom));
+    inset-inline-start: auto;
+    inset-inline-end: max(16px, env(safe-area-inset-left));
+    right: auto;
+    left: max(16px, env(safe-area-inset-left));
+  }
+}
