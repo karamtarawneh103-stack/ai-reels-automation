@@ -13,14 +13,14 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from control_api.schedule_timezone import next_local_run_for_slots
 
 
-def _resolve_ammantimezone():
+def _resolve_amman_timezone():
     try:
         return ZoneInfo("Asia/Amman")
     except ZoneInfoNotFoundError:
         return timezone(timedelta(hours=3))
 
 
-AMMAN = _resolve_ammantimezone()
+AMMAN = _resolve_amman_timezone()
 ALLOWED_TARGET_KEYS = frozenset({
     "facebook_news_generate",
     "facebook_news_publish",
