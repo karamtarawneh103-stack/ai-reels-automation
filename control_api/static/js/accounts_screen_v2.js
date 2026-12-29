@@ -24,13 +24,13 @@
     if (!el) {
       return '';
     }
+    let raw = '';
     if (typeof el.getAttribute === 'function') {
-      return String(el.getAttribute('data-state') || '').trim().toLowerCase();
+      raw = String(el.getAttribute('data-state') || '');
+    } else if (el.dataset && typeof el.dataset.state === 'string') {
+      raw = el.dataset.state;
     }
-    if (el.dataset && typeof el.dataset.state === 'string') {
-      return el.dataset.state.trim().toLowerCase();
-    }
-    return '';
+    return raw.trim().toLowerCase();
   }
 
   function countConnected(doc) {
