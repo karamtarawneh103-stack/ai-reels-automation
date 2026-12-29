@@ -332,7 +332,7 @@ class FacebookNewsGeneratorTests(unittest.TestCase):
         self.assertEqual(getattr(caught.exception, "error_code", None), "facebook_source_context_insufficient")
         self.assertEqual(self.gemini.calls, [])
 
-    def test_invalid_or_duplicate_model_source_url_is_rejected(self):
+    def test_invalid_model_source_url_drops_only_that_post(self):
         self.gemini.output = {
             "posts": [
                 sample_post(
@@ -353,9 +353,14 @@ class FacebookNewsGeneratorTests(unittest.TestCase):
                 ),
             ]
         }
-        with self.assertRaises(Exception) as caught:
-            self.generator.handle(OWNER, self.job)
-        self.assertEqual(getattr(caught.exception, "error_code", None), "facebook_source_url_invalid")
+        result = self.generator.handle(OWNER, self.job)
+        # The post with a link outside our sources is dropped; the valid post is kept.
+        self.assertEqual(result["generated_count"], 1)
+        self.assertEqual(result["requested_count"], 2)
+        self.assertEqual(result["post_error_codes"], ["facebook_source_url_invalid"])
+        saved_text = repr(self.repo.list_drafts(OWNER))
+        self.assertNotIn("evil.example", saved_text)
+        self.assertIn(URL_1, saved_text)
 
     def test_missing_user_owned_publication_schedule_fails_before_source_or_gemini(self):
         self.job.pop("_schedule_rows", None)
