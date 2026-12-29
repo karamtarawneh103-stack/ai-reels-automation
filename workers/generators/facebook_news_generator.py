@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 
+from control_api.studio_approval_service import request_generated_drafts_approvals
 from control_api.studio_models import StudioPostPayload
 from workers.generators.gemini_client import GeminiClient, GeminiPermanentError
 from workers.generators.schedule_slots import next_publication_times
@@ -577,14 +578,40 @@ class FacebookNewsGenerator:
             })
 
         saved_ids: list[str] = []
+        saved_drafts: list[dict[str, Any]] = []
         for draft in draft_rows:
             saved = self._repository.save_draft(owner_user_id, draft)
-            saved_ids.append(str(saved.get("id") or draft["id"]))
-        return {
+            saved_id = str(saved.get("id") or draft["id"])
+            saved_ids.append(saved_id)
+            saved_drafts.append({
+                "id": saved_id,
+                "payload": (
+                    saved.get("payload")
+                    if isinstance(saved, Mapping) and saved.get("payload") is not None
+                    else draft["payload"]
+                ),
+                "asset_url": (
+                    saved.get("asset_url")
+                    if isinstance(saved, Mapping)
+                    else draft.get("asset_url")
+                ),
+            })
+        approval_summary = request_generated_drafts_approvals(
+            self._repository,
+            owner_user_id,
+            saved_drafts,
+            platforms=("facebook",),
+        )
+        result: dict[str, Any] = {
             "status": "dry_run_completed",
             "draft_ids": saved_ids,
             "generated_count": len(saved_ids),
+            "approvals": approval_summary["approvals"],
+            "approval_errors": approval_summary["approval_errors"],
         }
+        if approval_summary.get("error_code"):
+            result["error_code"] = approval_summary["error_code"]
+        return result
 
 
 def make_facebook_news_handler(
