@@ -34,6 +34,7 @@ _WIKIMEDIA_API = "https://commons.wikimedia.org/w/api.php"
 _MAX_VIDEO_BYTES = 30 * 1024 * 1024
 _ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".webm", ".ogv"}
 _ALLOWED_VIDEO_MIMES = {"video/mp4", "video/webm", "video/ogg"}
+DEFAULT_ARABIC_TTS_VOICE = "ar-JO-TaimNeural"
 
 
 class WikimediaError(RuntimeError):
@@ -338,7 +339,7 @@ class EdgeTTSVoiceGenerator:
     """Arabic voice generation. Invoked only by the actual worker, never by tests."""
 
     def __init__(self, voice: str | None = None, rate: str = "-2%") -> None:
-        self._voice = (voice or os.getenv("ARABIC_TTS_VOICE", "ar-SA-HamedNeural")).strip()
+        self._voice = (voice or os.getenv("ARABIC_TTS_VOICE", DEFAULT_ARABIC_TTS_VOICE)).strip()
         self._rate = rate
 
     def generate(self, narration: str, output_path: str | Path) -> str:
@@ -392,13 +393,27 @@ def create_original_music(output_path: str | Path, duration_seconds: int = 70) -
     return str(output)
 
 
+def shape_arabic_overlay_text(text: str) -> str:
+    """Reshape Arabic letters and apply RTL bidi ordering for Pillow drawing."""
+    raw = str(text or "")
+    if not raw.strip():
+        return ""
+    import arabic_reshaper
+    from bidi.algorithm import get_display
+
+    reshaped = arabic_reshaper.reshape(raw)
+    return get_display(reshaped)
+
+
 def _wrap_text(draw: Any, text: str, font: Any, max_width: int) -> list[str]:
     words = str(text).split()
     lines: list[str] = []
     current = ""
     for word in words:
         candidate = f"{current} {word}".strip()
-        if draw.textbbox((0, 0), candidate, font=font)[2] <= max_width:
+        measured = shape_arabic_overlay_text(candidate)
+        bbox = draw.textbbox((0, 0), measured, font=font)
+        if (bbox[2] - bbox[0]) <= max_width:
             current = candidate
         else:
             if current:
@@ -412,6 +427,8 @@ def _wrap_text(draw: Any, text: str, font: Any, max_width: int) -> list[str]:
 class FFmpegReelRenderer:
     WIDTH = 1080
     HEIGHT = 1920
+    CARD_BOUNDS = (58, 1280, 1022, 1810)
+    CARD_PADDING_X = 47
 
     def __init__(self, *, font_path: str | None = None, runner: Any = subprocess.run) -> None:
         self._font_path = font_path or os.getenv("HT_STUDIO_FONT_PATH") or self._find_font()
@@ -464,15 +481,30 @@ class FFmpegReelRenderer:
             raise ReelArtifactError("reel_font_unavailable")
         image = Image.new("RGBA", (self.WIDTH, self.HEIGHT), (0, 0, 0, 0))
         draw = ImageDraw.Draw(image)
-        draw.rounded_rectangle((58, 1280, 1022, 1810), radius=38, fill=(9, 12, 18, 205))
+        card_left, card_top, card_right, card_bottom = self.CARD_BOUNDS
+        inner_left = card_left + self.CARD_PADDING_X
+        inner_right = card_right - self.CARD_PADDING_X
+        draw.rounded_rectangle(
+            (card_left, card_top, card_right, card_bottom),
+            radius=38,
+            fill=(9, 12, 18, 205),
+        )
         heading_font = ImageFont.truetype(self._font_path, 52)
         body_font = ImageFont.truetype(self._font_path, 38)
         heading = str(scene.get("heading") or "")[:80]
         body = str(scene.get("body") or "")[:240]
-        draw.text((105, 1350), heading, font=heading_font, fill=(245, 205, 120, 255))
+        shaped_heading = shape_arabic_overlay_text(heading)
+        heading_bbox = draw.textbbox((0, 0), shaped_heading, font=heading_font)
+        heading_width = heading_bbox[2] - heading_bbox[0]
+        heading_x = max(inner_left, inner_right - heading_width)
+        draw.text((heading_x, 1350), shaped_heading, font=heading_font, fill=(245, 205, 120, 255))
         y = 1450
         for line in _wrap_text(draw, body, body_font, 850)[:4]:
-            draw.text((105, y), line, font=body_font, fill=(255, 255, 255, 255))
+            shaped_line = shape_arabic_overlay_text(line)
+            line_bbox = draw.textbbox((0, 0), shaped_line, font=body_font)
+            line_width = line_bbox[2] - line_bbox[0]
+            line_x = max(inner_left, inner_right - line_width)
+            draw.text((line_x, y), shaped_line, font=body_font, fill=(255, 255, 255, 255))
             y += 58
         image.save(output)
 
