@@ -22,6 +22,59 @@ def tashkeel_ratio(value: str) -> float:
     return marks / max(1, letters)
 
 
+_ARABIC_DIACRITICS_RE = re.compile(r"[\u064B-\u065F\u0670\u0640]")
+DISPLAY_BODY_MAX_WORDS = 14
+
+
+def strip_arabic_diacritics(value: Any) -> str:
+    """Remove tashkeel and tatweel, keeping every letter and punctuation mark as written."""
+    return _ARABIC_DIACRITICS_RE.sub("", str(value or ""))
+
+
+def split_narration_for_display(narration: str, parts: int = 5) -> list[str]:
+    """Split a narration into consecutive on-screen segments, one per scene.
+
+    Words stay in order and every word is used once; each segment is capped at
+    DISPLAY_BODY_MAX_WORDS so it fits the caption card.
+    """
+    words = strip_arabic_diacritics(narration).split()
+    count = max(1, int(parts))
+    if not words:
+        return [""] * count
+    base, extra = divmod(len(words), count)
+    segments: list[str] = []
+    cursor = 0
+    for index in range(count):
+        size = base + (1 if index < extra else 0)
+        chunk = words[cursor: cursor + size]
+        cursor += size
+        segments.append(" ".join(chunk[:DISPLAY_BODY_MAX_WORDS]))
+    return segments
+
+
+def offline_display_scenes(script: Mapping[str, Any]) -> list[dict[str, str]]:
+    """Arabic on-screen text for an offline-bank script.
+
+    The bank stores English scene headings and descriptions that exist only to find
+    background footage. They must never be drawn on an Arabic reel, so the card shows
+    the Arabic topic as its heading and the matching part of the narration as its body.
+    """
+    scenes = script.get("scenes")
+    if not isinstance(scenes, list):
+        return []
+    topic = " ".join(strip_arabic_diacritics(script.get("topic")).split())
+    segments = split_narration_for_display(str(script.get("narration") or ""), parts=len(scenes) or 1)
+    display: list[dict[str, str]] = []
+    for index, scene in enumerate(scenes):
+        query = scene.get("search_query") if isinstance(scene, Mapping) else ""
+        display.append({
+            "heading": topic,
+            "body": segments[index] if index < len(segments) else "",
+            "search_query": str(query or ""),
+        })
+    return display
+
+
 def _scene(heading: str, body: str, query: str) -> dict[str, str]:
     return {"heading": heading, "body": body, "search_query": query}
 

@@ -88,8 +88,8 @@ def _ok_gemini_payload(data: dict) -> dict:
 
 
 class GeminiResilienceTests(unittest.TestCase):
-    def test_default_timeout_is_150_seconds(self):
-        self.assertEqual(DEFAULT_TIMEOUT_SECONDS, 150.0)
+    def test_default_timeout_is_75_seconds(self):
+        self.assertEqual(DEFAULT_TIMEOUT_SECONDS, 75.0)
         session = _SequencedGeminiSession([_FakeGeminiResponse(200, _ok_gemini_payload({"ok": True}))])
         budget = GeminiCallBudget(_BudgetRepo(), now=NOW)
         client = GeminiClient(
@@ -106,7 +106,7 @@ class GeminiResilienceTests(unittest.TestCase):
             response_schema={"type": "OBJECT"},
         )
         self.assertEqual(result, {"ok": True})
-        self.assertEqual(session.calls[0]["kwargs"]["timeout"], 150.0)
+        self.assertEqual(session.calls[0]["kwargs"]["timeout"], 75.0)
 
     def test_retries_three_times_with_ascending_backoff_on_408_429_5xx_and_network(self):
         for label, outcome, expected_code in (
@@ -137,7 +137,7 @@ class GeminiResilienceTests(unittest.TestCase):
                 self.assertEqual(caught.exception.error_code, expected_code)
                 self.assertTrue(caught.exception.retryable)
                 self.assertEqual(len(session.calls), 3)
-                self.assertEqual(sleeps, [8.0, 16.0])
+                self.assertEqual(sleeps, [10.0, 30.0])
                 joined_logs = "\n".join(cm.output)
                 self.assertNotIn("super-secret-api-key-999", joined_logs)
                 self.assertNotIn("SECRET_BODY", joined_logs)
@@ -174,7 +174,7 @@ class GeminiResilienceTests(unittest.TestCase):
             )
         self.assertEqual(result, {"posts": ["ok"]})
         self.assertEqual(len(session.calls), 3)
-        self.assertEqual(sleeps, [8.0, 16.0])
+        self.assertEqual(sleeps, [10.0, 30.0])
         self.assertIn("/models/gemini-2.5-flash:generateContent", session.calls[0]["url"])
         self.assertIn("/models/gemini-2.5-flash-lite:generateContent", session.calls[1]["url"])
         self.assertIn("/models/gemini-2.0-flash:generateContent", session.calls[2]["url"])
