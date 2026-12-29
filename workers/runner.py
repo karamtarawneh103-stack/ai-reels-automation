@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import re
 import shutil
@@ -413,6 +414,24 @@ def _safe_handler_summary(result: Mapping[str, Any]) -> dict[str, object]:
                     if isinstance(entry, str) and 0 < len(entry.strip()) <= 128
                 ]
                 item["fallback_types"] = safe_types
+            raw_wm_codes = artifact.get("wikimedia_error_codes")
+            if isinstance(raw_wm_codes, (list, tuple)):
+                safe_wm_codes: list[str] = []
+                seen_wm: set[str] = set()
+                for entry in raw_wm_codes:
+                    if not isinstance(entry, str):
+                        continue
+                    code = entry.strip()
+                    if (
+                        0 < len(code) <= 128
+                        and re.fullmatch(r"[A-Za-z0-9_.:-]+", code)
+                        and code not in seen_wm
+                    ):
+                        seen_wm.add(code)
+                        safe_wm_codes.append(code)
+                        if len(safe_wm_codes) >= 10:
+                            break
+                item["wikimedia_error_codes"] = safe_wm_codes
             if item:
                 safe_artifacts.append(item)
         summary["artifacts"] = safe_artifacts
@@ -1429,6 +1448,11 @@ def main(
     ] | None = None,
     now: datetime | None = None,
 ) -> int:
+    if not logging.getLogger().handlers:
+        logging.basicConfig(
+            level=logging.WARNING,
+            format="%(levelname)s %(name)s: %(message)s",
+        )
     parser = argparse.ArgumentParser(description="HT STUDIO scheduled and controlled publish worker")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--check-env", action="store_true")
