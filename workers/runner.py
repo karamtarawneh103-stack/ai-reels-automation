@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import re
 import shutil
@@ -385,7 +386,16 @@ def _safe_handler_summary(result: Mapping[str, Any]) -> dict[str, object]:
             if not isinstance(artifact, Mapping):
                 continue
             item: dict[str, object] = {}
-            for key in ("script_id", "video_path", "manifest_path", "attribution_path", "video_codec", "audio_codec"):
+            for key in (
+                "script_id",
+                "script_source",
+                "media_asset_id",
+                "video_path",
+                "manifest_path",
+                "attribution_path",
+                "video_codec",
+                "audio_codec",
+            ):
                 value = artifact.get(key)
                 if isinstance(value, str) and 0 < len(value) <= 2048:
                     item[key] = value
@@ -393,9 +403,102 @@ def _safe_handler_summary(result: Mapping[str, Any]) -> dict[str, object]:
                 value = artifact.get(key)
                 if type(value) in (int, float) and value >= 0:
                     item[key] = value
+            fallback_count = artifact.get("fallback_scene_count")
+            if type(fallback_count) is int and 0 <= fallback_count <= 100:
+                item["fallback_scene_count"] = fallback_count
+            fallback_types = artifact.get("fallback_types")
+            if isinstance(fallback_types, (list, tuple)) and len(fallback_types) <= 20:
+                safe_types = [
+                    str(entry).strip()
+                    for entry in fallback_types
+                    if isinstance(entry, str) and 0 < len(entry.strip()) <= 128
+                ]
+                item["fallback_types"] = safe_types
+            raw_wm_codes = artifact.get("wikimedia_error_codes")
+            if isinstance(raw_wm_codes, (list, tuple)):
+                safe_wm_codes: list[str] = []
+                seen_wm: set[str] = set()
+                for entry in raw_wm_codes:
+                    if not isinstance(entry, str):
+                        continue
+                    code = entry.strip()
+                    if (
+                        0 < len(code) <= 128
+                        and re.fullmatch(r"[A-Za-z0-9_.:-]+", code)
+                        and code not in seen_wm
+                    ):
+                        seen_wm.add(code)
+                        safe_wm_codes.append(code)
+                        if len(safe_wm_codes) >= 10:
+                            break
+                item["wikimedia_error_codes"] = safe_wm_codes
             if item:
                 safe_artifacts.append(item)
         summary["artifacts"] = safe_artifacts
+    trend_error_code = result.get("trend_error_code")
+    if (
+        isinstance(trend_error_code, str)
+        and 0 < len(trend_error_code) <= 128
+        and re.fullmatch(r"[A-Za-z0-9_.:-]+", trend_error_code)
+    ):
+        summary["trend_error_code"] = trend_error_code
+    raw_trend_codes = result.get("trend_error_codes")
+    if isinstance(raw_trend_codes, (list, tuple)):
+        safe_trend_codes: list[str] = []
+        for entry in raw_trend_codes:
+            if not isinstance(entry, str):
+                continue
+            code = entry.strip()
+            if (
+                0 < len(code) <= 128
+                and re.fullmatch(r"[A-Za-z0-9_.:-]+", code)
+                and code not in safe_trend_codes
+            ):
+                safe_trend_codes.append(code)
+            if len(safe_trend_codes) >= 5:
+                break
+        if safe_trend_codes:
+            summary["trend_error_codes"] = safe_trend_codes
+    raw_post_codes = result.get("post_error_codes")
+    if isinstance(raw_post_codes, (list, tuple)):
+        safe_post_codes: list[str] = []
+        for entry in raw_post_codes:
+            if not isinstance(entry, str):
+                continue
+            code = entry.strip()
+            if (
+                0 < len(code) <= 128
+                and re.fullmatch(r"[A-Za-z0-9_.:-]+", code)
+                and code not in safe_post_codes
+            ):
+                safe_post_codes.append(code)
+            if len(safe_post_codes) >= 5:
+                break
+        if safe_post_codes:
+            summary["post_error_codes"] = safe_post_codes
+    requested_count = result.get("requested_count")
+    if type(requested_count) is int and 0 <= requested_count <= 100:
+        summary["requested_count"] = requested_count
+    trend_script_count = result.get("trend_script_count")
+    if type(trend_script_count) is int and 0 <= trend_script_count <= 10:
+        summary["trend_script_count"] = trend_script_count
+    raw_radar_topics = result.get("radar_topics")
+    if isinstance(raw_radar_topics, (list, tuple)):
+        radar_titles: list[str] = []
+        for entry in raw_radar_topics:
+            title: str | None = None
+            if isinstance(entry, str):
+                title = entry.strip()
+            elif isinstance(entry, Mapping):
+                raw_title = entry.get("title") or entry.get("query")
+                if isinstance(raw_title, str):
+                    title = raw_title.strip()
+            if title and len(title) <= 256:
+                radar_titles.append(title)
+            if len(radar_titles) >= 5:
+                break
+        if radar_titles:
+            summary["radar_topics"] = radar_titles
     external_request_count = result.get("external_request_count")
     if type(external_request_count) is int and 0 <= external_request_count <= 100:
         summary["external_request_count"] = external_request_count
@@ -1246,6 +1349,86 @@ def run_due_targets(
     return results
 
 
+FAILED_RESULT_STATUSES = frozenset({
+    "failed", "failed_retryable", "failed_permanent", "uncertain", "blocked",
+    "rejected", "lease_lost", "finish_rejected",
+})
+NOOP_RESULT_STATUSES = frozenset({
+    "no_op", "outside_dispatch_window", "skipped_waiting_approval",
+    "slot_not_enabled", "disabled",
+})
+_PUBLIC_RESULT_KEYS = ("target_key", "status", "reason", "error_code", "job_id")
+
+
+def overall_status(results: Sequence[Mapping[str, object]]) -> str:
+    """One status for a whole run: failed if any result failed, no_op if nothing ran."""
+    if any(item.get("status") in FAILED_RESULT_STATUSES for item in results):
+        return "failed"
+    if results and all(item.get("status") in NOOP_RESULT_STATUSES for item in results):
+        return "no_op"
+    return "completed"
+
+
+def run_scheduled_publish_slots(
+    repository: WorkerRepository,
+    owner_ids: Sequence[str] | None = None,
+    *,
+    now: datetime | None = None,
+    handlers_factory: Callable[
+        [WorkerRepository, str, Sequence[str]], Mapping[str, Callable[[dict], Mapping[str, object]]]
+    ] | None = None,
+) -> dict[str, object]:
+    """Run every due publish slot once, exactly as a timer-delivered run would.
+
+    The control API calls this when the database wakes it at a slot's time, so a slot
+    no longer waits for GitHub's timer. Publish targets only: generation needs Gemini
+    and FFmpeg and stays with the scheduled workflow. Both paths may overlap safely;
+    a slot is enqueued once and a job is claimed under a lease. Owners default to the
+    HT_STUDIO_ALLOWED_USER_IDS allowlist.
+    """
+    allowed = _owners_from_environment() if owner_ids is None else list(owner_ids)
+    owners = [validate_owner_id(owner_id, allowed) for owner_id in allowed]
+    if not owners:
+        raise WorkerSafetyError("owner_allowlist_missing")
+    current = now or datetime.now(AMMAN)
+    if current.tzinfo is None:
+        raise WorkerSafetyError("timezone_required")
+    build_handlers = handlers_factory or _build_runtime_handlers
+    results: list[dict[str, object]] = []
+    for owner_id in owners:
+        for target in sorted(PUBLISH_TARGETS):
+            gate = check_due_gate(
+                repository,
+                owner_id,
+                target_key=target,
+                allowed_owner_ids=owners,
+                now=current,
+                execution_mode="scheduled",
+            )
+            if not gate["needs_run"]:
+                continue
+            handlers = build_handlers(repository, owner_id, gate["due_targets"])
+            results.extend(run_due_targets(
+                repository,
+                owner_id,
+                handlers,
+                target_key=target,
+                allowed_owner_ids=owners,
+                now=current,
+                gate=gate,
+                execution_mode="scheduled",
+            ))
+    return {
+        "status": overall_status(results) if results else "no_op",
+        "execution_mode": "scheduled",
+        "local_time": current.astimezone(AMMAN).isoformat(),
+        "results": [
+            {key: item[key] for key in _PUBLIC_RESULT_KEYS if item.get(key) is not None}
+            for item in results
+        ],
+    }
+
+
 def _owners_from_environment() -> list[str]:
     owners = sorted(get_allowed_owner_ids())
     if not owners:
@@ -1305,6 +1488,11 @@ def main(
     ] | None = None,
     now: datetime | None = None,
 ) -> int:
+    if not logging.getLogger().handlers:
+        logging.basicConfig(
+            level=logging.WARNING,
+            format="%(levelname)s %(name)s: %(message)s",
+        )
     parser = argparse.ArgumentParser(description="HT STUDIO scheduled and controlled publish worker")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--check-env", action="store_true")
@@ -1454,22 +1642,10 @@ def main(
                 "owner_index": owner_index,
                 "results": results,
             })
-        failed = any(
-            item.get("status") in {
-                "failed", "failed_retryable", "failed_permanent", "uncertain", "blocked",
-                "rejected", "lease_lost", "finish_rejected",
-            }
-            for item in all_results
-        )
-        all_noop = bool(all_results) and all(
-            item.get("status") in {
-                "no_op", "outside_dispatch_window", "skipped_waiting_approval",
-                "slot_not_enabled", "disabled",
-            }
-            for item in all_results
-        )
+        run_status = overall_status(all_results)
+        failed = run_status == "failed"
         _json_output({
-            "status": "failed" if failed else "no_op" if all_noop else "completed",
+            "status": run_status,
             "execution_mode": args.mode,
             "target_key": args.target_key,
             "owner_count": len(owner_ids),

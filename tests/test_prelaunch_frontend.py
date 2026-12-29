@@ -95,6 +95,27 @@ class PrelaunchFrontendTests(unittest.TestCase):
         self.assertNotIn("النشر الحي المباشر", html)
         self.assertNotIn("النشر الحي المباشر", self.client.get("/static/js/studio_composer.js").text)
 
+    def test_media_facts_come_from_the_server_and_manual_fields_are_folded(self):
+        html = self.client.get("/").text
+        js = self.client.get("/static/js/studio_composer.js").text
+        css = self.client.get("/static/css/studio_ux_v2.css").text
+        self.assertIn('<div id="studioMediaCard" class="studio-media-card" aria-live="polite" hidden></div>', html)
+        manual = html.split('<details id="studioMediaManual"', 1)[1].split("</details>", 1)[0]
+        for field in ("studioMediaType", "studioMediaUrl", "studioMediaMime", "studioMediaSize",
+                      "studioMediaDuration", "studioMediaAspect", "studioMediaItems"):
+            self.assertIn(f'id="{field}"', manual)
+        self.assertIn("studio_composer.js?v=30", html)
+        self.assertIn("studio_ux_v2.css?v=4", html)
+        self.assertIn("select.addEventListener('click',()=>useMediaAsset(asset));", js)
+        self.assertIn("'/properties',{method:'POST'}", js)
+        self.assertIn("if(Number(result.aspect_ratio)>0){applyAssetFacts(", js)
+        # The same rule the scheduled worker applies to a Reel.
+        self.assertIn("asset.mime_type!=='video/mp4'", js)
+        self.assertIn("Math.abs(Number(asset.aspect_ratio)-9/16)>0.01", js)
+        self.assertIn("!(d>=3&&d<=90)", js)
+        for rule in (".studio-media-card", ".studio-media-badge.is-warn", ".studio-media-manual"):
+            self.assertIn(rule, css)
+
 
 if __name__ == "__main__":
     unittest.main()

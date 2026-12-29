@@ -1,11 +1,14 @@
 <!doctype html>
-<html lang="ar" dir="rtl">
+<html lang="ar" dir="rtl" data-ui="v3">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#101827"><meta name="description" content="HT STUDIO — مساحة عربية موحّدة لإعداد المحتوى ونشره على YouTube وFacebook وInstagram."><link rel="icon" href="/static/assets/favicon.svg" type="image/svg+xml"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet"><title>HT STUDIO | لوحة التحكم</title>
-<link rel="stylesheet" href="/static/css/app.css?v=44"><link rel="stylesheet" href="/static/css/live_publish.css?v=3">
-<link rel="stylesheet" href="/static/css/studio_ux_v2.css?v=3"></head>
-<body><script src="/static/js/studio_dialogs.js?v=1" defer></script><script src="/static/js/studio_preview_modal.js?v=2" defer></script><script src="/static/js/studio_preview_bridge.js?v=2" defer></script><script src="/static/js/studio_nav_v2.js?v=2" defer></script>
+<link rel="stylesheet" href="/static/css/tokens.css?v=1"><link rel="stylesheet" href="/static/css/app.css?v=44"><link rel="stylesheet" href="/static/css/live_publish.css?v=3">
+<link rel="stylesheet" href="/static/css/studio_ux_v2.css?v=4"><link rel="stylesheet" href="/static/css/analytics.css?v=1">
+<link rel="stylesheet" href="/static/css/components.css?v=1">
+<link rel="stylesheet" href="/static/css/home_screen_v2.css?v=1"><link rel="stylesheet" href="/static/css/content_screen_v2.css?v=1"><link rel="stylesheet" href="/static/css/accounts_screen_v2.css?v=1">
+<link rel="stylesheet" href="/static/css/fonts.css?v=1"><link rel="stylesheet" href="/static/css/theme_v3.css?v=1"></head>
+<body><script src="/static/js/studio_dialogs.js?v=1" defer></script><script src="/static/js/studio_preview_modal.js?v=2" defer></script><script src="/static/js/studio_preview_bridge.js?v=2" defer></script><script src="/static/js/studio_nav_v2.js?v=3" defer></script>
 <div class="opening-screen" id="openingScreen" aria-label="HT STUDIO">
   <div class="opening-text">إبداعنا يبدأ<br>حيث تنتهي الواقعية</div>
   <div class="opening-credit">فريق عمل منصة سهل</div>
@@ -52,13 +55,12 @@
 <div class="sidebar-label">مساحة العمل</div><nav class="sidebar-nav primary-nav" aria-label="Main navigation">
 <a data-workspace-link data-workspace="dashboard" href="#dashboard"><span>⌂</span>الرئيسية</a>
 <a data-workspace-link data-workspace="studio" href="#studio"><span>✎</span>الاستوديو</a>
-<a data-workspace-link data-workspace="contentLibrary" href="#contentLibrary"><span>▤</span>المكتبة</a>
+<a data-workspace-link data-workspace="analytics" href="#analytics"><span>▥</span>التحليلات</a>
 <a data-workspace-link data-workspace="calendar" href="#calendar" id="navCalendar"><span>▦</span>التقويم</a>
 <a data-workspace-link data-workspace="queue" href="#queue"><span>⇄</span>العمليات</a>
-<a data-workspace-link data-workspace="accounts" href="#accounts" id="navAccounts"><span>◎</span>الحسابات</a>
 <button class="mobile-more-toggle" id="mobileMoreToggle" type="button" aria-expanded="false" aria-controls="mobileMoreMenu"><span aria-hidden="true">⋯</span>المزيد</button>
 </nav>
-<div class="mobile-more-menu" id="mobileMoreMenu" hidden><a data-workspace-link data-workspace="platformInfo" href="#platformInfo">عن المنصة والتواصل</a><a data-workspace-link data-workspace="calendar" href="#calendar">التقويم والجدولة</a><a data-workspace-link data-workspace="accounts" href="#accounts">الحسابات والاتصالات</a><a href="#about">عن المنصة</a><a href="#contact">التواصل</a><div class="mobile-owner-actions"><strong>قائمة المالك</strong><button type="button" data-owner-export>تصدير المسودات المحلية</button><label>استيراد المسودات المحلية<input type="file" accept="application/json,.json" data-owner-import></label><button type="button" class="secondary" data-owner-logout>تسجيل الخروج</button></div></div>
+<div class="mobile-more-menu" id="mobileMoreMenu" hidden><a data-workspace-link data-workspace="contentLibrary" href="#contentLibrary">مكتبة المحتوى</a><a data-workspace-link data-workspace="platformInfo" href="#platformInfo">عن المنصة والتواصل</a><a data-workspace-link data-workspace="analytics" href="#analytics">التحليلات</a><a data-workspace-link data-workspace="calendar" href="#calendar">التقويم والجدولة</a><a data-workspace-link data-workspace="accounts" href="#accounts">الحسابات والاتصالات</a><a href="#about">عن المنصة</a><a href="#contact">التواصل</a><div class="mobile-owner-actions"><strong>قائمة المالك</strong><button type="button" data-owner-export>تصدير المسودات المحلية</button><label>استيراد المسودات المحلية<input type="file" accept="application/json,.json" data-owner-import></label><button type="button" class="secondary" data-owner-logout>تسجيل الخروج</button></div></div>
 
 <div class="sidebar-label sidebar-secondary-label">المنصة</div>
 <nav class="sidebar-nav secondary-nav"><a data-workspace-link data-workspace="platformInfo" href="#platformInfo"><span>ⓘ</span>عن المنصة</a><a data-workspace-link data-workspace="platformInfo" href="#contact"><span>✉</span>التواصل</a></nav>
@@ -95,9 +97,26 @@
   <div id="homeAccountsNotice" class="home-accounts-notice" role="status" aria-live="polite" hidden></div>
 </section>
 <section class="card home-upcoming-card"><div><div class="eyebrow">SERVER PLANNING</div><h3>أقرب موعد محفوظ</h3><p id="homeUpcomingSummary">لا توجد مواعيد محلية محفوظة.</p></div><a href="#calendar">فتح التقويم</a></section>
+<section class="card home-upcoming-card home-runtime-card" aria-label="صحة التشغيل والجدولة">
+  <div class="home-runtime-content">
+    <div class="eyebrow">RUNTIME HEALTH</div>
+    <h3>صحة التشغيل والجدولة</h3>
+    <p id="homeSchedulerStatus" data-state="loading">جارٍ التحقق من حالة المجدول…</p>
+    <div class="home-runtime-details">
+      <span>آخر إشارة للمجدول: <strong id="homeSchedulerLastTick">جارٍ التحميل…</strong></span>
+      <span>آخر نتيجة: <strong id="homeSchedulerLastOutcome">جارٍ التحميل…</strong></span>
+    </div>
+    <div id="homeRuntimeNotice" class="home-runtime-notice" role="status" aria-live="polite" hidden></div>
+  </div>
+  <div class="home-runtime-actions">
+    <small id="homeRuntimeChecked">لم يُجرَ الفحص بعد.</small>
+    <button class="secondary" id="homeRuntimeRefresh" type="button">تحديث الحالة</button>
+  </div>
+</section>
 <div id="dataError" class="alert" role="alert"></div>
 </section>
 <section id="accounts" class="workspace-section hidden">
+<nav class="ht-workspace-shortcuts" aria-label="التنقل بين مساحات العمل"><a class="ht-button" data-workspace-link data-workspace="queue" href="#queue">العودة إلى العمليات</a></nav>
 <div class="section-head"><div><div class="eyebrow">CONNECTED ACCOUNTS</div><h2>الحسابات والاتصالات</h2><p class="sub">حالة الربط والصلاحيات المعروفة لكل منصة. الحالة المحفوظة لا تعني نجاح فحص حي حديث.</p></div><span class="readonly-chip">بيانات الحسابات الفعلية فقط</span></div>
 <div class="grid">
 <article class="card platform platform-youtube"><div class="platform-head"><div class="logo" aria-label="YouTube" title="YouTube"><svg viewBox="0 0 24 24" role="img" aria-hidden="true"><path fill="currentColor" d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31 31 0 0 0 0 12a31 31 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31 31 0 0 0 24 12a31 31 0 0 0-.5-5.8ZM9.6 15.6V8.4L15.8 12l-6.2 3.6Z"/></svg></div><img class="account-avatar" id="youtubeAvatar" alt="صورة قناة YouTube"><span id="youtubeStatus" class="status" data-state="loading">جارٍ التحميل…</span></div><h3>YouTube</h3><p>حالة القناة والاتصال والصلاحيات المقروءة.</p><div class="platform-foot"><span id="youtubeMeta" class="muted">جارٍ تحميل حالة الاتصال…</span><div class="platform-actions"><button id="verifyYoutube" class="secondary" type="button" title="فحص اتصال للقراءة فقط؛ لا يعيد الربط ولا يطلب صلاحيات نشر" aria-label="التحقق من اتصال YouTube" disabled>تحقق الآن</button><button id="connectYoutube" type="button" hidden>ربط القناة</button></div></div><div class="mini-stats"><div class="mini-stat"><span>المشتركون</span><strong id="youtubeSubscribers">—</strong></div><div class="mini-stat"><span>الفيديوهات</span><strong id="youtubeVideos">—</strong></div><div class="mini-stat"><span>المشاهدات</span><strong id="youtubeViews">—</strong></div></div></article>
@@ -107,6 +126,7 @@
 <details class="card connections" id="connectionManagement"><summary style="cursor:pointer;font-weight:700">إدارة الاتصالات وإلغاء الربط</summary><p class="sub" style="margin:10px 0">افتح هذا القسم عند الحاجة لمراجعة الاتصالات أو إلغاء ربط أحدها.</p><div id="connectionList"><div class="empty">جارٍ تحميل الاتصالات...</div></div></details>
 </section>
 <section id="contentLibrary" class="workspace-section hidden">
+<nav class="ht-workspace-shortcuts" aria-label="التنقل بين مساحات العمل"><a class="ht-button" data-workspace-link data-workspace="studio" href="#studio">العودة إلى الاستوديو</a></nav>
 <div class="section-head library-heading"><div><div class="eyebrow">CONTENT / LIBRARY</div><h2>مكتبة المحتوى</h2><p class="sub">محتوى حقيقي يُجلب من الحسابات المتصلة؛ لا توجد عينات أو منشورات تجريبية.</p></div><span class="readonly-chip">مصادر فعلية فقط</span></div>
 <div class="card connections" id="contentLibraryPanel">
 <div class="library-toolbar">
@@ -117,7 +137,15 @@
 <div class="content-tabs" id="contentPlatformTabs"></div><div id="contentSources" class="source-status-list" aria-live="polite"></div>
 <div id="contentItems"><div class="empty">اختر منصة لعرض المحتوى.</div></div><div class="pager" id="contentPager"></div></div>
 </section>
+<section id="analytics" class="workspace-section hidden">
+<div class="section-head"><div><div class="eyebrow">GROWTH / ANALYTICS</div><h2>التحليلات</h2><p class="sub">أي محتوى جلب متابعين جدداً. الأرقام تُقرأ من المنصات عند فتح الصفحة ولا تُخزَّن.</p></div><span class="readonly-chip">قراءة فقط</span></div>
+<div class="card analytics-panel">
+<div class="analytics-toolbar"><div class="analytics-periods" role="group" aria-label="فترة التحليل"><button type="button" class="secondary" data-analytics-days="7" aria-pressed="false">7 أيام</button><button type="button" class="secondary is-active" data-analytics-days="28" aria-pressed="true">28 يوماً</button><button type="button" class="secondary" data-analytics-days="90" aria-pressed="false">90 يوماً</button></div><button type="button" class="secondary" id="analyticsRefresh">تحديث</button></div>
+<div id="analyticsBody" aria-live="polite"><div class="empty">تظهر الأرقام هنا بعد تسجيل الدخول.</div></div>
+</div>
+</section>
 <section id="studio" class="workspace-section hidden">
+<nav class="ht-workspace-shortcuts" aria-label="التنقل بين مساحات العمل"><a class="ht-button" data-workspace-link data-workspace="contentLibrary" href="#contentLibrary">مكتبة المحتوى</a></nav>
 <div class="section-head"><div><div class="eyebrow">CREATE / COMPOSE</div><h2>استوديو المحتوى</h2><p class="sub">إعداد المحتوى المركزي وتخصيص نسخ مستقلة لكل منصة.</p></div><span class="phase-chip">حفظ على الخادم · نشر فوري بتأكيد</span></div>
 <div class="studio-workbench">
   <div class="studio-editor card">
@@ -138,9 +166,9 @@
         <label class="studio-field">Caption<textarea id="studioInstagramCaption" rows="4" maxlength="2200"></textarea></label><label class="studio-field">نوع المنشور<select id="studioInstagramType"><option value="feed">Feed · صورة (النشر الفوري فقط)</option><option value="reel">Reel</option><option value="carousel">Carousel (غير مدعوم حالياً)</option></select><span class="studio-field-hint">النشر المجدول ينفّذ Reel فقط. الصورة تُنشر من «نشر الآن» أسفل المحرر، وCarousel غير مدعوم حالياً.</span></label><label class="studio-field">Hashtags إضافية (افصل بينها بفواصل)<input id="studioInstagramTags"><span class="studio-field-hint">تُحتسب ضمن حد 30 هاشتاغ. لضمان ظهورها اكتبها داخل الـCaption نفسه.</span></label><label class="studio-check"><input id="studioInstagramCover" type="checkbox"> يتضمن غلافاً مخصصاً</label>
       </div></details>
     </div>
-    <div class="studio-media-panel"><div class="eyebrow">MEDIA LIBRARY</div><h3>رفع الصور والفيديوهات</h3><p class="sub">ارفع ملفاً واحداً حتى 50 MB. يُخزّن في مكتبة خاصة ولا يصبح رابطاً عاماً.</p><div class="studio-upload-row"><label class="studio-field">اختر صورة أو فيديو<input id="studioMediaFile" type="file" accept="image/jpeg,image/png,video/mp4,video/quicktime"></label><button id="studioMediaUpload" type="button" class="secondary">رفع إلى المكتبة</button></div><div id="studioMediaPreview" class="studio-media-preview" aria-live="polite"></div><div id="studioMediaLibrary" class="studio-media-library" aria-live="polite"><p class="studio-local-note">جارٍ تحميل مكتبة الوسائط…</p></div><div class="studio-fields">
+    <div class="studio-media-panel"><div class="eyebrow">MEDIA LIBRARY</div><h3>رفع الصور والفيديوهات</h3><p class="sub">ارفع ملفاً واحداً حتى 50 MB. يُخزّن في مكتبة خاصة ولا يصبح رابطاً عاماً.</p><div class="studio-upload-row"><label class="studio-field">اختر صورة أو فيديو<input id="studioMediaFile" type="file" accept="image/jpeg,image/png,video/mp4,video/quicktime"></label><button id="studioMediaUpload" type="button" class="secondary">رفع إلى المكتبة</button></div><div id="studioMediaPreview" class="studio-media-preview" aria-live="polite"></div><div id="studioMediaLibrary" class="studio-media-library" aria-live="polite"><p class="studio-local-note">جارٍ تحميل مكتبة الوسائط…</p></div><div id="studioMediaCard" class="studio-media-card" aria-live="polite" hidden></div><details id="studioMediaManual" class="studio-media-manual"><summary>خصائص الوسيط · تُملأ من الملف نفسه عند اختياره</summary><p class="studio-field-hint">تحتاج هذه الحقول عند استخدام رابط عام بدل ملف من المكتبة، أو مع ملف تعذّر قياسه.</p><div class="studio-fields">
       <label class="studio-field">نوع الوسيط<select id="studioMediaType"><option value="none">بدون وسيط</option><option value="image">صورة</option><option value="video">فيديو</option><option value="carousel">مجموعة صور</option></select></label><label class="studio-field">رابط الوسيط العام HTTPS<input id="studioMediaUrl" type="url" placeholder="https://"></label><label class="studio-field">MIME Type<input id="studioMediaMime" placeholder="image/jpeg أو video/mp4"></label><label class="studio-field">الحجم MB<input id="studioMediaSize" type="number" min="0" step="0.1"></label><label class="studio-field">المدة بالثواني<input id="studioMediaDuration" type="number" min="0.1" step="0.1"></label><label class="studio-field">نسبة العرض إلى الارتفاع<input id="studioMediaAspect" type="number" min="0.1" step="0.01"></label><label class="studio-field">عدد عناصر Carousel<input id="studioMediaItems" type="number" min="2" max="10" step="1"></label>
-    </div><p class="studio-local-note">حالة الوسيط: <strong id="studioMediaState">لم يُحدّد وسيط</strong> · تحفظ المسودة معرّف الملف فقط.</p></div>
+    </div></details><p class="studio-local-note">حالة الوسيط: <strong id="studioMediaState">لم يُحدّد وسيط</strong> · تحفظ المسودة معرّف الملف فقط.</p></div>
     <div class="studio-actions"><button id="studioNewDraft" class="secondary" type="button">مسودة جديدة</button><button id="studioSaveDraft" type="button">حفظ ومزامنة</button><button id="studioDeleteDraft" class="danger" type="button" disabled>حذف المسودة</button><button id="studioPreflight" class="secondary" type="button" disabled>فحص جاهزية المنشور</button><button id="studioPreviewPopupOpen" class="secondary" type="button" data-studio-preview-open>معاينة موسّعة</button><button id="studioExportDrafts" class="secondary" type="button">تصدير JSON</button><label class="studio-import-button">استيراد JSON<input id="studioImportDrafts" type="file" accept="application/json,.json" hidden></label></div><span id="studioPreviewPopupStatus" role="status" aria-live="polite"></span><div id="studioPreflightResult" class="studio-preflight-result" aria-live="polite"></div>
   </div>
   <aside class="studio-side">
@@ -158,6 +186,7 @@
   <p class="workflow-disclaimer">المسودات والموافقات وسجل المهام محفوظة في Supabase. يعمل DRY_RUN كمحاكاة بلا نشر خارجي، ولا يبدأ LIVE إلا عند تفعيل جدول النشر الحي صراحةً، وتسجيل الموافقة المطلوبة، ونجاح جميع فحوص الحساب والوسائط والصلاحيات.</p>
 </section>
 <section id="queue" class="workspace-section hidden">
+<nav class="ht-workspace-shortcuts" aria-label="التنقل بين مساحات العمل"><a class="ht-button" data-workspace-link data-workspace="accounts" href="#accounts">الحسابات والاتصالات</a></nav>
   <div class="section-head"><div><div class="eyebrow">OPERATIONS / APPROVALS</div><h2>الموافقات والطابور</h2><p class="sub">بوابة موافقة صريحة قبل أي تنفيذ مجدول، سواء كان تجربة بدون نشر أو نشراً فعلياً.</p></div><span class="phase-chip">موافقة صريحة قبل التنفيذ</span></div>
   <div class="workflow-stats"><article class="card workflow-stat"><span>بانتظار الموافقة</span><strong id="workflowPendingCount">0</strong></article><article class="card workflow-stat"><span>تمت الموافقة</span><strong id="workflowApprovedCount">0</strong></article><article class="card workflow-stat"><span>محاكاة مكتملة</span><strong id="workflowDryRunCount">0</strong></article></div>
   <section class="card workflow-queue-card"><div class="studio-card-head"><div><div class="eyebrow">APPROVAL GATE</div><h3>طلبات الموافقة</h3><p class="sub">لا يظهر طلب هنا إلا بعد حفظ المسودة واجتياز فحوص المحاكاة والاتصال لكل منصة.</p></div></div><p id="workflowStorageNotice" class="workflow-storage-notice" aria-live="polite"></p><div id="approvalQueue"><div class="empty">لا توجد طلبات موافقة.</div></div></section>
@@ -206,5 +235,7 @@
 <div id="copyToast" class="copy-toast" role="status" aria-live="polite"></div>
 <button id="backToTop" aria-label="العودة إلى أعلى الصفحة" title="العودة إلى الأعلى">↑</button></main></div></div>
 <script src="/static/vendor/supabase-js-2.121.0.umd.js"></script>
-<script src="/static/js/studio_drafts.js?v=7"></script><script src="/static/js/studio_previews.js?v=5"></script><script src="/static/js/studio_payload.js?v=6"></script><script src="/static/js/studio_composer.js?v=29"></script><script src="/static/js/studio_workflow.js?v=22"></script><script src="/static/js/app.js?v=31"></script><script src="/static/js/studio_live_publish.js?v=4"></script>
+<script src="/static/js/studio_drafts.js?v=7"></script><script src="/static/js/studio_previews.js?v=5"></script><script src="/static/js/studio_payload.js?v=6"></script><script src="/static/js/studio_composer.js?v=30"></script><script src="/static/js/studio_workflow.js?v=22"></script><script src="/static/js/runtime_health.js?v=1"></script>
+<script src="/static/js/app.js?v=33"></script><script src="/static/js/studio_live_publish.js?v=4"></script><script src="/static/js/studio_analytics.js?v=2"></script>
+<script src="/static/js/nav_primary_cta.js?v=1"></script><script src="/static/js/home_screen_v2.js?v=1"></script><script src="/static/js/content_screen_v2.js?v=1"></script><script src="/static/js/accounts_screen_v2.js?v=1"></script>
 </body></html>

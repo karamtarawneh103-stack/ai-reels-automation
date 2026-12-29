@@ -1,0 +1,788 @@
+/* HT STUDIO Theme v3 — Shell, shared primitives, and Home (#dashboard).
+ * Scoped strictly under :root[data-ui="v3"] with zero overrides outside the token block.
+ */
+
+:root[data-ui="v3"] {
+  --v3-canvas: #0D1524;
+  --v3-surface: #151F33;
+  --v3-raised: #1C2942;
+  --v3-line: #2A3A55;
+  --v3-text: #EEF2F8;
+  --v3-muted: #A7B4C8;
+  --v3-gold: #D8A956;
+  --v3-on-gold: #1A1304;
+  --v3-success: #5FCFA4;
+  --v3-warning: #F0C36A;
+  --v3-danger: #FF8F8F;
+  --v3-info: #86B4FF;
+
+  --v3-font-ui: "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --v3-font-display: "Reem Kufi", "IBM Plex Sans Arabic", sans-serif;
+
+  --v3-space-1: 4px;
+  --v3-space-2: 8px;
+  --v3-space-3: 12px;
+  --v3-space-4: 16px;
+  --v3-space-5: 20px;
+  --v3-space-6: 24px;
+  --v3-space-7: 28px;
+  --v3-space-8: 32px;
+
+  --v3-radius-panel: 16px;
+  --v3-radius-control: 10px;
+  --v3-radius-pill: 999px;
+
+  --v3-shadow-float: 0 10px 28px rgba(4, 9, 18, 0.42);
+  --v3-tint-danger: rgba(255, 143, 143, 0.12);
+  --v3-tint-warning: rgba(240, 195, 106, 0.12);
+  --v3-tint-success: rgba(95, 207, 164, 0.12);
+  --v3-tint-info: rgba(134, 180, 255, 0.12);
+  --v3-duration: 150ms;
+}
+
+/* Base typography & canvas */
+:root[data-ui="v3"] body {
+  background: var(--v3-canvas);
+  color: var(--v3-text);
+  font-family: var(--v3-font-ui);
+  font-size: 15px;
+  line-height: 1.75;
+}
+
+:root[data-ui="v3"] small {
+  font-size: 13px;
+}
+
+:root[data-ui="v3"] h1 {
+  font-family: var(--v3-font-display);
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--v3-text);
+  margin: 0;
+}
+
+:root[data-ui="v3"] h2 {
+  font-family: var(--v3-font-display);
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--v3-text);
+  margin: 0;
+}
+
+:root[data-ui="v3"] h3,
+:root[data-ui="v3"] .card h3,
+:root[data-ui="v3"] .card h4 {
+  font-family: var(--v3-font-ui);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--v3-text);
+  margin: 0;
+}
+
+:root[data-ui="v3"] .eyebrow {
+  display: none;
+}
+
+:root[data-ui="v3"] .mini-stat,
+:root[data-ui="v3"] .status,
+:root[data-ui="v3"] .pill,
+:root[data-ui="v3"] .readonly-chip,
+:root[data-ui="v3"] .phase-chip,
+:root[data-ui="v3"] time {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Keyboard focus ring */
+:root[data-ui="v3"] a:focus-visible,
+:root[data-ui="v3"] .workspace-section button:focus-visible,
+:root[data-ui="v3"] aside.app-sidebar button:focus-visible,
+:root[data-ui="v3"] #authView button:focus-visible,
+:root[data-ui="v3"] input:focus-visible,
+:root[data-ui="v3"] textarea:focus-visible,
+:root[data-ui="v3"] select:focus-visible,
+:root[data-ui="v3"] summary:focus-visible,
+:root[data-ui="v3"] [tabindex]:focus-visible {
+  outline: 2px solid var(--v3-gold);
+  outline-offset: 2px;
+}
+
+/* Auth screen (#authView) specific controls */
+:root[data-ui="v3"] #loginBtn.auth-submit {
+  background: var(--v3-gold);
+  color: var(--v3-on-gold);
+  border: 1px solid var(--v3-gold);
+  border-radius: var(--v3-radius-control);
+  min-height: 44px;
+  font-family: var(--v3-font-ui);
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: none;
+  transition: border-color var(--v3-duration) ease, transform var(--v3-duration) ease;
+}
+
+:root[data-ui="v3"] #loginBtn.auth-submit:hover {
+  border-color: var(--v3-text);
+}
+
+:root[data-ui="v3"] #forgotPassword.auth-text-button {
+  background: transparent;
+  border: 0;
+  color: var(--v3-muted);
+  font-family: var(--v3-font-ui);
+  font-size: 14px;
+  font-weight: 500;
+  box-shadow: none;
+  text-decoration: none;
+}
+
+:root[data-ui="v3"] #forgotPassword.auth-text-button:hover {
+  background: transparent;
+  color: var(--v3-text);
+  text-decoration: underline;
+}
+
+/* Sidebar visual styling (color, background, border-color, font only — no layout outside desktop media query) */
+:root[data-ui="v3"] aside.app-sidebar {
+  background: var(--v3-surface);
+  border-color: var(--v3-line);
+  border-inline-end-color: var(--v3-line);
+  border-block-start-color: var(--v3-line);
+  box-shadow: none;
+  font-family: var(--v3-font-ui);
+}
+
+:root[data-ui="v3"] aside.app-sidebar a.sidebar-brand {
+  color: var(--v3-text);
+  text-decoration: none;
+  border-radius: var(--v3-radius-control);
+  transition: background-color var(--v3-duration) ease;
+}
+
+:root[data-ui="v3"] aside.app-sidebar a.sidebar-brand:hover {
+  background: var(--v3-raised);
+}
+
+:root[data-ui="v3"] aside.app-sidebar a.sidebar-brand strong {
+  font-family: var(--v3-font-ui);
+  font-weight: 600;
+  color: var(--v3-text);
+}
+
+:root[data-ui="v3"] aside.app-sidebar a.sidebar-brand small {
+  display: none;
+}
+
+:root[data-ui="v3"] aside.app-sidebar img.sidebar-mark {
+  border-radius: var(--v3-radius-control);
+  border: 1px solid var(--v3-line);
+}
+
+:root[data-ui="v3"] aside.app-sidebar .sidebar-label {
+  color: var(--v3-muted);
+  font-family: var(--v3-font-ui);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+:root[data-ui="v3"] aside.app-sidebar .sidebar-nav a {
+  border-color: transparent;
+  border-inline-start-color: transparent;
+  border-radius: var(--v3-radius-control);
+  background: transparent;
+  color: var(--v3-muted);
+  font-family: var(--v3-font-ui);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  box-shadow: none;
+  transition: background-color var(--v3-duration) ease, color var(--v3-duration) ease,
+    border-color var(--v3-duration) ease;
+}
+
+:root[data-ui="v3"] aside.app-sidebar .sidebar-nav a:hover {
+  background: var(--v3-raised);
+  color: var(--v3-text);
+}
+
+:root[data-ui="v3"] aside.app-sidebar .sidebar-nav a.active,
+:root[data-ui="v3"] aside.app-sidebar .sidebar-nav a[aria-current],
+:root[data-ui="v3"] aside.app-sidebar .sidebar-nav a.is-current-group {
+  background: var(--v3-raised);
+  color: var(--v3-text);
+  border-color: transparent;
+  border-inline-start-color: var(--v3-gold);
+  font-weight: 600;
+  box-shadow: none;
+}
+
+:root[data-ui="v3"] aside.app-sidebar .sidebar-owner-menu {
+  border-color: var(--v3-line);
+  border-radius: var(--v3-radius-panel);
+  background: var(--v3-canvas);
+  box-shadow: none;
+}
+
+:root[data-ui="v3"] aside.app-sidebar .sidebar-owner-menu .owner-menu-title {
+  color: var(--v3-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+:root[data-ui="v3"] aside.app-sidebar .sidebar-owner-menu .owner-menu-actions button {
+  background: var(--v3-surface);
+  color: var(--v3-text);
+  border-color: var(--v3-line);
+  border-radius: var(--v3-radius-control);
+}
+
+:root[data-ui="v3"] aside.app-sidebar .sidebar-owner-menu .owner-menu-actions button:hover {
+  background: var(--v3-raised);
+}
+
+:root[data-ui="v3"] aside.app-sidebar .sidebar-foot {
+  border-block-start-color: var(--v3-line);
+  color: var(--v3-muted);
+  font-size: 13px;
+}
+
+:root[data-ui="v3"] .mobile-more-toggle {
+  background: transparent;
+  color: var(--v3-muted);
+  border-color: transparent;
+  font-family: var(--v3-font-ui);
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: none;
+}
+
+:root[data-ui="v3"] .mobile-more-toggle:hover {
+  background: var(--v3-raised);
+  color: var(--v3-text);
+  border-color: var(--v3-line);
+}
+
+:root[data-ui="v3"] .mobile-more-menu {
+  background: var(--v3-surface);
+  color: var(--v3-text);
+  border-color: var(--v3-line);
+  font-family: var(--v3-font-ui);
+  box-shadow: none;
+}
+
+/* Desktop sidebar layout (strictly above 680px so mobile bottom bar stays intact) */
+@media (min-width: 681px) {
+  :root[data-ui="v3"] aside.app-sidebar {
+    border-inline-end: 1px solid var(--v3-line);
+    padding: var(--v3-space-5) var(--v3-space-4);
+    gap: var(--v3-space-4);
+  }
+
+  :root[data-ui="v3"] aside.app-sidebar a.sidebar-brand {
+    display: flex;
+    align-items: center;
+    gap: var(--v3-space-3);
+    padding: var(--v3-space-2);
+  }
+
+  :root[data-ui="v3"] aside.app-sidebar .sidebar-label {
+    padding-inline: var(--v3-space-3);
+    margin-block-start: var(--v3-space-3);
+    margin-block-end: var(--v3-space-1);
+  }
+
+  :root[data-ui="v3"] aside.app-sidebar .sidebar-nav {
+    display: flex;
+    flex-direction: column;
+    gap: var(--v3-space-1);
+  }
+
+  :root[data-ui="v3"] aside.app-sidebar .sidebar-nav a {
+    display: flex;
+    align-items: center;
+    gap: var(--v3-space-3);
+    min-height: 44px;
+    padding: var(--v3-space-2) var(--v3-space-3);
+    border: 1px solid transparent;
+    border-inline-start: 3px solid transparent;
+  }
+
+  :root[data-ui="v3"] aside.app-sidebar .sidebar-nav a.active,
+  :root[data-ui="v3"] aside.app-sidebar .sidebar-nav a[aria-current],
+  :root[data-ui="v3"] aside.app-sidebar .sidebar-nav a.is-current-group {
+    border-inline-start: 3px solid var(--v3-gold);
+  }
+
+  :root[data-ui="v3"] aside.app-sidebar .sidebar-owner-menu {
+    margin-block-start: var(--v3-space-4);
+    padding: var(--v3-space-3);
+    border: 1px solid var(--v3-line);
+  }
+
+  :root[data-ui="v3"] aside.app-sidebar .sidebar-owner-menu .owner-menu-title {
+    margin-block-end: var(--v3-space-2);
+  }
+
+  :root[data-ui="v3"] aside.app-sidebar .sidebar-owner-menu .owner-menu-actions {
+    display: flex;
+    flex-direction: column;
+    gap: var(--v3-space-2);
+  }
+
+  :root[data-ui="v3"] aside.app-sidebar .sidebar-owner-menu .owner-menu-actions button {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  :root[data-ui="v3"] aside.app-sidebar .sidebar-foot {
+    margin-block-start: auto;
+    padding-block-start: var(--v3-space-3);
+    border-block-start: 1px solid var(--v3-line);
+  }
+}
+
+/* Main workspace shell */
+:root[data-ui="v3"] main.wrap {
+  padding: var(--v3-space-6) var(--v3-space-8);
+  background: var(--v3-canvas);
+  color: var(--v3-text);
+}
+
+:root[data-ui="v3"] main.wrap header.top {
+  display: none;
+}
+
+:root[data-ui="v3"] section.workspace-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--v3-space-5);
+}
+
+:root[data-ui="v3"] section.workspace-section div.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--v3-space-3);
+}
+
+:root[data-ui="v3"] section.workspace-section div.section-head p.sub {
+  margin: var(--v3-space-1) 0 0;
+  color: var(--v3-muted);
+}
+
+:root[data-ui="v3"] section.workspace-section div.section-head div.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--v3-space-2);
+}
+
+/* Shared panels, controls, typography & status badges */
+:root[data-ui="v3"] .card {
+  background: var(--v3-surface);
+  border: 1px solid var(--v3-line);
+  border-radius: var(--v3-radius-panel);
+  padding: var(--v3-space-5);
+  box-shadow: none;
+  color: var(--v3-text);
+}
+
+:root[data-ui="v3"] .workspace-section button,
+:root[data-ui="v3"] aside.app-sidebar button {
+  min-height: 40px;
+  padding: var(--v3-space-2) var(--v3-space-4);
+  border: 1px solid var(--v3-line);
+  border-radius: var(--v3-radius-control);
+  background: var(--v3-raised);
+  color: var(--v3-text);
+  font-family: var(--v3-font-ui);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+  text-decoration: none;
+  box-shadow: none;
+  transition: background-color var(--v3-duration) ease, border-color var(--v3-duration) ease,
+    color var(--v3-duration) ease, transform var(--v3-duration) ease;
+}
+
+:root[data-ui="v3"] #newPostFab,
+:root[data-ui="v3"] .ht-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--v3-space-2);
+  min-height: 40px;
+  padding: var(--v3-space-2) var(--v3-space-4);
+  border: 1px solid var(--v3-line);
+  border-radius: var(--v3-radius-control);
+  background: var(--v3-raised);
+  color: var(--v3-text);
+  font-family: var(--v3-font-ui);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+  text-decoration: none;
+  box-shadow: none;
+  transition: background-color var(--v3-duration) ease, border-color var(--v3-duration) ease,
+    color var(--v3-duration) ease, transform var(--v3-duration) ease;
+}
+
+:root[data-ui="v3"] .workspace-section button:hover,
+:root[data-ui="v3"] aside.app-sidebar button:hover,
+:root[data-ui="v3"] .ht-button:hover {
+  background: var(--v3-surface);
+  border-color: var(--v3-muted);
+}
+
+:root[data-ui="v3"] .workspace-section button.secondary,
+:root[data-ui="v3"] aside.app-sidebar button.secondary {
+  background: transparent;
+  color: var(--v3-text);
+  border: 1px solid var(--v3-line);
+}
+
+:root[data-ui="v3"] .workspace-section button.secondary:hover,
+:root[data-ui="v3"] aside.app-sidebar button.secondary:hover {
+  background: var(--v3-raised);
+  border-color: var(--v3-muted);
+}
+
+/* Single gold primary CTA per screen */
+:root[data-ui="v3"] #newPostFab,
+:root[data-ui="v3"] .ht-button--primary,
+:root[data-ui="v3"] button#homeDraftAction {
+  background: var(--v3-gold);
+  color: var(--v3-on-gold);
+  border: 1px solid var(--v3-gold);
+  border-radius: var(--v3-radius-control);
+  font-family: var(--v3-font-ui);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+:root[data-ui="v3"] #newPostFab:hover,
+:root[data-ui="v3"] .ht-button--primary:hover,
+:root[data-ui="v3"] button#homeDraftAction:hover {
+  transform: translateY(-1px);
+  border-color: var(--v3-text);
+}
+
+:root[data-ui="v3"] #newPostFab {
+  box-shadow: var(--v3-shadow-float);
+}
+
+:root[data-ui="v3"] body:has(#dashboard:not(.hidden)) #newPostFab {
+  display: none;
+}
+
+:root[data-ui="v3"] .sub,
+:root[data-ui="v3"] .muted {
+  color: var(--v3-muted);
+}
+
+:root[data-ui="v3"] .empty {
+  padding: var(--v3-space-6);
+  border: 1px dashed var(--v3-line);
+  border-radius: var(--v3-radius-panel);
+  background: var(--v3-surface);
+  color: var(--v3-muted);
+  text-align: center;
+  box-shadow: none;
+}
+
+/* Notices and alerts: 10px radius, 3px start stripe, surface bg, normal text */
+:root[data-ui="v3"] .home-accounts-notice,
+:root[data-ui="v3"] .home-runtime-notice,
+:root[data-ui="v3"] section#dashboard #homeAccountsNotice.home-accounts-notice,
+:root[data-ui="v3"] section#dashboard #homeRuntimeNotice.home-runtime-notice,
+:root[data-ui="v3"] .alert,
+:root[data-ui="v3"] section#dashboard #dataError.alert {
+  padding: var(--v3-space-3) var(--v3-space-4);
+  border: 1px solid var(--v3-line);
+  border-inline-start: 3px solid var(--v3-warning);
+  border-radius: var(--v3-radius-control);
+  background: var(--v3-surface);
+  color: var(--v3-text);
+  font-size: 13px;
+  line-height: 1.65;
+  box-shadow: none;
+}
+
+:root[data-ui="v3"] .alert,
+:root[data-ui="v3"] section#dashboard #dataError.alert {
+  border-inline-start: 3px solid var(--v3-danger);
+}
+
+:root[data-ui="v3"] .pill,
+:root[data-ui="v3"] .status,
+:root[data-ui="v3"] .readonly-chip,
+:root[data-ui="v3"] .phase-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--v3-space-1);
+  padding: var(--v3-space-1) var(--v3-space-3);
+  border: 1px solid var(--v3-line);
+  border-radius: var(--v3-radius-pill);
+  background: var(--v3-raised);
+  color: var(--v3-text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  box-shadow: none;
+}
+
+:root[data-ui="v3"] .status[data-state="connected"],
+:root[data-ui="v3"] .status[data-state="ready"],
+:root[data-ui="v3"] .status[data-state="ok"] {
+  border-color: var(--v3-success);
+  background: var(--v3-tint-success);
+  color: var(--v3-success);
+}
+
+:root[data-ui="v3"] .status[data-state="warning"],
+:root[data-ui="v3"] .status[data-state="pending"] {
+  border-color: var(--v3-warning);
+  background: var(--v3-tint-warning);
+  color: var(--v3-warning);
+}
+
+:root[data-ui="v3"] .status[data-state="error"],
+:root[data-ui="v3"] .status[data-state="disconnected"] {
+  border-color: var(--v3-danger);
+  background: var(--v3-tint-danger);
+  color: var(--v3-danger);
+}
+
+:root[data-ui="v3"] .status[data-state="idle"],
+:root[data-ui="v3"] .status[data-state="info"] {
+  border-color: var(--v3-info);
+  background: var(--v3-tint-info);
+  color: var(--v3-info);
+}
+
+:root[data-ui="v3"] .mini-stat {
+  padding: var(--v3-space-3) var(--v3-space-4);
+  border: 1px solid var(--v3-line);
+  border-radius: var(--v3-radius-panel);
+  background: var(--v3-surface);
+  color: var(--v3-text);
+  box-shadow: none;
+}
+
+/* Form controls inside .studio-field */
+:root[data-ui="v3"] .studio-field input,
+:root[data-ui="v3"] .studio-field select,
+:root[data-ui="v3"] .studio-field textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: var(--v3-space-2) var(--v3-space-3);
+  border: 1px solid var(--v3-line);
+  border-radius: var(--v3-radius-control);
+  background: var(--v3-canvas);
+  color: var(--v3-text);
+  font-family: var(--v3-font-ui);
+  font-size: 15px;
+  line-height: 1.6;
+  transition: border-color var(--v3-duration) ease, background-color var(--v3-duration) ease;
+}
+
+:root[data-ui="v3"] .studio-field input,
+:root[data-ui="v3"] .studio-field select {
+  height: 44px;
+}
+
+:root[data-ui="v3"] .studio-field input:hover,
+:root[data-ui="v3"] .studio-field select:hover,
+:root[data-ui="v3"] .studio-field textarea:hover {
+  border-color: var(--v3-muted);
+}
+
+/* Home screen (section#dashboard) */
+:root[data-ui="v3"] section#dashboard section.card.home-focus-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--v3-space-5);
+  padding: var(--v3-space-6);
+  background: var(--v3-raised);
+  border: 1px solid var(--v3-line);
+  border-radius: var(--v3-radius-panel);
+  box-shadow: none;
+}
+
+:root[data-ui="v3"] section#dashboard .home-focus-copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--v3-space-2);
+}
+
+:root[data-ui="v3"] section#dashboard .home-focus-copy span.home-local-note {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  color: var(--v3-muted);
+  font-family: var(--v3-font-ui);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.6;
+  box-shadow: none;
+}
+
+:root[data-ui="v3"] section#dashboard h3#homeFocusTitle {
+  font-family: var(--v3-font-ui);
+  font-weight: 600;
+  color: var(--v3-text);
+}
+
+:root[data-ui="v3"] section#dashboard p#homeDraftSummary {
+  margin: 0;
+  color: var(--v3-muted);
+}
+
+:root[data-ui="v3"] section#dashboard section.home-accounts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--v3-space-3);
+}
+
+:root[data-ui="v3"] section#dashboard section.home-accounts .home-accounts-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--v3-space-2);
+}
+
+:root[data-ui="v3"] section#dashboard section.home-accounts .home-accounts-heading strong {
+  font-family: var(--v3-font-ui);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--v3-text);
+}
+
+:root[data-ui="v3"] section#dashboard section.home-accounts .home-accounts-heading span {
+  font-size: 13px;
+  color: var(--v3-muted);
+}
+
+:root[data-ui="v3"] section#dashboard section.home-accounts .home-platform-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--v3-space-3);
+}
+
+:root[data-ui="v3"] section#dashboard section.home-accounts a.home-platform {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--v3-space-3);
+  min-height: 56px;
+  padding: var(--v3-space-3) var(--v3-space-4);
+  border: 1px solid var(--v3-line);
+  border-radius: var(--v3-radius-panel);
+  background: var(--v3-surface);
+  color: var(--v3-text);
+  text-decoration: none;
+  box-shadow: none;
+  font-variant-numeric: tabular-nums;
+  transition: background-color var(--v3-duration) ease, border-color var(--v3-duration) ease;
+}
+
+:root[data-ui="v3"] section#dashboard section.home-accounts a.home-platform:hover {
+  background: var(--v3-raised);
+  border-color: var(--v3-muted);
+}
+
+:root[data-ui="v3"] section#dashboard section.home-accounts a.home-platform strong,
+:root[data-ui="v3"] section#dashboard section.home-accounts a.home-platform span {
+  font-size: 13px;
+}
+
+:root[data-ui="v3"] section#dashboard section.home-accounts a.home-platform .home-platform-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--v3-text);
+}
+
+:root[data-ui="v3"] section#dashboard section.card.home-upcoming-card {
+  background: var(--v3-surface);
+  border: 1px solid var(--v3-line);
+  border-radius: var(--v3-radius-panel);
+  padding: var(--v3-space-5);
+  box-shadow: none;
+}
+
+:root[data-ui="v3"] section#dashboard section.card.home-upcoming-card a {
+  color: var(--v3-text);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+:root[data-ui="v3"] section#dashboard section.card.home-upcoming-card.home-runtime-card .home-runtime-content {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--v3-space-4);
+}
+
+:root[data-ui="v3"] section#dashboard #homeSchedulerStatus {
+  font-size: 14px;
+}
+
+:root[data-ui="v3"] section#dashboard section.card.home-upcoming-card.home-runtime-card .home-runtime-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--v3-space-2);
+  font-size: 13px;
+}
+
+:root[data-ui="v3"] section#dashboard section.card.home-upcoming-card.home-runtime-card .home-runtime-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--v3-space-2);
+}
+
+:root[data-ui="v3"] section#dashboard section.card.home-upcoming-card.home-runtime-card .home-runtime-actions small {
+  font-size: 13px;
+}
+
+/* Responsive layout at or below 680px */
+@media (max-width: 680px) {
+  :root[data-ui="v3"] main.wrap {
+    padding: var(--v3-space-4);
+  }
+
+  :root[data-ui="v3"] section#dashboard section.card.home-focus-card {
+    grid-template-columns: 1fr;
+    padding: var(--v3-space-4);
+  }
+
+  :root[data-ui="v3"] section#dashboard section.home-accounts .home-platform-strip {
+    grid-template-columns: 1fr;
+  }
+
+  :root[data-ui="v3"] #newPostFab {
+    inset-block-end: calc(76px + env(safe-area-inset-bottom));
+    inset-inline-end: var(--v3-space-4);
+  }
+}
+
+/* Respect reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  :root[data-ui="v3"] *,
+  :root[data-ui="v3"] *::before,
+  :root[data-ui="v3"] *::after {
+    transition-duration: 0.01ms;
+    animation-duration: 0.01ms;
+  }
+}

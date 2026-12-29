@@ -17,6 +17,9 @@ from workers.generators.instagram_reels_generator import (
     WikimediaCommonsClient,
     make_instagram_reels_handler,
 )
+from workers.trends.google_trends import GoogleTrendsClient
+from workers.trends.radar import TrendRadar
+from workers.trends.weather import OpenMeteoWeatherClient
 
 
 def build_generation_handlers(
@@ -28,6 +31,9 @@ def build_generation_handlers(
     gemini_session: Any | None = None,
     saraya_session: Any | None = None,
     wikimedia_session: Any | None = None,
+    trends_session: Any | None = None,
+    weather_session: Any | None = None,
+    trend_radar: Any | None = None,
     voice_generator: Any | None = None,
     renderer: Any | None = None,
     workdir_root: str | Path | None = None,
@@ -45,10 +51,19 @@ def build_generation_handlers(
         session=gemini_session,
         budget=budget,
     )
+    radar = (
+        trend_radar
+        if trend_radar is not None
+        else TrendRadar(
+            trends_client=GoogleTrendsClient(session=trends_session),
+            weather_client=OpenMeteoWeatherClient(session=weather_session),
+        )
+    )
     facebook_generator = FacebookNewsGenerator(
         repository=repository,
         gemini_client=gemini_client,
         source_fetcher=SarayaNewsFetcher(session=saraya_session),
+        trend_radar=radar,
     )
     instagram_generator = InstagramReelsGenerator(
         repository=repository,
@@ -56,6 +71,8 @@ def build_generation_handlers(
         voice_generator=voice_generator if voice_generator is not None else EdgeTTSVoiceGenerator(),
         renderer=renderer if renderer is not None else FFmpegReelRenderer(),
         workdir_root=workdir_root,
+        gemini_client=gemini_client,
+        trend_radar=radar,
     )
     return {
         "facebook_news_generate": make_facebook_news_handler(facebook_generator, owner_user_id),

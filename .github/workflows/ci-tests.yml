@@ -1,7 +1,6 @@
 name: CI Unit Tests
 
-# One test workflow for the development branch. Pull requests and pushes to main
-# are covered by validate.yml.
+# Development-branch checks. Pull requests and pushes to main are covered by validate.yml.
 on:
   push:
     branches:
@@ -20,24 +19,91 @@ concurrency:
 
 jobs:
   unit-tests:
-    name: Python Unit Tests
+    name: Python, lint, and browser tests
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 35
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Set up Python 3.11
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: "pip"
-          cache-dependency-path: requirements.txt
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
 
-      - name: Install dependencies
+      - name: Install Python dependencies
         run: |
           python3 -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
 
-      - name: Run unittest suite
+      - name: Check Python code with Ruff
+        run: ruff check control_api
+
+      - name: Run Python unit and JavaScript runtime tests
         run: python3 -m unittest discover -s tests -v
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Install pinned JavaScript quality and browser tools
+        run: npm install --no-save --no-package-lock --no-audit --no-fund eslint@10.17.0 prettier@3.10.3 playwright@1.66.1
+
+      - name: Lint and format new or changed JavaScript
+        shell: bash
+        run: |
+          lint_files=(eslint.config.mjs tests/browser_smoke.mjs)
+          syntax_files=()
+
+          if [[ -n "${GITHUB_BASE_REF:-}" ]]; then
+            mapfile -d '' -t changed_js < <(
+              git diff --name-only -z --diff-filter=ACMR "origin/$GITHUB_BASE_REF...HEAD" -- control_api/static/js tests
+            )
+          elif [[ -n "${GITHUB_EVENT_BEFORE:-}" && "$GITHUB_EVENT_BEFORE" != "0000000000000000000000000000000000000000" ]]; then
+            mapfile -d '' -t changed_js < <(
+              git diff --name-only -z --diff-filter=ACMR "$GITHUB_EVENT_BEFORE" "$GITHUB_SHA" -- control_api/static/js tests
+            )
+          else
+            changed_js=()
+          fi
+
+          for file in "${changed_js[@]}"; do
+            case "$file" in
+              *.js|*.mjs)
+                if [[ "$file" == "control_api/static/js/app.js" ]]; then
+                  syntax_files+=("$file")
+                elif [[ "$file" != "tests/browser_smoke.mjs" && "$file" != "eslint.config.mjs" ]]; then
+                  lint_files+=("$file")
+                fi
+                ;;
+            esac
+          done
+
+          prettier_files=()
+          for file in "${lint_files[@]}"; do
+            # app.js is the legacy compact entrypoint; ESLint checks it, while
+            # Prettier remains enforced for all new modules and changed test files.
+            if [[ "$file" != "control_api/static/js/app.js" ]]; then
+              prettier_files+=("$file")
+            fi
+          done
+
+          for file in "${syntax_files[@]}"; do
+            node --check "$file"
+          done
+
+          npx eslint "${lint_files[@]}"
+          npx prettier --check "${prettier_files[@]}"
+
+      - name: Install Chromium browser binary
+        run: npx playwright install chromium
+
+      - name: Run responsive browser smoke tests
+        run: node tests/browser_smoke.mjs

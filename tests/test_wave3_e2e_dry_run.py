@@ -64,6 +64,7 @@ URL_1 = "https://www.sarayanews.com/article/91001"
 URL_2 = "https://www.sarayanews.com/article/91002"
 URL_3 = "https://www.sarayanews.com/article/91003"
 URL_4 = "https://www.sarayanews.com/article/91004"
+URL_5 = "https://www.sarayanews.com/article/91005"
 
 
 class FakeGeminiResponse:
@@ -197,7 +198,7 @@ class Wave3EndToEndDryRunTests(unittest.TestCase):
         repository._now = lambda: GENERATION_TIME.astimezone(timezone.utc)
 
         # One historical Facebook topic and one existing Studio draft prove both
-        # deduplication paths before the two fresh news items reach Gemini.
+        # deduplication paths before the three fresh news items reach Gemini.
         repository._content_history = [{
             "owner_user_id": OWNER,
             "topic": "الخبر الأول",
@@ -251,17 +252,38 @@ class Wave3EndToEndDryRunTests(unittest.TestCase):
             article("الخبر الثاني", URL_2),
             article("الخبر الثالث", URL_3),
             article("الخبر الرابع", URL_4),
+            article("الخبر الخامس", URL_5),
         ])
         gemini_session = FakeGeminiSession([
             {
                 "title": "عنوان الخبر الثالث",
-                "message": "صياغة صحفية عربية مستقلة تستند إلى المصدر الثالث وتعرض الوقائع بوضوح ودقة دون إضافة معلومات غير مثبتة. " * 2,
+                "hook": "الخبر الثالث حديث اليوم في الأردن",
+                "message": "اليوم وأنا أتابع الخبر الثالث حسيت إنه كل واحد فينا عنده تعليق سريع عليه، والتفاصيل كلها واضحة ومباشرة من المصدر دون أي مبالغة. شو رأيكم بالخبر الثالث؟",
+                "closing_question": "شو رأيكم بالخبر الثالث؟",
+                "tone": "funny",
+                "style": "خبر بتعليق طريف",
+                "hashtags": ["الخبر_الثالث", "الأردن", "أخبار"],
                 "source_url": URL_3,
             },
             {
                 "title": "عنوان الخبر الرابع",
-                "message": "صياغة صحفية عربية مستقلة تستند إلى المصدر الرابع وتعرض الوقائع بوضوح ودقة دون إضافة معلومات غير مثبتة. " * 2,
+                "hook": "سؤال اليوم عن الخبر الرابع",
+                "message": "الخبر الرابع فتح نقاش مهم بين الناس اليوم حول الأثر اليومي لهذا الموضوع وبحسب الوقائع الواردة في المصدر فقط. إنتوا مع ولا ضد هذا التوجه؟",
+                "closing_question": "إنتوا مع ولا ضد هذا التوجه؟",
+                "tone": "funny",
+                "style": "سؤال اليوم عن الترند",
+                "hashtags": ["الخبر_الرابع", "الأردن", "سؤال_اليوم"],
                 "source_url": URL_4,
+            },
+            {
+                "title": "عنوان الخبر الخامس",
+                "hook": "معلومة سريعة من الخبر الخامس",
+                "message": "معلومة مفيدة ومختصرة من تفاصيل الخبر الخامس بتوضح الصورة الكاملة بلغة سهلة وواضحة ومبنية على ما جاء في المصدر فقط. هل كانت هذه المعلومة جديدة عليكم؟",
+                "closing_question": "هل كانت هذه المعلومة جديدة عليكم؟",
+                "tone": "serious",
+                "style": "معلومة مفيدة قصيرة",
+                "hashtags": ["الخبر_الخامس", "الأردن", "معلومة"],
+                "source_url": URL_5,
             },
         ])
         gemini_budget = GeminiCallBudget(repository, now=GENERATION_TIME)
@@ -324,7 +346,7 @@ class Wave3EndToEndDryRunTests(unittest.TestCase):
         self.assertEqual(len(generation_results), 2)
         self.assertTrue(all(item["status"] == "dry_run_completed" for item in generation_results))
         self.assertEqual(len(gemini_session.calls), 1)
-        self.assertEqual(MAX_GEMINI_CALLS_PER_DAY, 4)
+        self.assertEqual(MAX_GEMINI_CALLS_PER_DAY, 16)
         facebook_generation_jobs = [
             row for row in repository.list_publish_jobs(OWNER)
             if row.get("target_key") == "facebook_news_generate"
@@ -336,11 +358,11 @@ class Wave3EndToEndDryRunTests(unittest.TestCase):
         drafts = repository.list_drafts(OWNER)
         facebook_drafts = [row for row in drafts if str(row["id"]).startswith("fb-news-")]
         instagram_drafts = [row for row in drafts if str(row["id"]).startswith("ig-reel-")]
-        self.assertEqual(len(facebook_drafts), 2)
+        self.assertEqual(len(facebook_drafts), 3)
         self.assertEqual(len(instagram_drafts), 3)
         self.assertEqual(
             {row["payload"]["variants"]["facebook"]["link_url"] for row in facebook_drafts},
-            {URL_3, URL_4},
+            {URL_3, URL_4, URL_5},
         )
         self.assertEqual(len(wikimedia.search_calls), 15)
         self.assertEqual(len(wikimedia.download_calls), 15)

@@ -102,7 +102,7 @@ class FakeRenderer:
             "voiceover_path": str(voiceover_path),
             "music_path": str(music_path),
         })
-        output_path.write_bytes(b"x" * 220_000)
+        output_path.write_bytes(b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom" + b"\x00" * 220_000)
         return {
             "duration_sec": 32.5,
             "width": 1080,

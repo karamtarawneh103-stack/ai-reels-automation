@@ -401,6 +401,26 @@ button,input,select,textarea{font-family:inherit}
 .home-platform strong[data-state="reauthorization_required"],.home-platform strong[data-state="permission_missing"],.home-platform strong[data-state="provider_error"]{color:#e8bd80}
 .home-upcoming-card{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:14px}
 .home-upcoming-card a{white-space:nowrap;color:#e7c777;text-decoration:none;font-size:12px;font-weight:800}
+.home-runtime-card{align-items:flex-start;margin-top:12px}
+.home-runtime-content{min-width:0;flex:1}
+.home-runtime-content h3{margin:0 0 7px;font-size:17px}
+#homeSchedulerStatus{margin:0 0 10px;color:#d8c39b;font-size:12px;line-height:1.8;overflow-wrap:anywhere}
+#homeSchedulerStatus[data-state="warning"],#homeSchedulerStatus[data-state="unknown"]{color:#f0b879}
+#homeSchedulerStatus[data-state="ok"]{color:#9bd5ac}
+#homeSchedulerStatus[data-state="running"]{color:#9ac7ef}
+.home-runtime-details{display:flex;flex-wrap:wrap;gap:8px 18px;color:var(--muted);font-size:10px;line-height:1.8}
+.home-runtime-details strong{color:#d9e1eb;font-weight:700}
+.home-runtime-notice{margin-top:10px;padding:8px 10px;border:1px solid rgba(95,169,119,.28);border-radius:9px;background:rgba(31,91,54,.12);color:#b6d9bf;font-size:11px;line-height:1.8;white-space:pre-line;overflow-wrap:anywhere}
+.home-runtime-notice[data-state="warning"]{border-color:rgba(222,157,82,.35);background:rgba(118,73,24,.14);color:#efc38d}
+.home-runtime-actions{display:flex;flex-direction:column;align-items:flex-end;gap:10px;flex-shrink:0}
+.home-runtime-actions small{color:var(--muted);font-size:10px;text-align:end}
+.home-runtime-actions button{white-space:nowrap}
+@media(max-width:640px){
+ .home-runtime-card{flex-direction:column;align-items:stretch}
+ .home-runtime-actions{flex-direction:row;align-items:center;justify-content:space-between;width:100%}
+ .home-runtime-actions small{text-align:start}
+ .home-runtime-actions button{max-width:100%}
+}
 .datetime-input{direction:ltr!important;text-align:left!important;unicode-bidi:isolate}
 .auth-password-wrap{direction:ltr}
 .auth-password-toggle{inset-inline-end:8px;left:auto;right:auto}

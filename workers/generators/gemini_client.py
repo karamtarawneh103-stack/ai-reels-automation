@@ -1,19 +1,120 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import threading
+import time
 from datetime import datetime, timezone
-from typing import Any, Mapping, Protocol
+from typing import Any, Callable, Mapping, Protocol, Sequence
 from zoneinfo import ZoneInfo
 
 import requests
 
 
-MAX_GEMINI_CALLS_PER_DAY = 4
-MAX_OUTPUT_TOKENS = 900
+logger = logging.getLogger(__name__)
+
+# Daily Gemini call budget across both automated generators:
+# - Normal day: facebook_news_generate (1 unit) + instagram_reels_generate (3 units) = 4 units.
+# - Worst day with 3 attempts per job: Facebook (3 * 1 = 3) + Instagram (3 * 3 = 9) = 12 units.
+# - Plus 1 manual run: Facebook (1) + Instagram (3) = 4 units.
+# Combined daily cap = 16 units/day (per-attempt weights unchanged: Facebook=1, Instagram=3).
+MAX_FACEBOOK_CALLS_PER_ATTEMPT = 1
+MAX_INSTAGRAM_CALLS_PER_ATTEMPT = 3
+MAX_GEMINI_CALLS_PER_DAY = 16
+# Model order measured on the first live runs (29 Dec 2026): gemini-3.8-flash answered 0 of 4
+# first attempts (HTTP 503 and one read timeout) while gemini-3.5-flash-lite answered 3 of 7.
+# The lighter model is therefore the default primary and the larger one the fallback.
+DEFAULT_PRIMARY_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_FALLBACK_MODELS: tuple[str, ...] = ("gemini-3.8-flash",)
+
+# Error codes raised strictly BEFORE any HTTP request (session.post) is sent to Gemini.
+# A failed attempt with one of these codes never reached Gemini and does not consume daily budget.
+PRE_CALL_ERROR_CODES: frozenset[str] = frozenset({
+    # workers/generators/schedule_slots.py (PublicationScheduleError)
+    "publication_schedule_owner_invalid",
+    "publication_schedule_datetime_invalid",
+    "publication_schedule_target_invalid",
+    "publication_schedule_count_invalid",
+    "publication_schedule_missing",
+    "publication_schedule_ambiguous",
+    "publication_schedule_disabled",
+    "publication_schedule_unsafe",
+    "publication_schedule_timezone_invalid",
+    "publication_schedule_slots_invalid",
+    "publication_schedule_insufficient_slots",
+    # workers/generators/gemini_client.py (pre-request validation & budget gates)
+    "gemini_model_invalid",
+    "gemini_budget_clock_invalid",
+    "gemini_job_attempt_invalid",
+    "gemini_budget_job_invalid",
+    "gemini_duplicate_call_for_attempt",
+    "gemini_daily_limit_reached",
+    "gemini_budget_unavailable",
+    "gemini_budget_data_invalid",
+    "gemini_budget_timestamp_invalid",
+    "gemini_budget_current_job_missing",
+    "gemini_api_key_missing",
+    "gemini_output_limit_exceeded",
+    "gemini_prompt_missing",
+    "gemini_schema_invalid",
+    # workers/generators/facebook_news_generator.py (pre-Gemini job & source checks)
+    "facebook_target_invalid",
+    "facebook_job_id_missing",
+    "facebook_job_schedule_invalid",
+    "facebook_partial_batch_exists",
+    "facebook_insufficient_fresh_articles",
+    "facebook_source_context_insufficient",
+    "saraya_network_error",
+    "saraya_transport_error",
+    "saraya_redirect_off_domain",
+    "saraya_http_4xx",
+    "saraya_http_5xx",
+    "saraya_http_unexpected",
+    "saraya_page_invalid",
+    "saraya_no_articles",
+    # workers/generators/instagram_reels_generator.py (pre-Gemini job checks)
+    "instagram_owner_invalid",
+    "instagram_target_invalid",
+    "instagram_job_id_invalid",
+    "instagram_job_schedule_invalid",
+    "instagram_job_attempt_invalid",
+    "instagram_partial_batch_exists",
+    # workers/runner.py (pre-handler claim & validation failures)
+    "unsupported_target",
+    "target_platform_mismatch",
+    "execution_mode_invalid",
+    "execution_mode_mismatch",
+    "live_publish_targets_only",
+    "invalid_job_payload",
+    "schedule_binding_invalid",
+    "schedule_mode_mismatch",
+    "handler_unavailable",
+})
+_PRE_CALL_FAILED_STATUSES: frozenset[str] = frozenset({
+    "failed_permanent",
+    "failed_retryable",
+})
+# maxOutputTokens includes thinking tokens on current Gemini models, so the old 900 ceiling
+# truncated real answers (finishReason MAX_TOKENS). Callers still pass an explicit value.
+MAX_OUTPUT_TOKENS = 4096
+# The automation workflow is limited to 20 minutes. Worst case for one logical call is
+# 3 * 75 s + 10 s + 30 s = 265 s, so three Instagram calls plus rendering still fit.
+DEFAULT_TIMEOUT_SECONDS = 75.0
+MAX_TIMEOUT_SECONDS = 300.0
+MAX_REQUEST_ATTEMPTS = 3
+RETRY_BACKOFF_SECONDS: tuple[float, ...] = (10.0, 30.0)
 FACEBOOK_GENERATION_TARGET = "facebook_news_generate"
+INSTAGRAM_GENERATION_TARGET = "instagram_reels_generate"
+ALLOWED_GEMINI_TARGETS = frozenset({
+    FACEBOOK_GENERATION_TARGET,
+    INSTAGRAM_GENERATION_TARGET,
+})
+MAX_CALLS_PER_ATTEMPT: dict[str, int] = {
+    FACEBOOK_GENERATION_TARGET: MAX_FACEBOOK_CALLS_PER_ATTEMPT,
+    INSTAGRAM_GENERATION_TARGET: MAX_INSTAGRAM_CALLS_PER_ATTEMPT,
+}
 _AMMAN = ZoneInfo("Asia/Amman")
 _MODEL_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
 
@@ -34,6 +135,15 @@ class GeminiTransientError(GeminiError):
     retryable = True
 
 
+class _RetryableResponseError(Exception):
+    """An HTTP 2xx answer that cannot be used; the same logical call may try the next model."""
+
+    def __init__(self, error_code: str, finish_label: str) -> None:
+        self.error_code = error_code
+        self.finish_label = finish_label
+        super().__init__(error_code)
+
+
 class GenerationBudgetRepository(Protocol):
     def list_publish_jobs(self, owner_user_id: str, limit: int = 100) -> list[dict[str, Any]]: ...
 
@@ -50,8 +160,44 @@ def _as_aware_datetime(value: Any) -> datetime | None:
     return parsed if parsed.tzinfo is not None and parsed.utcoffset() is not None else None
 
 
+def _parse_fallback_models(
+    raw: Sequence[str] | str | None,
+    primary_model: str,
+) -> tuple[str, ...]:
+    source = os.getenv("GEMINI_FALLBACK_MODELS", "") if raw is None else raw
+    # The default chain names both known-good models; the primary is removed below, so a
+    # primary of gemini-3.8-flash still gets gemini-3.5-flash-lite as its fallback.
+    default_chain: tuple[str, ...] = (*DEFAULT_FALLBACK_MODELS, DEFAULT_PRIMARY_MODEL)
+    if isinstance(source, str):
+        cleaned = source.strip()
+        if not cleaned:
+            items: Sequence[str] = default_chain
+        elif cleaned.lower() == "none":
+            return ()
+        else:
+            items = cleaned.split(",")
+    else:
+        items = list(source)
+        if not items:
+            items = default_chain
+    models: list[str] = []
+    seen = {primary_model}
+    for entry in items:
+        candidate = str(entry or "").strip()
+        if not candidate:
+            continue
+        if candidate.lower() == "none":
+            return ()
+        if not _MODEL_PATTERN.fullmatch(candidate):
+            raise GeminiPermanentError("gemini_model_invalid")
+        if candidate not in seen:
+            seen.add(candidate)
+            models.append(candidate)
+    return tuple(models)
+
+
 class GeminiCallBudget:
-    """Durable daily budget derived from owner-scoped Facebook generation job attempts."""
+    """Durable daily budget derived from owner-scoped Facebook and Instagram generation job attempts."""
 
     def __init__(
         self,
@@ -63,7 +209,7 @@ class GeminiCallBudget:
         self._now_override = now
         self._lock = threading.Lock()
         self._calls_in_process = 0
-        self._reserved_attempts: set[tuple[str, int]] = set()
+        self._reserved_attempt_counts: dict[tuple[str, int], int] = {}
 
     def _now(self) -> datetime:
         value = self._now_override or datetime.now(timezone.utc)
@@ -74,18 +220,26 @@ class GeminiCallBudget:
     def reserve_call(self, owner_user_id: str, job: Mapping[str, Any]) -> None:
         job_id = str(job.get("job_id") or job.get("id") or "")
         target_key = str(job.get("target_key") or "")
-        try:
-            attempt = int(job.get("attempts") or 0)
-        except (TypeError, ValueError):
-            raise GeminiPermanentError("gemini_job_attempt_invalid") from None
-        if target_key != FACEBOOK_GENERATION_TARGET or not job_id or attempt < 1:
+        raw_attempt = job.get("attempts")
+        if raw_attempt is None:
+            passed_attempt = 0
+        else:
+            if isinstance(raw_attempt, bool):
+                raise GeminiPermanentError("gemini_job_attempt_invalid")
+            try:
+                passed_attempt = int(raw_attempt)
+            except (TypeError, ValueError):
+                raise GeminiPermanentError("gemini_job_attempt_invalid") from None
+        if target_key not in ALLOWED_GEMINI_TARGETS or not job_id:
             raise GeminiPermanentError("gemini_budget_job_invalid")
 
         now = self._now()
-        attempt_key = (job_id, attempt)
+        max_for_attempt = MAX_CALLS_PER_ATTEMPT[target_key]
         with self._lock:
-            if attempt_key in self._reserved_attempts:
-                raise GeminiPermanentError("gemini_duplicate_call_for_attempt")
+            if passed_attempt >= 1:
+                early_key = (job_id, passed_attempt)
+                if self._reserved_attempt_counts.get(early_key, 0) >= max_for_attempt:
+                    raise GeminiPermanentError("gemini_duplicate_call_for_attempt")
             if self._calls_in_process >= MAX_GEMINI_CALLS_PER_DAY:
                 raise GeminiPermanentError("gemini_daily_limit_reached")
 
@@ -94,21 +248,48 @@ class GeminiCallBudget:
             except Exception:
                 raise GeminiTransientError("gemini_budget_unavailable") from None
 
-            durable_attempts = 0
+            attempt = passed_attempt
+            if attempt < 1:
+                resolved_attempt = 0
+                for row in jobs:
+                    if not isinstance(row, Mapping):
+                        continue
+                    if str(row.get("owner_user_id") or owner_user_id) != owner_user_id:
+                        continue
+                    row_target = str(row.get("target_key") or "")
+                    row_id = str(row.get("id") or row.get("job_id") or "")
+                    if row_id == job_id and row_target == target_key:
+                        try:
+                            resolved_attempt = max(0, int(row.get("attempts") or 0))
+                        except (TypeError, ValueError):
+                            raise GeminiPermanentError("gemini_budget_data_invalid") from None
+                        break
+                if resolved_attempt < 1:
+                    raise GeminiPermanentError("gemini_budget_job_invalid")
+                attempt = resolved_attempt
+
+            attempt_key = (job_id, attempt)
+            used_in_attempt = self._reserved_attempt_counts.get(attempt_key, 0)
+            if used_in_attempt >= max_for_attempt:
+                raise GeminiPermanentError("gemini_duplicate_call_for_attempt")
+
+            durable_calls = 0
             current_attempt_seen = False
             for row in jobs:
                 if not isinstance(row, Mapping):
                     continue
                 if str(row.get("owner_user_id") or owner_user_id) != owner_user_id:
                     continue
-                if row.get("target_key") != FACEBOOK_GENERATION_TARGET:
+                row_target = str(row.get("target_key") or "")
+                if row_target not in ALLOWED_GEMINI_TARGETS:
                     continue
                 try:
                     attempts = max(0, int(row.get("attempts") or 0))
                 except (TypeError, ValueError):
                     raise GeminiPermanentError("gemini_budget_data_invalid") from None
                 row_id = str(row.get("id") or row.get("job_id") or "")
-                if row_id == job_id and attempts >= attempt:
+                is_current_job = row_id == job_id and row_target == target_key
+                if is_current_job and attempts >= attempt:
                     current_attempt_seen = True
                 if attempts == 0:
                     continue
@@ -118,38 +299,53 @@ class GeminiCallBudget:
                 if timestamp is None:
                     raise GeminiPermanentError("gemini_budget_timestamp_invalid")
                 if timestamp.astimezone(_AMMAN).date() == now.date():
-                    durable_attempts += attempts
+                    weight = MAX_CALLS_PER_ATTEMPT[row_target]
+                    if is_current_job:
+                        prior_attempts = max(0, attempts - 1)
+                        durable_calls += prior_attempts * weight + (used_in_attempt + 1)
+                    else:
+                        row_status = str(row.get("status") or "").strip().lower()
+                        row_error_code = str(row.get("error_code") or "").strip()
+                        if (
+                            row_status in _PRE_CALL_FAILED_STATUSES
+                            and row_error_code in PRE_CALL_ERROR_CODES
+                        ):
+                            durable_calls += max(0, attempts - 1) * weight
+                        else:
+                            durable_calls += attempts * weight
 
-            # The current claim must be present in the durable query. A total of
-            # four includes the current fourth call; the fifth claim is blocked.
             if not current_attempt_seen:
                 raise GeminiPermanentError("gemini_budget_current_job_missing")
-            if durable_attempts > MAX_GEMINI_CALLS_PER_DAY:
+            if durable_calls > MAX_GEMINI_CALLS_PER_DAY:
                 raise GeminiPermanentError("gemini_daily_limit_reached")
 
-            self._reserved_attempts.add(attempt_key)
+            self._reserved_attempt_counts[attempt_key] = used_in_attempt + 1
             self._calls_in_process += 1
 
 
 class GeminiClient:
-    """Single-attempt Gemini JSON client. It deliberately has no retry path."""
+    """Gemini JSON client with bounded retries, backoff, and rotation across the configured models."""
 
     def __init__(
         self,
         *,
         api_key: str | None = None,
         model: str | None = None,
+        fallback_models: Sequence[str] | str | None = None,
         session: Any | None = None,
         budget: GeminiCallBudget,
-        timeout_seconds: float = 60,
+        timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+        sleep: Callable[[float], None] | None = None,
     ) -> None:
         self._api_key = (api_key if api_key is not None else os.getenv("GEMINI_API_KEY", "")).strip()
-        self._model = (model if model is not None else os.getenv("GEMINI_MODEL", "gemini-3.8-flash")).strip()
+        self._model = (model if model is not None else os.getenv("GEMINI_MODEL", DEFAULT_PRIMARY_MODEL)).strip()
         if not self._model or not _MODEL_PATTERN.fullmatch(self._model):
             raise GeminiPermanentError("gemini_model_invalid")
+        self._fallback_models = _parse_fallback_models(fallback_models, self._model)
         self._session = session or requests.Session()
         self._budget = budget
-        self._timeout = max(1.0, min(float(timeout_seconds), 120.0))
+        self._timeout = max(1.0, min(float(timeout_seconds), MAX_TIMEOUT_SECONDS))
+        self._sleep = sleep or time.sleep
 
     def generate_json(
         self,
@@ -169,8 +365,8 @@ class GeminiClient:
         if not isinstance(response_schema, Mapping):
             raise GeminiPermanentError("gemini_schema_invalid")
 
+        # Retries for the same request count as one single call in GeminiCallBudget.
         self._budget.reserve_call(owner_user_id, job)
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self._model}:generateContent"
         body = {
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": {
@@ -180,57 +376,140 @@ class GeminiClient:
                 "responseSchema": dict(response_schema),
             },
         }
-        try:
-            response = self._session.post(
-                url,
-                headers={
-                    "x-goog-api-key": self._api_key,
-                    "Content-Type": "application/json",
-                },
-                json=body,
-                timeout=self._timeout,
-                allow_redirects=False,
-            )
-        except requests.RequestException:
-            raise GeminiTransientError("gemini_network_error") from None
-        except Exception:
-            raise GeminiTransientError("gemini_transport_error") from None
+        models = (self._model, *self._fallback_models)
 
-        status = int(getattr(response, "status_code", 0) or 0)
-        if status == 429:
-            raise GeminiPermanentError("gemini_quota_exceeded")
-        if 400 <= status < 500:
-            raise GeminiPermanentError("gemini_http_4xx")
-        if status >= 500 or status == 0:
-            raise GeminiTransientError("gemini_http_5xx")
-        if not 200 <= status < 300:
-            raise GeminiPermanentError("gemini_http_unexpected")
+        for attempt_index in range(MAX_REQUEST_ATTEMPTS):
+            # Rotate through the configured models (primary, fallback, primary, ...).
+            model_name = models[attempt_index % len(models)]
+            is_last_attempt = attempt_index + 1 >= MAX_REQUEST_ATTEMPTS
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+            try:
+                response = self._session.post(
+                    url,
+                    headers={
+                        "x-goog-api-key": self._api_key,
+                        "Content-Type": "application/json",
+                    },
+                    json=body,
+                    timeout=self._timeout,
+                    allow_redirects=False,
+                )
+            except requests.RequestException as exc:
+                logger.warning(
+                    "Gemini request attempt %d/%d on %s failed with %s",
+                    attempt_index + 1,
+                    MAX_REQUEST_ATTEMPTS,
+                    model_name,
+                    type(exc).__name__,
+                )
+                if not is_last_attempt:
+                    self._sleep(RETRY_BACKOFF_SECONDS[attempt_index])
+                    continue
+                raise GeminiTransientError("gemini_network_error") from None
+            except Exception as exc:
+                logger.warning(
+                    "Gemini request attempt %d/%d on %s failed with %s",
+                    attempt_index + 1,
+                    MAX_REQUEST_ATTEMPTS,
+                    model_name,
+                    type(exc).__name__,
+                )
+                if not is_last_attempt:
+                    self._sleep(RETRY_BACKOFF_SECONDS[attempt_index])
+                    continue
+                raise GeminiTransientError("gemini_transport_error") from None
 
+            status = int(getattr(response, "status_code", 0) or 0)
+            if status in {408, 429} or status >= 500 or status == 0:
+                logger.warning(
+                    "Gemini request attempt %d/%d on %s returned HTTP %d",
+                    attempt_index + 1,
+                    MAX_REQUEST_ATTEMPTS,
+                    model_name,
+                    status,
+                )
+                if not is_last_attempt:
+                    self._sleep(RETRY_BACKOFF_SECONDS[attempt_index])
+                    continue
+                if status == 408:
+                    raise GeminiTransientError("gemini_http_408")
+                if status == 429:
+                    raise GeminiTransientError("gemini_quota_exceeded")
+                raise GeminiTransientError("gemini_http_5xx")
+            if 400 <= status < 500:
+                logger.warning(
+                    "Gemini request attempt %d/%d on %s returned HTTP %d",
+                    attempt_index + 1,
+                    MAX_REQUEST_ATTEMPTS,
+                    model_name,
+                    status,
+                )
+                if status == 404 and len(models) > 1 and not is_last_attempt:
+                    self._sleep(RETRY_BACKOFF_SECONDS[attempt_index])
+                    continue
+                raise GeminiPermanentError("gemini_http_4xx")
+            if not 200 <= status < 300:
+                logger.warning(
+                    "Gemini request attempt %d/%d on %s returned HTTP %d",
+                    attempt_index + 1,
+                    MAX_REQUEST_ATTEMPTS,
+                    model_name,
+                    status,
+                )
+                raise GeminiPermanentError("gemini_http_unexpected")
+
+            # HTTP 2xx. A truncated, empty or unparsable answer is a failed attempt of the
+            # same logical call: the next attempt uses the next model and no new budget unit.
+            try:
+                return self._parse_success_response(response)
+            except _RetryableResponseError as retryable:
+                logger.warning(
+                    "Gemini request attempt %d/%d on %s finished with %s",
+                    attempt_index + 1,
+                    MAX_REQUEST_ATTEMPTS,
+                    model_name,
+                    retryable.finish_label,
+                )
+                if not is_last_attempt:
+                    self._sleep(RETRY_BACKOFF_SECONDS[attempt_index])
+                    continue
+                raise GeminiPermanentError(retryable.error_code) from None
+
+        raise GeminiTransientError("gemini_network_error")
+
+    @staticmethod
+    def _parse_success_response(response: Any) -> dict[str, Any]:
         try:
             payload = response.json()
         except Exception:
-            raise GeminiPermanentError("gemini_invalid_response") from None
+            raise _RetryableResponseError("gemini_invalid_response", "INVALID_ENVELOPE") from None
         if not isinstance(payload, Mapping):
-            raise GeminiPermanentError("gemini_invalid_response")
+            raise _RetryableResponseError("gemini_invalid_response", "INVALID_ENVELOPE")
         prompt_feedback = payload.get("promptFeedback")
         if isinstance(prompt_feedback, Mapping) and prompt_feedback.get("blockReason"):
             raise GeminiPermanentError("gemini_safety_blocked")
         candidates = payload.get("candidates")
         if not isinstance(candidates, list) or not candidates or not isinstance(candidates[0], Mapping):
-            raise GeminiPermanentError("gemini_empty_response")
+            raise _RetryableResponseError("gemini_empty_response", "NO_CANDIDATES")
         candidate = candidates[0]
-        if candidate.get("finishReason") in {"MAX_TOKENS", "SAFETY", "RECITATION"}:
-            raise GeminiPermanentError("gemini_response_incomplete")
+        finish_reason = candidate.get("finishReason")
+        # SAFETY and RECITATION are decisions about the content itself; asking again does not help.
+        if finish_reason == "SAFETY":
+            raise GeminiPermanentError("gemini_safety_finish")
+        if finish_reason == "RECITATION":
+            raise GeminiPermanentError("gemini_recitation_finish")
+        if finish_reason == "MAX_TOKENS":
+            raise _RetryableResponseError("gemini_output_truncated", "MAX_TOKENS")
         content = candidate.get("content")
         parts = content.get("parts") if isinstance(content, Mapping) else None
         if not isinstance(parts, list):
-            raise GeminiPermanentError("gemini_empty_response")
+            raise _RetryableResponseError("gemini_empty_response", "NO_PARTS")
         text_parts = [part.get("text", "") for part in parts if isinstance(part, Mapping)]
         raw = "".join(value for value in text_parts if isinstance(value, str)).strip()
         try:
             result = json.loads(raw)
         except (TypeError, ValueError):
-            raise GeminiPermanentError("gemini_invalid_json") from None
+            raise _RetryableResponseError("gemini_invalid_json", "INVALID_JSON") from None
         if not isinstance(result, dict):
-            raise GeminiPermanentError("gemini_json_object_required")
+            raise _RetryableResponseError("gemini_json_object_required", "JSON_NOT_OBJECT")
         return result

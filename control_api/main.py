@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import hashlib
+import json
 import os
 import re
 import threading
@@ -18,7 +19,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from typing import Any
 from pathlib import Path
 
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.concurrency import run_in_threadpool
@@ -30,6 +31,7 @@ from .oauth_state import consume_oauth_state, hash_oauth_state, issue_oauth_stat
 from .provider_verification import verify_instagram_unified_assets, verify_meta_assets, verify_youtube_identity
 from .content_utils import normalize_post_metrics, strip_legacy_credits
 from .emergency_stop import EmergencyStopError, pause_all_schedules
+from . import growth_analytics, scheduler_tick
 from .live_publish import LivePublishError, execute_live_publish_now
 from .meta_graph import configured_graph_version
 from .token_vault import TokenVault
@@ -50,6 +52,9 @@ from .schedule_timezone import (
     ScheduleTimezoneError,
     ensure_no_seasonal_offset,
 )
+from .media_probe import MediaProbeError, probe_signed_url, public_properties
+from .security import SlidingWindowRateLimiter, rate_limit_rule_for_request
+from .runtime_health import build_account_health, build_scheduler_health
 from .studio_media import (
     StudioMediaUploadRequest,
     classify_storage_remove_result,
@@ -163,13 +168,63 @@ app = FastAPI(
 )
 
 
+_rate_limiter = SlidingWindowRateLimiter()
+
+# The dashboard loads scripts only from this origin. Supabase Auth and Storage are
+# the only browser-side API connections; profile images and signed media may be
+# delivered from provider/CDN HTTPS hosts. Inline JavaScript remains disallowed.
+_CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; "
+    "base-uri 'self'; "
+    "object-src 'none'; "
+    "frame-ancestors 'none'; "
+    "form-action 'self'; "
+    "script-src 'self'; "
+    "style-src 'self' https://fonts.googleapis.com; "
+    "style-src-attr 'unsafe-inline'; "
+    "font-src 'self' https://fonts.gstatic.com data:; "
+    "img-src 'self' data: blob: https:; "
+    "media-src 'self' blob: https:; "
+    "connect-src 'self' https://tegpimletlqpubxkzqap.supabase.co "
+    "wss://tegpimletlqpubxkzqap.supabase.co; "
+    "frame-src 'self'; "
+    "upgrade-insecure-requests"
+)
+
+
 @app.middleware("http")
 async def security_headers_middleware(request: Request, call_next):
-    """Apply baseline HTTP security headers without breaking embeds or caching rules."""
-    response = await call_next(request)
+    """Apply browser security headers and conservative limits to sensitive write routes."""
+    rule = rate_limit_rule_for_request(request.method, request.url.path)
+    response = None
+    if rule is not None:
+        # Use the ASGI client's address, not the user-controlled X-Forwarded-For header.
+        client_ip = request.client.host if request.client and request.client.host else "unknown"
+        decision = _rate_limiter.check(
+            f"{rule.name}:{client_ip}",
+            limit=rule.limit,
+            window_seconds=rule.window_seconds,
+        )
+        if not decision.allowed:
+            response = JSONResponse(
+                {"detail": rule.detail, "error_code": "rate_limit_exceeded"},
+                status_code=429,
+                headers={
+                    "Retry-After": str(decision.retry_after),
+                    "X-RateLimit-Limit": str(rule.limit),
+                    "X-RateLimit-Remaining": "0",
+                },
+            )
+
+    if response is None:
+        response = await call_next(request)
+
+    response.headers.setdefault("Content-Security-Policy", _CONTENT_SECURITY_POLICY)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    if request.url.scheme == "https":
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     if request.url.path.startswith("/static/vendor/") and response.status_code == 200:
         # Vendored libraries carry their version in the file name, so they never change in place.
         response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
@@ -253,6 +308,14 @@ def get_supabase_client() -> Client:
         return client
 
 
+def _auth_service_failed(exc: Exception) -> bool:
+    """True when Supabase Auth itself failed, as opposed to rejecting the token."""
+    if isinstance(exc, httpx.TransportError) or type(exc).__name__ == "AuthRetryableError":
+        return True
+    status_code = getattr(exc, "status", None)
+    return isinstance(status_code, int) and (status_code == 429 or status_code >= 500)
+
+
 def get_authenticated_context(request: Request) -> tuple[Any, Client]:
     """Authenticate first, then return the user and server-side DB client."""
     authorization = request.headers.get("Authorization", "")
@@ -280,7 +343,14 @@ def get_authenticated_context(request: Request) -> tuple[Any, Client]:
     except HTTPException:
         raise
     except Exception as exc:
-        logger.info("Supabase access-token validation failed: %s", type(exc).__name__)
+        if _auth_service_failed(exc):
+            logger.warning("Supabase Auth is unavailable: %s", type(exc).__name__)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="تعذر التحقق من الجلسة الآن. أعد المحاولة بعد لحظات.",
+                headers={"Retry-After": "2"},
+            ) from exc
+        logger.warning("Supabase access-token validation failed: %s", type(exc).__name__)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired access token.",
@@ -359,6 +429,82 @@ def list_connections(
         ) from exc
 
 
+
+
+@app.get("/api/v1/studio/runtime-health", tags=["studio-runtime"])
+def get_studio_runtime_health(
+    response: Response,
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """Return owner-scoped account status and the last database scheduler wake-up."""
+    user, supabase = context
+    owner_id = str(user.id)
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        repository = SupabaseStudioRepository(supabase)
+        schedules = repository.list_schedules(owner_id)
+        publish_jobs = repository.list_publish_jobs(owner_id, 200)
+        connection_result = (
+            supabase.table("platform_connections")
+            .select(
+                "platform,external_account_id,account_name,connection_status,"
+                "last_verified_at,last_error_code,created_at"
+            )
+            .eq("owner_user_id", owner_id)
+            .order("created_at", desc=True)
+            .execute()
+        )
+        connection_rows = [
+            row for row in (getattr(connection_result, "data", None) or [])
+            if row.get("platform") not in {"facebook", "instagram"}
+            or _is_approved_meta_account(
+                str(row.get("platform") or ""),
+                row.get("external_account_id"),
+            )
+        ]
+
+        tick_log_available = True
+        latest_tick = None
+        try:
+            tick_result = (
+                supabase.table("studio_scheduler_ticks")
+                .select("created_at,reason,received_at,finished_at,outcome")
+                .order("created_at", desc=True)
+                .limit(1)
+                .execute()
+            )
+            tick_rows = getattr(tick_result, "data", None) or []
+            latest_tick = tick_rows[0] if tick_rows and isinstance(tick_rows[0], dict) else None
+        except Exception as exc:
+            tick_log_available = False
+            logger.warning("Runtime health could not read scheduler ticks: %s", type(exc).__name__)
+
+        accounts = build_account_health(connection_rows)
+        scheduler = build_scheduler_health(
+            schedules,
+            publish_jobs,
+            latest_tick,
+            tick_log_available=tick_log_available,
+        )
+        account_attention = [item for item in accounts if item["status"] != "connected"]
+        overall_status = (
+            "warning"
+            if scheduler["warning"] or account_attention
+            else "ok"
+        )
+        return {
+            "status": overall_status,
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+            "scheduler": scheduler,
+            "accounts": accounts,
+            "account_attention_count": len(account_attention),
+        }
+    except Exception as exc:
+        logger.error("Studio runtime health failed: %s", type(exc).__name__)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="تعذر تحميل مؤشر صحة التشغيل حالياً.",
+        ) from exc
 
 
 @app.post("/api/v1/accounts/{platform}/verify", tags=["connections"])
@@ -531,6 +677,84 @@ async def get_youtube_channel(
         logger.error("YouTube channel lookup failed: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="تعذر تحميل بيانات قناة YouTube حالياً.") from exc
 
+
+
+async def _youtube_growth(supabase: Client, owner_user_id: str, connection: dict[str, Any] | None, days: int) -> dict[str, Any]:
+    """YouTube's part of the growth report, or the reason it cannot be read."""
+    if connection is None:
+        return {"status": "not_connected"}
+    scopes = connection.get("granted_scopes")
+    missing = {
+        "status": "needs_permission",
+        "missing": [growth_analytics.YOUTUBE_ANALYTICS_SCOPE],
+        "grant_via": growth_analytics.PERMISSION_SOURCE["youtube"],
+    }
+    if not isinstance(scopes, (list, tuple)) or growth_analytics.YOUTUBE_ANALYTICS_SCOPE not in scopes:
+        return missing
+    try:
+        access_token = await ensure_fresh_youtube_access_token(
+            supabase=supabase,
+            vault=TokenVault(),
+            connection=connection,
+            owner_user_id=owner_user_id,
+        )
+    except YouTubeTokenRefreshError as exc:
+        logger.warning("YouTube token refresh failed: %s", exc.error_code)
+        return {"status": "reconnect_required"}
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as http:
+            report = await growth_analytics.fetch_youtube_growth(access_token, days=days, http=http)
+    except growth_analytics.AnalyticsError as exc:
+        logger.warning("YouTube growth report failed: %s [%s]", exc.code, ",".join(exc.reasons))
+        if exc.code == "youtube_token_rejected":
+            return {"status": "reconnect_required"}
+        if exc.code == "youtube_analytics_forbidden":
+            return missing
+        if exc.code == "youtube_analytics_api_disabled":
+            return {"status": "setup_required", "setup": "youtube_analytics_api"}
+        return {"status": "unavailable", "error_code": exc.code}
+    except httpx.HTTPError as exc:
+        logger.warning("YouTube growth report failed: %s", type(exc).__name__)
+        return {"status": "unavailable", "error_code": "youtube_unreachable"}
+    return {"status": "ok", "account_name": str(connection.get("account_name") or ""), **report}
+
+
+@app.get("/api/v1/analytics/growth", tags=["analytics"])
+async def get_growth_analytics(
+    days: int = 28,
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """Which content brought new followers, read live from the platforms; nothing is stored."""
+    if days not in growth_analytics.ALLOWED_DAYS:
+        raise HTTPException(status_code=422, detail="الفترة المتاحة 7 أيام أو 28 أو 90 يوماً.")
+    user, supabase = context
+    try:
+        result = await run_in_threadpool(
+            lambda: supabase.table("platform_connections")
+            .select(
+                "id,platform,external_account_id,account_name,access_token_ciphertext,"
+                "refresh_token_ciphertext,token_expires_at,granted_scopes"
+            )
+            .eq("owner_user_id", user.id)
+            .eq("connection_status", "connected")
+            .order("created_at", desc=True)
+            .execute()
+        )
+    except Exception as exc:
+        logger.error("Growth analytics connection lookup failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="تعذر تحميل التحليلات حالياً.") from exc
+    latest: dict[str, dict[str, Any]] = {}
+    for row in getattr(result, "data", None) or []:
+        if isinstance(row, dict):
+            latest.setdefault(str(row.get("platform")), row)
+    return {
+        "days": days,
+        "platforms": {
+            "youtube": await _youtube_growth(supabase, str(user.id), latest.get("youtube"), days),
+            "facebook": growth_analytics.meta_platform_status("facebook", latest.get("facebook")),
+            "instagram": growth_analytics.meta_platform_status("instagram", latest.get("instagram")),
+        },
+    }
 
 
 @app.get("/api/v1/content", tags=["content"])
@@ -745,21 +969,46 @@ async def _load_studio_connections(supabase: Client, owner_user_id: str) -> list
     return await run_in_threadpool(_load_studio_connections_blocking, supabase, owner_user_id)
 
 
-async def _validate_studio_media_asset(supabase: Client, owner_user_id: str, payload: StudioPostPayload) -> None:
-    """Ensure a referenced media asset is ready and belongs to this authenticated owner."""
+async def _validate_studio_media_asset(
+    supabase: Client, owner_user_id: str, payload: StudioPostPayload, *, apply_measured: bool = False
+) -> None:
+    """Ensure a referenced media asset is ready and belongs to this authenticated owner.
+
+    With ``apply_measured`` (payloads that arrive from the browser), the file's type,
+    size and measured duration and proportions replace whatever the browser sent.
+    Stored drafts are never rewritten here: their fingerprint is already recorded.
+    """
     if payload.media.asset_id is None:
         return
     result = (
         supabase.table("studio_media_assets")
-        .select("id")
+        .select("id,media_type,mime_type,size_bytes,metadata" if apply_measured else "id")
         .eq("id", str(payload.media.asset_id))
         .eq("owner_user_id", owner_user_id)
         .eq("status", "ready")
         .limit(1)
         .execute()
     )
-    if not (getattr(result, "data", None) or []):
+    rows = getattr(result, "data", None) or []
+    if not rows:
         raise HTTPException(status_code=422, detail="ملف الوسائط المحدد غير موجود أو لم يكتمل رفعه.")
+    if apply_measured:
+        _apply_measured_media(payload, rows[0])
+
+
+def _apply_measured_media(payload: StudioPostPayload, asset: dict[str, Any]) -> None:
+    """Copy the stored file's facts into the payload, rounded as the editor shows them."""
+    media = payload.media
+    if asset.get("media_type") in ("image", "video") and media.media_type.value != "carousel":
+        media.media_type = type(media.media_type)(asset["media_type"])
+    if isinstance(asset.get("mime_type"), str):
+        media.mime_type = asset["mime_type"]
+    if isinstance(asset.get("size_bytes"), int) and asset["size_bytes"] > 0:
+        media.size_mb = round(asset["size_bytes"] / 1048576, 2)
+    measured = public_properties(asset.get("metadata"))
+    if measured["aspect_ratio"]:
+        media.aspect_ratio = measured["aspect_ratio"]
+        media.duration_sec = measured["duration_sec"] if asset.get("media_type") == "video" else None
 
 @app.get("/api/v1/studio/capabilities", tags=["studio"])
 async def studio_capabilities(
@@ -784,7 +1033,7 @@ async def studio_preflight(
     """Validate content and actual owner-scoped scopes; never writes or publishes."""
     user, supabase = context
     try:
-        await _validate_studio_media_asset(supabase, str(user.id), payload)
+        await _validate_studio_media_asset(supabase, str(user.id), payload, apply_measured=True)
         connections = await _load_studio_connections(supabase, str(user.id))
         report = evaluate_studio_preflight(payload, connections)
         report.payload_fingerprint = canonical_payload_fingerprint(
@@ -806,7 +1055,7 @@ async def studio_dry_run(
     """Run an isolated, deterministic simulation; no platform calls or database writes."""
     user, supabase = context
     try:
-        await _validate_studio_media_asset(supabase, str(user.id), payload)
+        await _validate_studio_media_asset(supabase, str(user.id), payload, apply_measured=True)
         connections = await _load_studio_connections(supabase, str(user.id))
         return build_studio_simulation(payload, connections).model_dump(mode="json")
     except HTTPException:
@@ -840,7 +1089,7 @@ async def save_studio_draft(
     """Persist an owner-scoped draft through the audited database RPC."""
     user, supabase = context
     try:
-        await _validate_studio_media_asset(supabase, str(user.id), body.payload)
+        await _validate_studio_media_asset(supabase, str(user.id), body.payload, apply_measured=True)
         saved = SupabaseStudioRepository(supabase).save_draft(
             str(user.id),
             body.model_dump(mode="json"),
@@ -1254,6 +1503,43 @@ async def emergency_stop_studio_schedules(
         raise HTTPException(status_code=503, detail="تعذر تنفيذ الإيقاف الطارئ حالياً.") from exc
 
 
+def _scheduler_repository() -> SupabaseStudioRepository:
+    return SupabaseStudioRepository(get_supabase_client())
+
+
+@app.post("/api/v1/internal/scheduler/tick", include_in_schema=False)
+async def scheduler_tick_route(request: Request) -> JSONResponse:
+    """Database wake-up for due publish slots; a tick id is accepted once, then run in the background."""
+    not_accepted = HTTPException(status_code=403, detail="Not accepted.")
+    if not scheduler_tick.allow_attempt():
+        raise HTTPException(status_code=429, detail="Too many requests.")
+    raw = await request.body()
+    if len(raw) > scheduler_tick.MAX_BODY_BYTES:
+        raise not_accepted
+    try:
+        tick_id = scheduler_tick.parse_tick_id(json.loads(raw))
+    except ValueError:
+        tick_id = None
+    if tick_id is None:
+        raise not_accepted
+    repository = _scheduler_repository()
+    try:
+        accepted = await run_in_threadpool(repository.consume_scheduler_tick, tick_id)
+    except Exception as exc:
+        logger.error("Scheduler tick could not be checked: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Scheduler is unavailable.") from exc
+    if not accepted:
+        raise not_accepted
+    if not scheduler_tick.try_begin_run():
+        try:
+            await run_in_threadpool(repository.finish_scheduler_tick, tick_id, "busy", {})
+        except Exception as exc:
+            logger.error("Scheduler tick outcome was not recorded: %s", type(exc).__name__)
+        return JSONResponse({"status": "busy"}, status_code=202)
+    scheduler_tick.start_run_thread(repository, tick_id)
+    return JSONResponse({"status": "accepted"}, status_code=202)
+
+
 @app.post("/api/v1/studio/publish-now", tags=["studio-automation"])
 async def studio_publish_now(
     payload: dict[str, Any],
@@ -1537,7 +1823,7 @@ async def complete_studio_media_upload(
     try:
         lookup = (
             supabase.table("studio_media_assets")
-            .select("id,storage_path,mime_type,size_bytes,media_type,status")
+            .select("id,storage_path,mime_type,size_bytes,media_type,status,metadata")
             .eq("id", asset_id).eq("owner_user_id", str(user.id)).limit(1).execute()
         )
         rows = getattr(lookup, "data", None) or []
@@ -1546,7 +1832,11 @@ async def complete_studio_media_upload(
         asset = rows[0]
         if asset.get("status") == "ready":
             preview = supabase.storage.from_("studio-media").create_signed_url(asset["storage_path"], 600)
-            return {"asset_id": asset_id, "status": "ready", "preview_url": preview.get("signedURL") or preview.get("signedUrl")}
+            return {
+                "asset_id": asset_id, "status": "ready",
+                "preview_url": preview.get("signedURL") or preview.get("signedUrl"),
+                **public_properties(asset.get("metadata")),
+            }
         if asset.get("status") != "upload_pending":
             raise HTTPException(status_code=409, detail="حالة الملف لا تسمح بإكمال الرفع.")
         async def reject_uploaded_object(detail: str) -> None:
@@ -1636,9 +1926,20 @@ async def complete_studio_media_upload(
         if not has_valid_media_signature(str(asset["mime_type"]), header):
             await reject_uploaded_object("محتوى الملف لا يطابق نوع الصورة أو الفيديو المعلن.")
 
+        # The file is genuine: measure it here so the editor never has to ask for its
+        # duration or proportions. A file that cannot be measured is still accepted.
+        metadata = dict(asset.get("metadata") or {})
+        try:
+            metadata["properties"] = await probe_signed_url(
+                download_url, str(asset["mime_type"]), int(asset["size_bytes"])
+            )
+        except MediaProbeError as probe_exc:
+            logger.warning("Studio media could not be measured: %s", probe_exc.code)
+        except Exception as probe_exc:  # measuring must never fail a verified upload
+            logger.warning("Studio media measurement failed: %s", type(probe_exc).__name__)
         updated = (
             supabase.table("studio_media_assets")
-            .update({"status": "ready", "updated_at": datetime.now(timezone.utc).isoformat()})
+            .update({"status": "ready", "metadata": metadata, "updated_at": datetime.now(timezone.utc).isoformat()})
             .eq("id", asset_id).eq("owner_user_id", str(user.id))
             .eq("status", "upload_pending").select("id").execute()
         )
@@ -1650,6 +1951,7 @@ async def complete_studio_media_upload(
             "media_type": asset["media_type"], "mime_type": asset["mime_type"],
             "size_bytes": asset["size_bytes"],
             "preview_url": preview.get("signedURL") or preview.get("signedUrl"),
+            **public_properties(metadata),
         }
     except HTTPException:
         raise
@@ -1667,14 +1969,64 @@ def list_studio_media(
     try:
         result = (
             supabase.table("studio_media_assets")
-            .select("id,original_filename,media_type,mime_type,size_bytes,status,created_at")
+            .select("id,original_filename,media_type,mime_type,size_bytes,status,created_at,metadata")
             .eq("owner_user_id", str(user.id)).eq("status", "ready")
             .order("created_at", desc=True).limit(100).execute()
         )
-        return {"items": getattr(result, "data", None) or []}
+        items = []
+        for row in getattr(result, "data", None) or []:
+            item = {key: value for key, value in row.items() if key != "metadata"}
+            item.update(public_properties(row.get("metadata")))
+            items.append(item)
+        return {"items": items}
     except Exception as exc:
         logger.error("Studio media list failed: %s", type(exc).__name__)
         raise HTTPException(status_code=503, detail="تعذر تحميل مكتبة الوسائط.") from exc
+
+
+@app.post("/api/v1/studio/media/{asset_id}/properties", tags=["studio-media"])
+async def measure_studio_media(
+    asset_id: str,
+    response: Response,
+    context: tuple[Any, Client] = Depends(get_authenticated_context),
+) -> dict[str, Any]:
+    """Measure a ready file that has no stored measurements yet (uploaded before they existed)."""
+    user, supabase = context
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        lookup = (
+            supabase.table("studio_media_assets")
+            .select("id,storage_path,mime_type,size_bytes,metadata")
+            .eq("id", asset_id).eq("owner_user_id", str(user.id)).eq("status", "ready").limit(1).execute()
+        )
+        rows = getattr(lookup, "data", None) or []
+        if len(rows) != 1:
+            raise HTTPException(status_code=404, detail="ملف الوسائط غير موجود.")
+        asset = rows[0]
+        stored = public_properties(asset.get("metadata"))
+        if stored["aspect_ratio"]:
+            return {"asset_id": asset_id, **stored}
+        signed = supabase.storage.from_("studio-media").create_signed_url(asset["storage_path"], 300)
+        download_url = signed.get("signedURL") or signed.get("signedUrl")
+        if not download_url:
+            raise RuntimeError("Storage did not return a measurement URL.")
+        try:
+            measured = await probe_signed_url(download_url, str(asset["mime_type"]), int(asset["size_bytes"]))
+        except MediaProbeError as probe_exc:
+            logger.warning("Studio media could not be measured: %s", probe_exc.code)
+            raise HTTPException(status_code=422, detail="تعذّر قياس مدة هذا الملف وأبعاده.") from None
+        metadata = {**(asset.get("metadata") or {}), "properties": measured}
+        (
+            supabase.table("studio_media_assets")
+            .update({"metadata": metadata, "updated_at": datetime.now(timezone.utc).isoformat()})
+            .eq("id", asset_id).eq("owner_user_id", str(user.id)).eq("status", "ready").execute()
+        )
+        return {"asset_id": asset_id, **public_properties(metadata)}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error("Studio media measurement failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="تعذّر قياس الملف الآن. حاول مرة أخرى.") from exc
 
 
 @app.get("/api/v1/studio/media/{asset_id}/download-url", tags=["studio-media"])

@@ -1,6 +1,6 @@
 /* HT STUDIO PR-B — Workspace compatibility and library UX controller.
  * app.js remains the only owner of workspace visibility and hash routing.
- * This module mirrors the real seven workspaces, improves library controls,
+ * This module mirrors the real eight workspaces, improves library controls,
  * and enforces single-video playback. AI-program screens are intentionally absent
  * until their backend and UI are integrated.
  */
@@ -11,6 +11,7 @@
     Object.freeze({ id: "dashboard", label: "الرئيسية", subtitle: "مؤشرات الأداء والتنبيهات" }),
     Object.freeze({ id: "studio", label: "الاستوديو", subtitle: "إنشاء المحتوى والمعاينة" }),
     Object.freeze({ id: "contentLibrary", label: "مكتبة المحتوى", subtitle: "المنشورات والوسائط" }),
+    Object.freeze({ id: "analytics", label: "التحليلات", subtitle: "المحتوى الذي جلب متابعين جدداً" }),
     Object.freeze({ id: "calendar", label: "الجدولة", subtitle: "التقويم والمواعيد القادمة" }),
     Object.freeze({ id: "queue", label: "العمليات والموافقات", subtitle: "طلبات الموافقة وحالة العمليات" }),
     Object.freeze({ id: "accounts", label: "الحسابات", subtitle: "الحسابات والاتصالات" }),
@@ -44,8 +45,20 @@
     return "#" + normalizeWorkspace(sectionId);
   }
 
+  const PRIMARY_GROUPS = Object.freeze({
+    dashboard: "dashboard", studio: "studio", contentLibrary: "studio",
+    analytics: "analytics", calendar: "calendar", queue: "queue", accounts: "queue"
+  });
+
+  function primaryGroup(workspaceId) {
+    return PRIMARY_GROUPS[workspaceId] || workspaceId;
+  }
+
   function syncWorkspaceLinks(doc, workspaceId) {
     if (!doc || typeof doc.querySelectorAll !== "function") return;
+    doc.querySelectorAll(".primary-nav [data-workspace-link]").forEach((link) => {
+      link.classList.toggle("is-current-group", link.getAttribute("data-workspace") === primaryGroup(workspaceId));
+    });
     doc.querySelectorAll("[data-workspace-link]").forEach((link) => {
       if (link.getAttribute("data-workspace") === workspaceId) {
         link.setAttribute("aria-current", "page");
@@ -150,6 +163,7 @@
 
   const api = {
     STUDIO_SECTIONS,
+    primaryGroup,
     VALID_WORKSPACES,
     resolveSectionFromHash,
     buildSectionHash,
