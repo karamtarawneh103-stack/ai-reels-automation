@@ -12,8 +12,6 @@ JS_DIR = ROOT / "control_api" / "static" / "js"
 UI_V2_CSS = (
     "home_screen_v2.css",
     "content_screen_v2.css",
-    "calendar_screen_v2.css",
-    "analytics_screen_v2.css",
     "accounts_screen_v2.css",
 )
 
@@ -21,8 +19,6 @@ UI_V2_JS = (
     "nav_primary_cta.js",
     "home_screen_v2.js",
     "content_screen_v2.js",
-    "calendar_screen_v2.js",
-    "analytics_screen_v2.js",
     "accounts_screen_v2.js",
 )
 
