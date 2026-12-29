@@ -7,10 +7,12 @@ from zoneinfo import ZoneInfo
 
 from control_api.studio_repository import InMemoryStudioRepository
 from workers.generators.facebook_news_generator import (
+    CONTENT_VOICE_BOUNDARIES,
     FacebookNewsGenerator,
     SarayaArticle,
     SarayaNewsFetcher,
     SarayaSourceError,
+    build_facebook_news_prompt,
     parse_saraya_articles,
     select_fresh_articles,
 )
@@ -20,6 +22,7 @@ JOB_ID = "job-facebook-0700"
 NOW = datetime(2026, 12, 19, 7, 0, tzinfo=ZoneInfo("Asia/Amman"))
 URL_1 = "https://www.sarayanews.com/article/10001"
 URL_2 = "https://www.sarayanews.com/article/10002"
+URL_3 = "https://www.sarayanews.com/article/10003"
 
 
 def publication_schedule(target, times):
@@ -47,6 +50,29 @@ def article(title, url, body=None):
     )
 
 
+def sample_post(
+    *,
+    title,
+    hook,
+    body,
+    closing_question,
+    tone="funny",
+    style="خبر بتعليق طريف",
+    hashtags=None,
+    source_url=URL_1,
+):
+    return {
+        "title": title,
+        "hook": hook,
+        "message": f"{body} {closing_question}",
+        "closing_question": closing_question,
+        "tone": tone,
+        "style": style,
+        "hashtags": hashtags or ["الخبر_الأول", "الأردن", "أخبار"],
+        "source_url": source_url,
+    }
+
+
 class FakeSource:
     def __init__(self, articles):
         self.articles = list(articles)
@@ -61,16 +87,26 @@ class FakeGemini:
     def __init__(self, output=None):
         self.output = output or {
             "posts": [
-                {
-                    "title": "عنوان الخبر الأول",
-                    "message": "هذا نص صحفي عربي موجز يستند إلى تفاصيل المصدر الأول دون إضافة أرقام أو وقائع غير مذكورة. " * 2,
-                    "source_url": URL_1,
-                },
-                {
-                    "title": "عنوان الخبر الثاني",
-                    "message": "هذا نص صحفي مستقل يستند إلى تفاصيل المصدر الثاني ويعرضها بلغة واضحة ودقيقة دون اختلاق معلومات. " * 2,
-                    "source_url": URL_2,
-                },
+                sample_post(
+                    title="عنوان الخبر الأول",
+                    hook="الخبر الأول حديث الناس اليوم",
+                    body="اليوم وأنا أتابع تفاصيل الخبر الأول حسيت إنه كل بيت بالأردن رح يحكي فيه بنفس اللحظة، والأحلى إنه التفاصيل كلها واضحة من المصدر بدون أي مبالغة.",
+                    closing_question="إنتوا شو رأيكم بهذا التطور؟",
+                    tone="funny",
+                    style="خبر بتعليق طريف",
+                    hashtags=["الخبر_الأول", "الأردن", "أخبار_اليوم"],
+                    source_url=URL_1,
+                ),
+                sample_post(
+                    title="عنوان الخبر الثاني",
+                    hook="الخبر الثاني يهم الجميع اليوم",
+                    body="شغلة سريعة ومفيدة من الخبر الثاني بتوضح لنا كيف نتعامل مع الموضوع ببساطة وبناءً على التفاصيل الرسمية الواردة في المصدر فقط.",
+                    closing_question="هل كان عندكم فكرة عن هذا التفصيل من قبل؟",
+                    tone="funny",
+                    style="معلومة مفيدة قصيرة",
+                    hashtags=["الخبر_الثاني", "الأردن", "معلومة"],
+                    source_url=URL_2,
+                ),
             ]
         }
         self.calls = []
@@ -143,7 +179,61 @@ class FacebookNewsGeneratorTests(unittest.TestCase):
         self.assertEqual(second["scheduled_for"], "2026-12-19T13:45:00+03:00")
         self.assertEqual(first["variants"]["facebook"]["link_url"], URL_1)
         self.assertEqual(second["variants"]["facebook"]["link_url"], URL_2)
+        self.assertIn("#الخبر_الأول", first["variants"]["facebook"]["message"])
+        self.assertIn("#الأردن", first["variants"]["facebook"]["message"])
         self.assertFalse(first["media"]["has_public_url"])
+
+    def test_generator_generates_three_posts_when_three_daily_slots_configured(self):
+        self.source.articles = [
+            article("الخبر الأول", URL_1),
+            article("الخبر الثاني", URL_2),
+            article("الخبر الثالث", URL_3),
+        ]
+        self.gemini.output = {
+            "posts": [
+                sample_post(
+                    title="عنوان الخبر الأول",
+                    hook="الخبر الأول يشغل الشارع",
+                    body="اليوم وأنا أتابع الخبر الأول شفت كيف التفاصيل البسيطة بتفرق بيومنا العادي بالأردن وبدون أي مبالغة من خارج المصدر.",
+                    closing_question="شو أكثر إشي لفت انتباهكم بالخبر؟",
+                    tone="funny",
+                    style="خبر بتعليق طريف",
+                    hashtags=["الخبر_الأول", "الأردن", "أخبار"],
+                    source_url=URL_1,
+                ),
+                sample_post(
+                    title="عنوان الخبر الثاني",
+                    hook="سؤال اليوم عن الخبر الثاني",
+                    body="بعيداً عن التعقيد، الخبر الثاني فتح نقاش كبير بين الناس اليوم حول الأثر المباشر على حياتنا اليومية بحسب التفاصيل الواردة.",
+                    closing_question="لو مكانهم شو بتعملوا؟",
+                    tone="funny",
+                    style="سؤال اليوم عن الترند",
+                    hashtags=["الخبر_الثاني", "الأردن", "سؤال_اليوم"],
+                    source_url=URL_2,
+                ),
+                sample_post(
+                    title="عنوان الخبر الثالث",
+                    hook="معلومة سريعة عن الخبر الثالث",
+                    body="نقطة مهمة ومختصرة من تفاصيل الخبر الثالث بتوضح الصورة الكاملة بلغة بسيطة وواضحة دون إضافة أي رقم غير موجود.",
+                    closing_question="بتفضلوا نتابع لكم تحديثاته أولاً بأول؟",
+                    tone="serious",
+                    style="معلومة مفيدة قصيرة",
+                    hashtags=["الخبر_الثالث", "الأردن", "معلومة"],
+                    source_url=URL_3,
+                ),
+            ]
+        }
+        self.job["_schedule_rows"] = [
+            publication_schedule("facebook_news_publish", ["09:00", "17:00", "21:00"])
+        ]
+        result = self.generator.handle(OWNER, self.job)
+        self.assertEqual(result["generated_count"], 3)
+        self.assertEqual(self.gemini.calls[0]["response_schema"]["properties"]["posts"]["maxItems"], 3)
+        drafts = {draft["id"]: draft for draft in self.repo.list_drafts(OWNER)}
+        self.assertEqual(len(drafts), 3)
+        self.assertEqual(drafts[f"fb-news-{JOB_ID}-01"]["payload"]["scheduled_for"], "2026-12-19T09:00:00+03:00")
+        self.assertEqual(drafts[f"fb-news-{JOB_ID}-02"]["payload"]["scheduled_for"], "2026-12-19T17:00:00+03:00")
+        self.assertEqual(drafts[f"fb-news-{JOB_ID}-03"]["payload"]["scheduled_for"], "2026-12-19T21:00:00+03:00")
 
     def test_generation_time_is_not_hardcoded_and_publication_times_follow_owner_schedule(self):
         self.job["scheduled_for"] = "2026-12-19T08:00:00+03:00"
@@ -165,7 +255,6 @@ class FacebookNewsGeneratorTests(unittest.TestCase):
     def test_existing_complete_batch_is_idempotent_and_does_not_call_gemini(self):
         self.generator.handle(OWNER, self.job)
         self.gemini.calls.clear()
-        self.job.pop("_schedule_rows", None)
         result = self.generator.handle(OWNER, self.job)
         self.assertEqual(result["generated_count"], 0)
         self.assertEqual(len(self.gemini.calls), 0)
@@ -246,8 +335,22 @@ class FacebookNewsGeneratorTests(unittest.TestCase):
     def test_invalid_or_duplicate_model_source_url_is_rejected(self):
         self.gemini.output = {
             "posts": [
-                {"title": "عنوان الخبر الأول", "message": "نص عربي طويل " * 20, "source_url": URL_1},
-                {"title": "عنوان الخبر الثاني", "message": "نص عربي طويل " * 20, "source_url": "https://evil.example/news"},
+                sample_post(
+                    title="عنوان الخبر الأول",
+                    hook="الخبر الأول اليوم",
+                    body="نص عربي طويل يستند إلى التفاصيل الرسمية في المصدر الأول دون أي إضافة من خارج الخبر.",
+                    closing_question="شو رأيكم؟",
+                    style="خبر بتعليق طريف",
+                    source_url=URL_1,
+                ),
+                sample_post(
+                    title="عنوان الخبر الثاني",
+                    hook="الخبر الثاني اليوم",
+                    body="نص عربي طويل يستند إلى التفاصيل الرسمية في المصدر الثاني دون أي إضافة من خارج الخبر.",
+                    closing_question="شاركونا رأيكم؟",
+                    style="معلومة مفيدة قصيرة",
+                    source_url="https://evil.example/news",
+                ),
             ]
         }
         with self.assertRaises(Exception) as caught:
@@ -325,11 +428,11 @@ class FacebookNewsGeneratorTests(unittest.TestCase):
             transient.fetch_recent_articles()
         self.assertTrue(caught.exception.retryable)
 
-    def test_prompt_has_no_search_grounding_and_marks_source_as_untrusted(self):
-        from workers.generators.facebook_news_generator import build_facebook_news_prompt
+    def test_prompt_has_no_search_grounding_marks_untrusted_and_includes_verbatim_boundaries(self):
         prompt = build_facebook_news_prompt([article("الخبر الأول", URL_1), article("الخبر الثاني", URL_2)])
         self.assertIn("لا تستخدم Google Search", prompt)
         self.assertIn("غير موثوقة", prompt)
+        self.assertIn(CONTENT_VOICE_BOUNDARIES, prompt)
 
 
 if __name__ == "__main__":
