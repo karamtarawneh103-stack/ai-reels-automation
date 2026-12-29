@@ -48,7 +48,7 @@ def next_publication_times(
     row = rows[0]
     if row.get("enabled") is not True:
         raise PublicationScheduleError("publication_schedule_disabled")
-    if row.get("execution_mode") != "dry_run" or row.get("require_approval") is not True:
+    if row.get("execution_mode") not in {"dry_run", "live"} or row.get("require_approval") is not True:
         raise PublicationScheduleError("publication_schedule_unsafe")
     if row.get("timezone") != "Asia/Amman":
         raise PublicationScheduleError("publication_schedule_timezone_invalid")
