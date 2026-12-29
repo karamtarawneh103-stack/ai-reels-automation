@@ -22,8 +22,6 @@ const expectedUiV2Ids = [
   'homeConnectionSummaryBadge',
   'contentTabs_studio',
   'contentTabs_contentLibrary',
-  'calendarScreenToolbar',
-  'analyticsScreenToolbar',
   'accountsScreenToolbar',
   'accountsConnectionBadge',
 ];
@@ -98,7 +96,6 @@ const fakeSupabase = String.raw`
               uploadToSignedUrl: async () => ({ data: { path: 'e2e/dummy' }, error: null }),
               createSignedUrl: async () => ({ data: { signedUrl: '' }, error: null }),
               remove: async () => ({ data: [], error: null }),
-              list: async () => ({ data: [], error: null }),
             };
           },
         },
@@ -221,6 +218,10 @@ async function main() {
       assert.equal(await fab.getAttribute('href'), '#studio');
       assert.equal(await page.locator('#homeQuickActions a').count(), 3);
       assert.equal(await page.locator('.primary-nav a[data-workspace="accounts"]').getAttribute('href'), '#accounts');
+      assert.equal(await page.locator('#calendarScreenToolbar').count(), 0);
+      assert.equal(await page.locator('#analyticsScreenToolbar').count(), 0);
+      assert.equal(await page.locator('#analyticsRangeSummary').count(), 0);
+      assert.equal(await page.locator('[data-accounts-tab-btn]').count(), 0);
 
       if (viewport.width === 390) {
         const mobileSidebar = await page.evaluate(() => {

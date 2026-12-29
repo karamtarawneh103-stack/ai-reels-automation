@@ -1,5 +1,5 @@
-/* global module */
-/* HT STUDIO Phase 1.5 — Home screen (#dashboard) quick actions and connection summary. */
+/* global module, MutationObserver */
+/* HT STUDIO Phase 1.5 — Home screen (#dashboard) quick actions and reactive connection summary. */
 (function initHomeScreenV2() {
   const PLATFORM_IDS = Object.freeze(['homeYoutubeStatus', 'homeFacebookStatus', 'homeInstagramStatus']);
   const QUICK_ACTIONS = Object.freeze([
@@ -15,8 +15,9 @@
     let errored = 0;
     let loading = 0;
     list.forEach((state) => {
-      const normalized = String(state || '').toLowerCase();
-      if (normalized === 'connected' || normalized === 'ready') {
+      const raw = String(state || '');
+      const normalized = raw.trim().toLowerCase();
+      if (normalized === 'verified' || normalized === 'connected' || normalized === 'ready') {
         connected += 1;
       } else if (normalized === 'error' || normalized === 'disconnected') {
         errored += 1;
@@ -37,9 +38,8 @@
     return { text: connected + ' من ' + total + ' منصات متصلة', tone: 'warning', connected, total };
   }
 
-  function mountConnectionSummary(doc) {
-    const heading = doc.querySelector('#dashboard .home-accounts-heading');
-    if (!heading) {
+  function updateConnectionSummary(doc, badge) {
+    if (!doc || !badge) {
       return null;
     }
     const states = PLATFORM_IDS.map((id) => {
@@ -47,7 +47,35 @@
       return el ? el.getAttribute('data-state') : '';
     });
     const summary = summarizePlatformStates(states);
+    badge.setAttribute('data-tone', summary.tone);
+    badge.textContent = summary.text;
+    return summary;
+  }
+
+  function observeConnectionStates(doc, badge, ObserverCtor) {
+    const Observer = ObserverCtor || (typeof MutationObserver === 'function' ? MutationObserver : null);
+    if (!Observer || !doc || !badge) {
+      return null;
+    }
+    const observer = new Observer(() => {
+      updateConnectionSummary(doc, badge);
+    });
+    PLATFORM_IDS.forEach((id) => {
+      const el = doc.getElementById(id);
+      if (el) {
+        observer.observe(el, { attributes: true, attributeFilter: ['data-state'] });
+      }
+    });
+    return observer;
+  }
+
+  function mountConnectionSummary(doc) {
+    const heading = doc.querySelector('#dashboard .home-accounts-heading');
+    if (!heading) {
+      return null;
+    }
     let badge = doc.getElementById('homeConnectionSummaryBadge');
+    const isNew = !badge;
     if (!badge) {
       badge = doc.createElement('span');
       badge.id = 'homeConnectionSummaryBadge';
@@ -56,8 +84,10 @@
       badge.setAttribute('aria-live', 'polite');
       heading.appendChild(badge);
     }
-    badge.setAttribute('data-tone', summary.tone);
-    badge.textContent = summary.text;
+    updateConnectionSummary(doc, badge);
+    if (isNew) {
+      observeConnectionStates(doc, badge);
+    }
     return badge;
   }
 
@@ -113,6 +143,8 @@
     PLATFORM_IDS,
     QUICK_ACTIONS,
     summarizePlatformStates,
+    updateConnectionSummary,
+    observeConnectionStates,
     mountConnectionSummary,
     mountQuickActions,
     apply,
