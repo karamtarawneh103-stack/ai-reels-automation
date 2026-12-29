@@ -1177,6 +1177,34 @@ class InstagramReelsGenerator:
                     break
         return 1
 
+    @staticmethod
+    def _safe_error_code(error: Exception, default: str) -> str:
+        raw_code = getattr(error, "error_code", None)
+        if isinstance(raw_code, str) and re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", raw_code):
+            return raw_code
+        return default
+
+    def _cleanup_uploaded_assets(
+        self,
+        owner_user_id: str,
+        uploaded_assets: list[dict[str, Any]],
+    ) -> None:
+        delete_media = getattr(self._repository, "delete_media_asset", None)
+        if not callable(delete_media):
+            return
+        for item in uploaded_assets:
+            asset_id = str(item.get("asset_id") or "").strip()
+            if not asset_id:
+                continue
+            try:
+                delete_media(
+                    owner_user_id,
+                    asset_id,
+                    storage_path=item.get("storage_path"),
+                )
+            except Exception:
+                pass
+
     def _generate_trend_scripts(
         self,
         owner_user_id: str,
@@ -1185,16 +1213,18 @@ class InstagramReelsGenerator:
         drafts: list[dict[str, Any]],
         *,
         max_scripts: int = 3,
-    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str | None]:
         if self._trend_radar is None or self._gemini is None:
-            return [], []
+            return [], [], "trend_radar_unconfigured"
         try:
             topics = self._trend_radar.fetch_topics()
-        except Exception:
-            return [], []
+        except Exception as error:
+            return [], [], self._safe_error_code(error, "trend_radar_fetch_failed")
 
         radar_summary = summarize_radar_topics(topics, limit=5)
         scripts: list[dict[str, Any]] = []
+        last_error_code: str | None = None
+        eligible_count = 0
         for topic in topics:
             if len(scripts) >= max_scripts:
                 break
@@ -1202,6 +1232,7 @@ class InstagramReelsGenerator:
                 continue
             if _topic_is_used(topic, history, drafts):
                 continue
+            eligible_count += 1
             try:
                 raw = self._gemini.generate_json(
                     owner_user_id=owner_user_id,
@@ -1212,9 +1243,18 @@ class InstagramReelsGenerator:
                 )
                 validated = validate_trend_reel_script(raw, topic)
                 scripts.append(validated)
-            except Exception:
+            except Exception as error:
+                last_error_code = self._safe_error_code(error, "trend_script_generation_failed")
                 continue
-        return scripts, radar_summary
+        trend_error_code: str | None = None
+        if len(scripts) < max_scripts:
+            if last_error_code:
+                trend_error_code = last_error_code
+            elif eligible_count < max_scripts:
+                trend_error_code = "trend_radar_insufficient_topics"
+            else:
+                trend_error_code = "trend_scripts_insufficient"
+        return scripts, radar_summary, trend_error_code
 
     def handle(self, owner_user_id: str, job: Mapping[str, Any]) -> dict[str, Any]:
         try:
@@ -1249,7 +1289,7 @@ class InstagramReelsGenerator:
         )
         history = self._repository.list_content_history(owner_user_id, limit=500)
 
-        trend_scripts, radar_summary = self._generate_trend_scripts(
+        trend_scripts, radar_summary, trend_error_code = self._generate_trend_scripts(
             owner_user_id, job, history, drafts, max_scripts=3
         )
         scripts: list[dict[str, Any]] = list(trend_scripts)
@@ -1265,7 +1305,6 @@ class InstagramReelsGenerator:
         batch_root.mkdir(parents=True, exist_ok=False)
 
         artifacts: list[dict[str, Any]] = []
-        prepared_drafts: list[dict[str, Any]] = []
         used_wikimedia_urls: set[str] = set()
         for index, (script, publish_at) in enumerate(zip(scripts, publication_times), start=1):
             workdir = batch_root / f"reel-{index:02d}"
@@ -1289,6 +1328,39 @@ class InstagramReelsGenerator:
                 "workdir": str(workdir),
                 **artifact,
             })
+
+        # Upload all three rendered MP4 reels to storage and register their
+        # studio_media_assets rows BEFORE saving any drafts. If any upload fails,
+        # roll back any uploaded assets in this batch and fail retryably so no
+        # draft is ever saved without media.
+        uploaded_assets: list[dict[str, Any]] = []
+        try:
+            for index, artifact in enumerate(artifacts, start=1):
+                uploaded = self._repository.upload_media_asset(
+                    owner_user_id,
+                    artifact["video_path"],
+                    original_filename=f"{draft_ids[index - 1]}.mp4",
+                    duration_sec=float(artifact["duration_sec"]),
+                    width=int(artifact["width"]),
+                    height=int(artifact["height"]),
+                )
+                asset_id = str(uploaded.get("asset_id") or uploaded.get("id") or "").strip()
+                if not asset_id:
+                    raise RuntimeError("upload_media_asset_missing_id")
+                uploaded_assets.append({
+                    "asset_id": asset_id,
+                    "storage_path": uploaded.get("storage_path"),
+                })
+                artifact["media_asset_id"] = asset_id
+        except Exception:
+            self._cleanup_uploaded_assets(owner_user_id, uploaded_assets)
+            raise ReelArtifactError("instagram_media_upload_failed", retryable=True) from None
+
+        prepared_drafts: list[dict[str, Any]] = []
+        for index, (script, publish_at, artifact, uploaded) in enumerate(
+            zip(scripts, publication_times, artifacts, uploaded_assets), start=1
+        ):
+            asset_id = uploaded["asset_id"]
             size_mb = artifact["size_bytes"] / (1024 * 1024)
             payload = {
                 "master_text": script["narration"],
@@ -1301,6 +1373,7 @@ class InstagramReelsGenerator:
                     "duration_sec": artifact["duration_sec"],
                     "aspect_ratio": 9 / 16,
                     "has_public_url": False,
+                    "asset_id": asset_id,
                 },
                 "variants": {
                     "instagram": {
@@ -1314,20 +1387,30 @@ class InstagramReelsGenerator:
             try:
                 StudioPostPayload.model_validate(payload)
             except Exception:
+                self._cleanup_uploaded_assets(owner_user_id, uploaded_assets)
                 raise ReelArtifactError("instagram_draft_payload_invalid") from None
             prepared_drafts.append({
                 "id": draft_ids[index - 1],
                 "title": script["topic"],
                 "payload": payload,
                 "asset_url": None,
+                "media_asset_id": asset_id,
             })
 
-        # No database draft is created until all three independent Reel artifacts
-        # and all three payloads have passed local validation.
+        # No database draft is created until all three independent Reel artifacts,
+        # uploads, and payloads have passed validation. If saving a draft fails,
+        # roll back the unsaved uploaded media assets (storage file + DB row).
         saved_ids: list[str] = []
-        for draft in prepared_drafts:
-            saved = self._repository.save_draft(owner_user_id, draft)
-            saved_ids.append(str(saved.get("id") or draft["id"]))
+        saved_count = 0
+        try:
+            for draft in prepared_drafts:
+                saved = self._repository.save_draft(owner_user_id, draft)
+                saved_ids.append(str(saved.get("id") or draft["id"]))
+                saved_count += 1
+        except Exception:
+            self._cleanup_uploaded_assets(owner_user_id, uploaded_assets[saved_count:])
+            raise ReelArtifactError("instagram_draft_save_failed", retryable=True) from None
+
         response: dict[str, Any] = {
             "status": "dry_run_completed",
             "draft_ids": saved_ids,
@@ -1337,6 +1420,8 @@ class InstagramReelsGenerator:
         }
         if radar_summary:
             response["radar_topics"] = radar_summary
+        if trend_error_code and len(trend_scripts) < 3:
+            response["trend_error_code"] = trend_error_code
         return response
 
 
