@@ -16,12 +16,82 @@ import requests
 logger = logging.getLogger(__name__)
 
 # Daily Gemini call budget across both automated generators:
-# - facebook_news_generate: 1 call/run (up to 4 calls/day including retries)
-# - instagram_reels_generate: up to 3 calls/run (1 per trend Reel script, up to 2 runs/day = 6 calls/day)
-# Combined daily cap = 10 calls/day (well within free-tier RPD limits while preventing runaway loops).
+# - Normal day: facebook_news_generate (1 unit) + instagram_reels_generate (3 units) = 4 units.
+# - Worst day with 3 attempts per job: Facebook (3 * 1 = 3) + Instagram (3 * 3 = 9) = 12 units.
+# - Plus 1 manual run: Facebook (1) + Instagram (3) = 4 units.
+# Combined daily cap = 16 units/day (per-attempt weights unchanged: Facebook=1, Instagram=3).
 MAX_FACEBOOK_CALLS_PER_ATTEMPT = 1
 MAX_INSTAGRAM_CALLS_PER_ATTEMPT = 3
-MAX_GEMINI_CALLS_PER_DAY = 10
+MAX_GEMINI_CALLS_PER_DAY = 16
+DEFAULT_FALLBACK_MODELS: tuple[str, ...] = ("gemini-3.5-flash-lite",)
+
+# Error codes raised strictly BEFORE any HTTP request (session.post) is sent to Gemini.
+# A failed attempt with one of these codes never reached Gemini and does not consume daily budget.
+PRE_CALL_ERROR_CODES: frozenset[str] = frozenset({
+    # workers/generators/schedule_slots.py (PublicationScheduleError)
+    "publication_schedule_owner_invalid",
+    "publication_schedule_datetime_invalid",
+    "publication_schedule_target_invalid",
+    "publication_schedule_count_invalid",
+    "publication_schedule_missing",
+    "publication_schedule_ambiguous",
+    "publication_schedule_disabled",
+    "publication_schedule_unsafe",
+    "publication_schedule_timezone_invalid",
+    "publication_schedule_slots_invalid",
+    "publication_schedule_insufficient_slots",
+    # workers/generators/gemini_client.py (pre-request validation & budget gates)
+    "gemini_model_invalid",
+    "gemini_budget_clock_invalid",
+    "gemini_job_attempt_invalid",
+    "gemini_budget_job_invalid",
+    "gemini_duplicate_call_for_attempt",
+    "gemini_daily_limit_reached",
+    "gemini_budget_unavailable",
+    "gemini_budget_data_invalid",
+    "gemini_budget_timestamp_invalid",
+    "gemini_budget_current_job_missing",
+    "gemini_api_key_missing",
+    "gemini_output_limit_exceeded",
+    "gemini_prompt_missing",
+    "gemini_schema_invalid",
+    # workers/generators/facebook_news_generator.py (pre-Gemini job & source checks)
+    "facebook_target_invalid",
+    "facebook_job_id_missing",
+    "facebook_job_schedule_invalid",
+    "facebook_partial_batch_exists",
+    "facebook_insufficient_fresh_articles",
+    "facebook_source_context_insufficient",
+    "saraya_network_error",
+    "saraya_transport_error",
+    "saraya_redirect_off_domain",
+    "saraya_http_4xx",
+    "saraya_http_5xx",
+    "saraya_http_unexpected",
+    "saraya_page_invalid",
+    "saraya_no_articles",
+    # workers/generators/instagram_reels_generator.py (pre-Gemini job checks)
+    "instagram_owner_invalid",
+    "instagram_target_invalid",
+    "instagram_job_id_invalid",
+    "instagram_job_schedule_invalid",
+    "instagram_job_attempt_invalid",
+    "instagram_partial_batch_exists",
+    # workers/runner.py (pre-handler claim & validation failures)
+    "unsupported_target",
+    "target_platform_mismatch",
+    "execution_mode_invalid",
+    "execution_mode_mismatch",
+    "live_publish_targets_only",
+    "invalid_job_payload",
+    "schedule_binding_invalid",
+    "schedule_mode_mismatch",
+    "handler_unavailable",
+})
+_PRE_CALL_FAILED_STATUSES: frozenset[str] = frozenset({
+    "failed_permanent",
+    "failed_retryable",
+})
 MAX_OUTPUT_TOKENS = 900
 DEFAULT_TIMEOUT_SECONDS = 150.0
 MAX_TIMEOUT_SECONDS = 300.0
@@ -78,13 +148,26 @@ def _parse_fallback_models(
     primary_model: str,
 ) -> tuple[str, ...]:
     source = os.getenv("GEMINI_FALLBACK_MODELS", "") if raw is None else raw
-    items = source.split(",") if isinstance(source, str) else list(source)
+    if isinstance(source, str):
+        cleaned = source.strip()
+        if not cleaned:
+            items: Sequence[str] = DEFAULT_FALLBACK_MODELS
+        elif cleaned.lower() == "none":
+            return ()
+        else:
+            items = cleaned.split(",")
+    else:
+        items = list(source)
+        if not items:
+            items = DEFAULT_FALLBACK_MODELS
     models: list[str] = []
     seen = {primary_model}
     for entry in items:
         candidate = str(entry or "").strip()
         if not candidate:
             continue
+        if candidate.lower() == "none":
+            return ()
         if not _MODEL_PATTERN.fullmatch(candidate):
             raise GeminiPermanentError("gemini_model_invalid")
         if candidate not in seen:
@@ -201,7 +284,15 @@ class GeminiCallBudget:
                         prior_attempts = max(0, attempts - 1)
                         durable_calls += prior_attempts * weight + (used_in_attempt + 1)
                     else:
-                        durable_calls += attempts * weight
+                        row_status = str(row.get("status") or "").strip().lower()
+                        row_error_code = str(row.get("error_code") or "").strip()
+                        if (
+                            row_status in _PRE_CALL_FAILED_STATUSES
+                            and row_error_code in PRE_CALL_ERROR_CODES
+                        ):
+                            durable_calls += max(0, attempts - 1) * weight
+                        else:
+                            durable_calls += attempts * weight
 
             if not current_attempt_seen:
                 raise GeminiPermanentError("gemini_budget_current_job_missing")

@@ -39,6 +39,10 @@ from workers.trends.radar import RadarTopic, summarize_radar_topics
 
 _AMMAN = ZoneInfo("Asia/Amman")
 _WIKIMEDIA_API = "https://commons.wikimedia.org/w/api.php"
+WIKIMEDIA_USER_AGENT = (
+    "HTStudioReels/1.0 (+https://github.com/karamtarawneh103-stack/ai-reels-automation)"
+)
+_WIKIMEDIA_SEARCH_LIMIT = 50
 _MAX_VIDEO_BYTES = 30 * 1024 * 1024
 _ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".webm", ".ogv"}
 _ALLOWED_VIDEO_MIMES = {"video/mp4", "video/webm", "video/ogg"}
@@ -103,6 +107,8 @@ class WikimediaVideoAsset:
     local_path: str
     fallback_type: str = "original"
     matched_query: str | None = None
+    wikimedia_error_code: str | None = None
+    wikimedia_candidate_count: int = 0
 
     def attribution_record(self) -> dict[str, Any]:
         record: dict[str, Any] = {
@@ -191,15 +197,20 @@ class WikimediaCommonsClient:
         self._session = session or requests.Session()
         self._timeout = max(5.0, min(float(timeout_seconds), 60.0))
 
-    def search_videos(self, query: str, limit: int = 10) -> list[WikimediaVideoCandidate]:
+    def search_videos(self, query: str, limit: int = _WIKIMEDIA_SEARCH_LIMIT) -> list[WikimediaVideoCandidate]:
         if not isinstance(query, str) or not query.strip():
             return []
+        cleaned_query = query.strip()
+        if re.match(r"(?i)^filetype:video\b", cleaned_query):
+            gsrsearch = cleaned_query[:180]
+        else:
+            gsrsearch = f"filetype:video {cleaned_query}"[:180]
         params = {
             "action": "query",
             "generator": "search",
-            "gsrsearch": query.strip()[:180],
+            "gsrsearch": gsrsearch,
             "gsrnamespace": 6,
-            "gsrlimit": max(1, min(int(limit), 20)),
+            "gsrlimit": max(1, min(int(limit), _WIKIMEDIA_SEARCH_LIMIT)),
             "prop": "imageinfo",
             "iiprop": "url|extmetadata|size|mime",
             "format": "json",
@@ -209,7 +220,7 @@ class WikimediaCommonsClient:
             response = self._session.get(
                 _WIKIMEDIA_API,
                 params=params,
-                headers={"User-Agent": "HTStudioWikimediaMedia/1.0"},
+                headers={"User-Agent": WIKIMEDIA_USER_AGENT},
                 timeout=self._timeout,
                 allow_redirects=False,
             )
@@ -265,6 +276,7 @@ class WikimediaCommonsClient:
             )
             if is_allowed_wikimedia_candidate(candidate):
                 candidates.append(candidate)
+        candidates.sort(key=lambda item: int(item.size_bytes))
         return candidates
 
     def download_video(self, candidate: WikimediaVideoCandidate, destination: Path) -> str:
@@ -274,7 +286,7 @@ class WikimediaCommonsClient:
         try:
             response = self._session.get(
                 candidate.download_url,
-                headers={"User-Agent": "HTStudioWikimediaMedia/1.0"},
+                headers={"User-Agent": WIKIMEDIA_USER_AGENT},
                 timeout=self._timeout,
                 stream=True,
                 allow_redirects=False,
@@ -418,10 +430,13 @@ def download_wikimedia_only_scene_videos(
             raise ReelArtifactError("reel_scene_query_missing")
 
         selected_asset: WikimediaVideoAsset | None = None
+        last_wikimedia_error: str | None = None
+        eligible_candidate_count = 0
         for fallback_type, search_text in _scene_fallback_queries(query, topic_kind=topic_kind):
             try:
-                candidates = client.search_videos(search_text, limit=10)
-            except WikimediaError:
+                candidates = client.search_videos(search_text, limit=_WIKIMEDIA_SEARCH_LIMIT)
+            except WikimediaError as error:
+                last_wikimedia_error = error.error_code
                 candidates = []
             eligible = [
                 item for item in candidates
@@ -429,11 +444,14 @@ def download_wikimedia_only_scene_videos(
                 and item.download_url not in used_urls
                 and is_allowed_wikimedia_candidate(item)
             ]
+            eligible.sort(key=lambda item: int(item.size_bytes))
+            eligible_candidate_count += len(eligible)
             for candidate in eligible:
                 destination = assets_dir / f"scene_{index:02d}{candidate.extension}"
                 try:
                     local_path = client.download_video(candidate, destination)
-                except WikimediaError:
+                except WikimediaError as error:
+                    last_wikimedia_error = error.error_code
                     continue
                 resolved = Path(local_path).resolve()
                 if not resolved.is_relative_to(root) or not resolved.is_file():
@@ -443,6 +461,8 @@ def download_wikimedia_only_scene_videos(
                     local_path=str(resolved),
                     fallback_type=fallback_type,
                     matched_query=search_text,
+                    wikimedia_error_code=last_wikimedia_error,
+                    wikimedia_candidate_count=eligible_candidate_count,
                 )
                 used_urls.add(candidate.download_url)
                 break
@@ -472,6 +492,8 @@ def download_wikimedia_only_scene_videos(
                 local_path=str(resolved),
                 fallback_type="ffmpeg_gradient",
                 matched_query=f"color:{BRAND_BACKGROUND_HEX}",
+                wikimedia_error_code=last_wikimedia_error,
+                wikimedia_candidate_count=eligible_candidate_count,
             )
 
         downloaded.append(selected_asset)
@@ -1045,9 +1067,20 @@ def generate_reel_artifact(
             "scene": idx,
             "fallback_type": asset.fallback_type,
             "query": asset.matched_query,
+            "wikimedia_candidate_count": int(asset.wikimedia_candidate_count),
+            **(
+                {"wikimedia_error_code": asset.wikimedia_error_code}
+                if asset.wikimedia_error_code
+                else {}
+            ),
         }
         for idx, asset in enumerate(video_assets, start=1)
     ]
+    wikimedia_error_codes = list(dict.fromkeys(
+        asset.wikimedia_error_code
+        for asset in video_assets
+        if isinstance(asset.wikimedia_error_code, str) and asset.wikimedia_error_code
+    ))[:10]
 
     manifest = {
         "artifact_version": 1,
@@ -1060,6 +1093,7 @@ def generate_reel_artifact(
         "fallback_scene_count": fallback_scene_count,
         "fallback_types": fallback_types,
         "scene_fallbacks": scene_fallbacks,
+        "wikimedia_error_codes": wikimedia_error_codes,
         "video_file": output_path.name,
         "caption_file": caption_path.name,
         "voiceover_file": voiceover_path.name,
@@ -1083,6 +1117,7 @@ def generate_reel_artifact(
         "fallback_scene_count": fallback_scene_count,
         "fallback_types": fallback_types,
         "scene_fallbacks": scene_fallbacks,
+        "wikimedia_error_codes": wikimedia_error_codes,
     }
 
 
