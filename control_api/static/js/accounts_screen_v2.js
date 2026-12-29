@@ -20,15 +20,24 @@
     });
   }
 
+  function readElementState(el) {
+    if (!el) {
+      return '';
+    }
+    if (typeof el.getAttribute === 'function') {
+      return String(el.getAttribute('data-state') || '').trim().toLowerCase();
+    }
+    if (el.dataset && typeof el.dataset.state === 'string') {
+      return el.dataset.state.trim().toLowerCase();
+    }
+    return '';
+  }
+
   function countConnected(doc) {
     let connected = 0;
     STATUS_IDS.forEach((id) => {
       const el = doc.getElementById(id);
-      if (!el) {
-        return;
-      }
-      const text = String(el.textContent || '').trim();
-      if (text.includes('متصل') && !text.includes('غير متصل')) {
+      if (readElementState(el) === 'verified') {
         connected += 1;
       }
     });
@@ -44,6 +53,23 @@
     badge.textContent = 'الحسابات المتصلة: ' + connected + ' من ' + total;
     badge.classList.toggle('is-ok', connected === total);
     badge.classList.toggle('is-warn', connected < total);
+  }
+
+  function observeConnectionStates(doc, badge, ObserverCtor) {
+    const Observer = ObserverCtor || (typeof MutationObserver === 'function' ? MutationObserver : null);
+    if (!Observer || !doc || !badge) {
+      return null;
+    }
+    const observer = new Observer(() => {
+      updateConnectionBadge(doc, badge);
+    });
+    STATUS_IDS.forEach((id) => {
+      const el = doc.getElementById(id);
+      if (el) {
+        observer.observe(el, { attributes: true, attributeFilter: ['data-state'] });
+      }
+    });
+    return observer;
   }
 
   function mountAccountsToolbar(doc) {
@@ -89,6 +115,7 @@
 
     accounts.setAttribute('data-accounts-tab', 'connections');
     updateConnectionBadge(doc, badge);
+    observeConnectionStates(doc, badge);
     toolbar.appendChild(tabsGroup);
     toolbar.appendChild(badge);
 
@@ -113,6 +140,7 @@
     STATUS_IDS,
     countConnected,
     updateConnectionBadge,
+    observeConnectionStates,
     mountAccountsToolbar,
     apply,
   };
