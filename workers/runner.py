@@ -459,6 +459,26 @@ def _safe_handler_summary(result: Mapping[str, Any]) -> dict[str, object]:
                 break
         if safe_trend_codes:
             summary["trend_error_codes"] = safe_trend_codes
+    raw_post_codes = result.get("post_error_codes")
+    if isinstance(raw_post_codes, (list, tuple)):
+        safe_post_codes: list[str] = []
+        for entry in raw_post_codes:
+            if not isinstance(entry, str):
+                continue
+            code = entry.strip()
+            if (
+                0 < len(code) <= 128
+                and re.fullmatch(r"[A-Za-z0-9_.:-]+", code)
+                and code not in safe_post_codes
+            ):
+                safe_post_codes.append(code)
+            if len(safe_post_codes) >= 5:
+                break
+        if safe_post_codes:
+            summary["post_error_codes"] = safe_post_codes
+    requested_count = result.get("requested_count")
+    if type(requested_count) is int and 0 <= requested_count <= 100:
+        summary["requested_count"] = requested_count
     trend_script_count = result.get("trend_script_count")
     if type(trend_script_count) is int and 0 <= trend_script_count <= 10:
         summary["trend_script_count"] = trend_script_count

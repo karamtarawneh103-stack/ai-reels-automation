@@ -720,7 +720,7 @@ class FacebookTrendIntegrationTests(unittest.TestCase):
             ],
         )
 
-    def test_facebook_rejects_duplicate_style_in_same_run(self):
+    def test_facebook_keeps_both_posts_when_a_style_repeats(self):
         posts = self._valid_fb_posts(2)
         posts[1]["style"] = posts[0]["style"]
         repo = FakeGeneratorRepository()
@@ -739,11 +739,13 @@ class FacebookTrendIntegrationTests(unittest.TestCase):
             "scheduled_for": NOW.astimezone(timezone.utc).isoformat(),
             "_schedule_rows": self._schedules(("10:00", "16:00")),
         }
-        with self.assertRaises(GeminiPermanentError) as caught:
-            generator.handle(OWNER, job)
-        self.assertEqual(caught.exception.error_code, "facebook_style_duplicate")
+        # A repeated style is a variety preference, not a reason to lose a correct post.
+        result = generator.handle(OWNER, job)
+        self.assertEqual(result["generated_count"], 2)
+        self.assertNotIn("post_error_codes", result)
+        self.assertEqual(len(repo.drafts), 2)
 
-    def test_facebook_rejects_invalid_tone(self):
+    def test_facebook_drops_only_the_post_with_an_invalid_tone(self):
         posts = self._valid_fb_posts(2)
         posts[0]["tone"] = "sarcastic"
         repo = FakeGeneratorRepository()
@@ -762,9 +764,10 @@ class FacebookTrendIntegrationTests(unittest.TestCase):
             "scheduled_for": NOW.astimezone(timezone.utc).isoformat(),
             "_schedule_rows": self._schedules(("10:00", "16:00")),
         }
-        with self.assertRaises(GeminiPermanentError) as caught:
-            generator.handle(OWNER, job)
-        self.assertEqual(caught.exception.error_code, "facebook_tone_invalid")
+        result = generator.handle(OWNER, job)
+        self.assertEqual(result["generated_count"], 1)
+        self.assertEqual(result["post_error_codes"], ["facebook_tone_invalid"])
+        self.assertEqual(len(repo.drafts), 1)
 
     def test_facebook_falls_back_to_saraya_when_radar_fails(self):
         repo = FakeGeneratorRepository()
