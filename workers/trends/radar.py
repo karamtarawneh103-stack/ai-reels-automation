@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Sequence
 
 from workers.generators.offline_reel_scripts import normalize_arabic_text
 from workers.trends.google_trends import GoogleTrendItem, GoogleTrendsClient

@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 from urllib.parse import quote, urlparse
 from zoneinfo import ZoneInfo
 
@@ -37,7 +37,6 @@ _MAX_VIDEO_BYTES = 30 * 1024 * 1024
 _ALLOWED_VIDEO_EXTENSIONS = {".mp4", ".webm", ".ogv"}
 _ALLOWED_VIDEO_MIMES = {"video/mp4", "video/webm", "video/ogg"}
 DEFAULT_ARABIC_TTS_VOICE = "ar-JO-TaimNeural"
-
 
 class WikimediaError(RuntimeError):
     def __init__(self, error_code: str, *, retryable: bool) -> None:
