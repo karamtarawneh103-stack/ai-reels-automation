@@ -1,0 +1,44 @@
+"""The v3 look is switched on by one attribute and two stylesheets; its typefaces are served from this repository."""
+
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+STATIC = ROOT / "control_api" / "static"
+DASHBOARD = (ROOT / "control_api" / "dashboard.html").read_text(encoding="utf-8")
+FONTS_CSS = (STATIC / "css" / "fonts.css").read_text(encoding="utf-8")
+
+
+class ThemeV3WiringTests(unittest.TestCase):
+    def test_one_attribute_switches_the_look_on(self) -> None:
+        self.assertEqual(DASHBOARD.count('<html lang="ar" dir="rtl" data-ui="v3">'), 1)
+
+    def test_typefaces_load_before_the_theme_and_both_come_last(self) -> None:
+        head = DASHBOARD.split("</head>", 1)[0]
+        last_screen = head.index("/static/css/accounts_screen_v2.css?v=1")
+        fonts = head.index('<link rel="stylesheet" href="/static/css/fonts.css?v=1">')
+        theme = head.index('<link rel="stylesheet" href="/static/css/theme_v3.css?v=1">')
+        self.assertLess(last_screen, fonts)
+        self.assertLess(fonts, theme)
+        self.assertNotIn("/static/css/", head[theme + 10 :])
+
+    def test_every_typeface_file_is_in_the_repository_with_its_licence(self) -> None:
+        urls = re.findall(r'url\("(/static/fonts/[^"]+)"\)', FONTS_CSS)
+        self.assertEqual(len(urls), 8)
+        for url in urls:
+            self.assertTrue((ROOT / "control_api" / url.lstrip("/")).is_file(), url)
+        self.assertNotIn("http", FONTS_CSS.split("*/", 1)[1])
+        for licence in ("IBM-Plex-Sans-Arabic-LICENSE.txt", "Reem-Kufi-LICENSE.txt"):
+            self.assertIn("SIL Open Font License", (STATIC / "fonts" / licence).read_text(encoding="utf-8"))
+
+    def test_each_family_covers_arabic_and_latin(self) -> None:
+        for family in ("IBM Plex Sans Arabic", "Reem Kufi"):
+            blocks = [b for b in FONTS_CSS.split("@font-face")[1:] if f'"{family}"' in b]
+            self.assertTrue(any("U+0600" in b for b in blocks), family)
+            self.assertTrue(any("U+0000-00FF" in b for b in blocks), family)
+            self.assertTrue(all("font-display: swap" in b for b in blocks), family)
+
+
+if __name__ == "__main__":
+    unittest.main()
