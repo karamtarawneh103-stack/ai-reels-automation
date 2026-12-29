@@ -1,24 +1,7 @@
-/* global module */
-/* HT STUDIO Phase 1.5 — Accounts & Settings screen (#accounts) tabs and connection summary. */
+/* global module, MutationObserver */
+/* HT STUDIO Phase 1.5 — Accounts & Settings screen (#accounts) reactive connection count badge. */
 (function initAccountsScreenV2() {
-  const TABS = Object.freeze([
-    { id: 'connections', label: 'الحسابات المتصلة' },
-    { id: 'preferences', label: 'الإعدادات' },
-    { id: 'queue', label: 'قائمة الانتظار' },
-  ]);
-
   const STATUS_IDS = Object.freeze(['homeYoutubeStatus', 'homeFacebookStatus', 'homeInstagramStatus']);
-
-  function setActiveTab(group, tabId) {
-    if (!group || typeof group.querySelectorAll !== 'function') {
-      return;
-    }
-    group.querySelectorAll('[data-accounts-tab-btn]').forEach((btn) => {
-      const active = btn.getAttribute('data-accounts-tab-btn') === tabId;
-      btn.classList.toggle('is-active', active);
-      btn.setAttribute('aria-selected', active ? 'true' : 'false');
-    });
-  }
 
   function readElementState(el) {
     if (!el) {
@@ -86,37 +69,15 @@
     toolbar.id = 'accountsScreenToolbar';
     toolbar.className = 'ht-accounts-toolbar';
     toolbar.setAttribute('role', 'region');
-    toolbar.setAttribute('aria-label', 'أقسام الحسابات والإعدادات');
-
-    const tabsGroup = doc.createElement('div');
-    tabsGroup.className = 'ht-accounts-tabs';
-    tabsGroup.setAttribute('role', 'tablist');
+    toolbar.setAttribute('aria-label', 'ملخص حالة الحسابات المتصلة');
 
     const badge = doc.createElement('div');
     badge.id = 'accountsConnectionBadge';
     badge.className = 'ht-accounts-status-badge';
     badge.setAttribute('aria-live', 'polite');
 
-    TABS.forEach((item) => {
-      const btn = doc.createElement('button');
-      btn.type = 'button';
-      btn.setAttribute('role', 'tab');
-      const isDefault = item.id === 'connections';
-      btn.className = isDefault ? 'ht-accounts-tab-btn is-active' : 'ht-accounts-tab-btn';
-      btn.setAttribute('data-accounts-tab-btn', item.id);
-      btn.setAttribute('aria-selected', isDefault ? 'true' : 'false');
-      btn.textContent = item.label;
-      btn.addEventListener('click', () => {
-        accounts.setAttribute('data-accounts-tab', item.id);
-        setActiveTab(tabsGroup, item.id);
-      });
-      tabsGroup.appendChild(btn);
-    });
-
-    accounts.setAttribute('data-accounts-tab', 'connections');
     updateConnectionBadge(doc, badge);
     observeConnectionStates(doc, badge);
-    toolbar.appendChild(tabsGroup);
     toolbar.appendChild(badge);
 
     if (typeof accounts.prepend === 'function') {
@@ -136,7 +97,6 @@
   }
 
   const api = {
-    TABS,
     STATUS_IDS,
     countConnected,
     updateConnectionBadge,
