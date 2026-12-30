@@ -284,6 +284,7 @@ class LivePublishTests(unittest.TestCase):
                 "youtube": {
                     "id": "c3",
                     "external_account_id": "UCGl1AOeHgAm4SS7VhedCglw",
+                    "account_name": "HT STUDIO DESIGN",
                     "access_token_ciphertext": "yttok",
                     "refresh_token_ciphertext": "ytrtok",
                     "token_expires_at": "2099-01-01T00:00:00+00:00",
@@ -316,6 +317,78 @@ class LivePublishTests(unittest.TestCase):
         self.assertEqual(res["status"], "published")
         self.assertEqual(res["results"][0]["external_id"], "yt_vid_123")
         self.assertEqual(res["results"][0]["privacy_status"], "private")
+
+    def test_youtube_upload_blocks_wrong_channel_name(self):
+        sb = _make_fake_supabase(
+            {
+                "youtube": {
+                    "id": "c3",
+                    "external_account_id": "UCGl1AOeHgAm4SS7VhedCglw",
+                    "account_name": "D.r Assefa Tarawneh 3",
+                    "access_token_ciphertext": "yttok",
+                    "refresh_token_ciphertext": "ytrtok",
+                    "token_expires_at": "2099-01-01T00:00:00+00:00",
+                }
+            },
+            media={"id": "m1", "storage_path": "owner/test.mp4", "mime_type": "video/mp4"},
+        )
+        http = MagicMock()
+        http.post = AsyncMock()
+        res = asyncio.run(
+            execute_live_publish_now(
+                supabase=sb,
+                owner_user_id=OWNER_ID,
+                platforms=["youtube"],
+                title="منصة HT Studio — إطلاق تجريبي",
+                caption="إعلان تجريبي",
+                media_asset_id="m1",
+                youtube_privacy_status="private",
+                confirm_live=True,
+                allowed_owner_ids=[OWNER_ID],
+                vault=_FakeVault(),
+                http_client=http,
+            )
+        )
+        self.assertEqual(res["status"], "failed")
+        self.assertEqual(res["results"][0]["error_code"], "youtube_channel_mismatch")
+        http.post.assert_not_awaited()
+
+    def test_youtube_upload_blocks_missing_or_unknown_channel_identity(self):
+        for bad_name in (None, "", "   ", "Unknown Channel"):
+            with self.subTest(account_name=bad_name):
+                sb = _make_fake_supabase(
+                    {
+                        "youtube": {
+                            "id": "c3",
+                            "external_account_id": "UCGl1AOeHgAm4SS7VhedCglw",
+                            "account_name": bad_name,
+                            "access_token_ciphertext": "yttok",
+                            "refresh_token_ciphertext": "ytrtok",
+                            "token_expires_at": "2099-01-01T00:00:00+00:00",
+                        }
+                    },
+                    media={"id": "m1", "storage_path": "owner/test.mp4", "mime_type": "video/mp4"},
+                )
+                http = MagicMock()
+                http.post = AsyncMock()
+                res = asyncio.run(
+                    execute_live_publish_now(
+                        supabase=sb,
+                        owner_user_id=OWNER_ID,
+                        platforms=["youtube"],
+                        title="منصة HT Studio — إطلاق تجريبي",
+                        caption="إعلان تجريبي",
+                        media_asset_id="m1",
+                        youtube_privacy_status="private",
+                        confirm_live=True,
+                        allowed_owner_ids=[OWNER_ID],
+                        vault=_FakeVault(),
+                        http_client=http,
+                    )
+                )
+                self.assertEqual(res["status"], "failed")
+                self.assertEqual(res["results"][0]["error_code"], "youtube_channel_mismatch")
+                http.post.assert_not_awaited()
 
 
     def test_publish_now_duplicate_is_blocked_after_process_cache_loss(self):

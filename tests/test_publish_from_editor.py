@@ -122,7 +122,7 @@ class PerPlatformPublishTests(unittest.TestCase):
                 return {"external_id": "yt-1", "url": "https://youtu.be/yt-1", "privacy_status": payload["privacy_status"]}
 
         supabase = base._make_fake_supabase(
-            {"youtube": {"id": "c3", "external_account_id": "UC1", "access_token_ciphertext": "yt",
+            {"youtube": {"id": "c3", "external_account_id": "UC1", "account_name": "HT STUDIO DESIGN", "access_token_ciphertext": "yt",
                          "refresh_token_ciphertext": "r", "token_expires_at": "2099-01-01T00:00:00+00:00"}},
             media={"id": "m1", "storage_path": "o/v.mp4", "mime_type": "video/mp4"},
         )

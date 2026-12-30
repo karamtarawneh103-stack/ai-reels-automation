@@ -212,6 +212,9 @@ def _media_bucket() -> str:
     return (os.getenv("HT_STUDIO_MEDIA_BUCKET") or DEFAULT_MEDIA_BUCKET).strip() or DEFAULT_MEDIA_BUCKET
 
 
+EXPECTED_YOUTUBE_CHANNEL_NAME = "HT STUDIO DESIGN"
+
+
 def _fetch_connected_account(supabase: Any, owner_id: str, platform: str) -> dict[str, Any]:
     query = (
         supabase.table("platform_connections")
@@ -234,7 +237,16 @@ def _fetch_connected_account(supabase: Any, owner_id: str, platform: str) -> dic
             f"لا يوجد حساب {platform} متصل حالياً.",
             status_code=400,
         )
-    return dict(rows[0])
+    account = dict(rows[0])
+    if platform == "youtube":
+        channel_name = str(account.get("account_name") or "").strip()
+        if channel_name != EXPECTED_YOUTUBE_CHANNEL_NAME:
+            raise LivePublishError(
+                "youtube_channel_mismatch",
+                "قناة YouTube المرتبطة لا تطابق القناة المعتمدة (HT STUDIO DESIGN).",
+                status_code=403,
+            )
+    return account
 
 
 def _fetch_media_asset(supabase: Any, owner_id: str, media_asset_id: str) -> dict[str, Any]:
