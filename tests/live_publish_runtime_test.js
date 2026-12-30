@@ -1,3 +1,5 @@
+// prettier-ignore
+(() => {
 const fs=require('fs');
 const vm=require('vm');
 const assert=require('assert');
@@ -107,3 +109,4 @@ assert.ok(source.includes('const request = plan.request;'),'what was confirmed i
 assert.ok(source.includes('idempotency_key: pendingPublish.key'),'every request must carry its idempotency key');
 assert.ok(source.includes("composer.requestApi('/api/v1/studio/publish-now'"),'requests go through the composer');
 console.log('HT_STUDIO_LIVE_PUBLISH_DECISION_TESTS_OK');
+})();

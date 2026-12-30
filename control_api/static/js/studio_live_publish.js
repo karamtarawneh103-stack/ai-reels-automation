@@ -9,6 +9,7 @@
  *   outcome is unknown keeps its key, so pressing the button again asks the
  *   server for the recorded result instead of publishing twice.
  */
+// prettier-ignore
 (() => {
   'use strict';
 
