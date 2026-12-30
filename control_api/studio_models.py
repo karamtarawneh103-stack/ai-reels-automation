@@ -51,10 +51,11 @@ class YouTubeVariant(BaseModel):
     description: Optional[str] = Field(default=None, max_length=20_000)
     tags: list[str] = Field(default_factory=list, max_length=100)
     privacy_status: Literal["private", "unlisted", "public"] = "private"
+    youtube_channel_id: Optional[str] = Field(default=None, max_length=128)
     is_short: bool = False
     has_thumbnail: bool = False
 
-    @field_validator("title", "description")
+    @field_validator("title", "description", "youtube_channel_id")
     @classmethod
     def trim_text(cls, value: Optional[str]) -> Optional[str]:
         return value.strip() if value is not None else None

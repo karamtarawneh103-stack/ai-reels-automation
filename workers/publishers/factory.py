@@ -61,10 +61,13 @@ def build_publish_handlers(
             raise PublisherError(error.error_code, retryable=retryable) from None
         return credentials.get(platform)
 
-    def get_youtube_credential():
+    def get_youtube_credential(expected_channel_id: str | None = None):
         try:
             return load_youtube_credential(
-                repository, owner, allowed_owner_ids=allowed_owner_ids
+                repository,
+                owner,
+                expected_channel_id=expected_channel_id,
+                allowed_owner_ids=allowed_owner_ids,
             )
         except YouTubeCredentialError as error:
             raise PublisherError(error.error_code, retryable=error.retryable) from None
@@ -148,7 +151,16 @@ def build_publish_handlers(
                     or schedule.get("timezone") != "Asia/Amman"
                 ):
                     raise PublisherError("live_schedule_gate_failed")
-            credential = get_youtube_credential() if mode == "live" else None
+            payload = job.get("payload") if isinstance(job.get("payload"), Mapping) else {}
+            variants = payload.get("variants") if isinstance(payload.get("variants"), Mapping) else {}
+            yt_variant = variants.get("youtube") if isinstance(variants.get("youtube"), Mapping) else {}
+            target_channel_id = (
+                job.get("youtube_channel_id")
+                or job.get("external_account_id")
+                or payload.get("youtube_channel_id")
+                or yt_variant.get("youtube_channel_id")
+            )
+            credential = get_youtube_credential(target_channel_id) if mode == "live" else None
             token = getattr(credential, "access_token", "") if credential is not None else ""
             publisher = YouTubePublisher(lambda: str(token or ""), execution_mode=mode)
             return asyncio.run(
