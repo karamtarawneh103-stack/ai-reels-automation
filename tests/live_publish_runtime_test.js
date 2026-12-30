@@ -40,15 +40,27 @@ assert.equal(reserve(null,'{"a":1}',create).key,'key-3','a released request gets
 const video={id:'v1',media_type:'video',original_filename:'clip.mp4'},image={id:'i1',media_type:'image',original_filename:'pic.jpg'};
 const snap=(payload)=>({draftId:null,title:'t',payload});
 const plain=(value)=>JSON.parse(JSON.stringify(value));
+const ytChannels=[
+ {channel_id:'UC_HT_STUDIO_1',account_name:'HT STUDIO DESIGN',connection_status:'connected'},
+ {channel_id:'UC_HT_LAB_2',account_name:'HT Studio Lab',connection_status:'connected'},
+];
 let plan=build(snap({master_text:'النص الأساسي',target_platforms:['youtube','facebook','instagram'],media:{asset_id:'v1',media_type:'video'},variants:{
- youtube:{title:'عنوان',description:'وصف يوتيوب',tags:['تقنية','تعليم'],privacy_status:'unlisted'},
+ youtube:{youtube_channel_id:'UC_HT_STUDIO_1',title:'عنوان',description:'وصف يوتيوب',tags:['تقنية','تعليم'],privacy_status:'unlisted'},
  facebook:{message:'نص فيسبوك',post_type:'video',link_url:'https://example.com/a',first_comment:'https://example.com/c'},
- instagram:{caption:'نص إنستغرام #تقنية',post_type:'reel',hashtags:['تقنية','#تعليم']}}}),[video,image],true);
+ instagram:{caption:'نص إنستغرام #تقنية',post_type:'reel',hashtags:['تقنية','#تعليم']}}}),[video,image],true,ytChannels);
 assert.deepEqual(plain(plan.problems),[]);
 assert.deepEqual(plain(plan.request),{platforms:['youtube','facebook','instagram'],title:'عنوان',caption:'النص الأساسي',media_asset_id:'v1',
- youtube_privacy_status:'unlisted',facebook_post_type:'video',instagram_post_type:'reel',confirm_live:true,
+ youtube_channel_id:'UC_HT_STUDIO_1',youtube_privacy_status:'unlisted',facebook_post_type:'video',instagram_post_type:'reel',confirm_live:true,
  youtube_description:'وصف يوتيوب',youtube_tags:['تقنية','تعليم'],facebook_message:'نص فيسبوك',
  instagram_caption:'نص إنستغرام #تقنية\n\n#تعليم'},'a hashtag already in the caption is not repeated; the link is not sent with a video');
+assert.ok(plan.lines[0].includes('HT STUDIO DESIGN'),'selected YouTube channel name must appear before publishing');
+
+// Selecting a second connected YouTube channel sends its exact ID and shows its name before publishing.
+let secondChannelPlan=build(snap({master_text:'نص',target_platforms:['youtube'],media:{asset_id:'v1',media_type:'video'},variants:{
+ youtube:{youtube_channel_id:'UC_HT_LAB_2',title:'فيديو القناة الثانية',description:'وصف',tags:[],privacy_status:'private'}}}),[video,image],true,ytChannels);
+assert.deepEqual(plain(secondChannelPlan.problems),[]);
+assert.equal(secondChannelPlan.request.youtube_channel_id,'UC_HT_LAB_2');
+assert.ok(secondChannelPlan.lines[0].includes('HT Studio Lab'));
 assert.equal(plan.notes.length,2,'the link and first comment that are not sent are reported, not dropped silently');
 assert.equal(plan.lines.length,4,'one summary line per platform plus the media line');
 
@@ -73,8 +85,10 @@ assert.equal(ig('reel',null).problems.length,1,'Instagram always needs a media f
 // Problems that would otherwise fail on one platform after another has published.
 const problemsOf=(payload,items,ready)=>plain(build(snap(payload),items||[video,image],ready!==false).problems);
 assert.equal(problemsOf({target_platforms:[],variants:{}}).length,1,'no platform selected');
-assert.equal(problemsOf({master_text:'x',target_platforms:['youtube'],media:{asset_id:'v1'},variants:{youtube:{title:'',description:null,tags:[]}}}).length,1,'YouTube needs a title');
-assert.equal(problemsOf({master_text:'x',target_platforms:['youtube'],media:{asset_id:'i1'},variants:{youtube:{title:'t',tags:[]}}}).length,1,'YouTube needs a video');
+assert.equal(problemsOf({master_text:'x',target_platforms:['youtube'],media:{asset_id:'v1'},variants:{youtube:{title:'t',description:null,tags:[]}}}).length,1,'YouTube requires selecting a channel');
+assert.ok(problemsOf({master_text:'x',target_platforms:['youtube'],media:{asset_id:'v1'},variants:{youtube:{title:'t',description:null,tags:[]}}})[0].includes('اختر قناة YouTube'));
+assert.equal(problemsOf({master_text:'x',target_platforms:['youtube'],media:{asset_id:'v1'},variants:{youtube:{youtube_channel_id:'UC_HT_STUDIO_1',title:'',description:null,tags:[]}}}).length,1,'YouTube needs a title');
+assert.equal(problemsOf({master_text:'x',target_platforms:['youtube'],media:{asset_id:'i1'},variants:{youtube:{youtube_channel_id:'UC_HT_STUDIO_1',title:'t',tags:[]}}}).length,1,'YouTube needs a video');
 assert.equal(problemsOf({master_text:'',target_platforms:['facebook'],media:{},variants:{facebook:{post_type:'text'}}}).length,1,'a text post needs text');
 assert.equal(problemsOf({master_text:'',target_platforms:['facebook'],media:{},variants:{facebook:{post_type:'text',link_url:'https://example.com/a'}}}).length,0,'a link alone is a valid text post');
 assert.equal(problemsOf({master_text:'x'.repeat(2201),target_platforms:['instagram'],media:{asset_id:'v1'},variants:{instagram:{post_type:'reel',hashtags:[]}}}).length,1,'Instagram caption limit');
