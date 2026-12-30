@@ -20,6 +20,7 @@ from control_api.youtube_auth import (
 )
 
 YOUTUBE_UPLOAD_SCOPE = "https://www.googleapis.com/auth/youtube.upload"
+EXPECTED_YOUTUBE_CHANNEL_NAME = "HT STUDIO DESIGN"
 
 
 class YouTubeCredentialError(RuntimeError):
@@ -66,6 +67,9 @@ def load_youtube_credential(
     account_id = str(row.get("external_account_id") or "").strip()
     if not account_id or not row.get("id"):
         raise YouTubeCredentialError("youtube_connection_invalid")
+    account_name = str(row.get("account_name") or "").strip()
+    if account_name != EXPECTED_YOUTUBE_CHANNEL_NAME:
+        raise YouTubeCredentialError("youtube_channel_mismatch")
     scopes = row.get("granted_scopes")
     if not isinstance(scopes, (list, tuple, set)) or YOUTUBE_UPLOAD_SCOPE not in scopes:
         raise YouTubeCredentialError("youtube_upload_scope_missing")

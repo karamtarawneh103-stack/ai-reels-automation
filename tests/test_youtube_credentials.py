@@ -79,6 +79,13 @@ class YouTubeWorkerCredentialTests(unittest.TestCase):
         self.assertEqual(repo.updates[0][2]["access_token_ciphertext"], "encrypted:fresh-access")
         self.assertEqual(repo.updates[0][2]["token_expires_at"], refreshed["token_expires_at"])
 
+    def test_wrong_youtube_channel_name_fails_closed(self):
+        row = connection("2099-01-01T00:00:00+00:00")
+        row["account_name"] = "D.r Assefa Tarawneh 3"
+        with self.assertRaises(YouTubeCredentialError) as raised:
+            load_youtube_credential(FakeRepository(row), OWNER, allowed_owner_ids=[OWNER], vault=FakeVault())
+        self.assertEqual(raised.exception.error_code, "youtube_channel_mismatch")
+
     def test_missing_upload_scope_fails_closed(self):
         row = connection("2099-01-01T00:00:00+00:00")
         row["granted_scopes"] = ["openid"]
