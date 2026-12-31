@@ -97,11 +97,12 @@ def _make_fake_supabase(connections: dict[str, dict], media: dict | None = None)
             out = MagicMock()
             if name == "platform_connections":
                 plat = filters.get("platform", "")
-                row = connections.get(plat)
+                entry = connections.get(plat)
+                rows = list(entry) if isinstance(entry, list) else ([entry] if entry else [])
                 expected_account_id = filters.get("external_account_id")
-                if row and expected_account_id and row.get("external_account_id") != expected_account_id:
-                    row = None
-                out.data = [row] if row else []
+                if expected_account_id is not None:
+                    rows = [r for r in rows if r.get("external_account_id") == expected_account_id]
+                out.data = rows
             elif name == "studio_media_assets":
                 out.data = [media] if media else []
             else:
@@ -284,6 +285,7 @@ class LivePublishTests(unittest.TestCase):
                 "youtube": {
                     "id": "c3",
                     "external_account_id": "UCGl1AOeHgAm4SS7VhedCglw",
+                    "account_name": "HT STUDIO DESIGN",
                     "access_token_ciphertext": "yttok",
                     "refresh_token_ciphertext": "ytrtok",
                     "token_expires_at": "2099-01-01T00:00:00+00:00",
@@ -307,6 +309,7 @@ class LivePublishTests(unittest.TestCase):
                 caption="إعلان تجريبي",
                 media_asset_id="m1",
                 youtube_privacy_status="private",
+                youtube_channel_id="UCGl1AOeHgAm4SS7VhedCglw",
                 confirm_live=True,
                 allowed_owner_ids=[OWNER_ID],
                 vault=_FakeVault(),
@@ -316,6 +319,184 @@ class LivePublishTests(unittest.TestCase):
         self.assertEqual(res["status"], "published")
         self.assertEqual(res["results"][0]["external_id"], "yt_vid_123")
         self.assertEqual(res["results"][0]["privacy_status"], "private")
+
+    def test_youtube_multi_channel_publishes_to_each_selected_channel(self):
+        channels = [
+            {
+                "id": "c-yt-1",
+                "external_account_id": "UC_HT_STUDIO_1",
+                "account_name": "HT STUDIO DESIGN",
+                "access_token_ciphertext": "tok-ch1",
+                "refresh_token_ciphertext": "rtok-ch1",
+                "token_expires_at": "2099-01-01T00:00:00+00:00",
+            },
+            {
+                "id": "c-yt-2",
+                "external_account_id": "UC_HT_LAB_2",
+                "account_name": "HT Studio Lab",
+                "access_token_ciphertext": "tok-ch2",
+                "refresh_token_ciphertext": "rtok-ch2",
+                "token_expires_at": "2099-01-01T00:00:00+00:00",
+            },
+        ]
+        sb = _make_fake_supabase(
+            {"youtube": channels},
+            media={"id": "m1", "storage_path": "owner/test.mp4", "mime_type": "video/mp4"},
+        )
+        for channel_id, expected_token, video_id in (
+            ("UC_HT_STUDIO_1", "Bearer plain-tok-ch1", "vid_ch1"),
+            ("UC_HT_LAB_2", "Bearer plain-tok-ch2", "vid_ch2"),
+        ):
+            with self.subTest(channel_id=channel_id):
+                init_resp = MagicMock(status_code=200, headers={"Location": f"https://upload.example/{channel_id}"})
+                put_resp = MagicMock(status_code=200)
+                put_resp.json.return_value = {"id": video_id}
+                http = MagicMock()
+                http.post = AsyncMock(return_value=init_resp)
+                http.put = AsyncMock(return_value=put_resp)
+                res = asyncio.run(
+                    execute_live_publish_now(
+                        supabase=sb,
+                        owner_user_id=OWNER_ID,
+                        platforms=["youtube"],
+                        title="فيديو تجريبي متعدد القنوات",
+                        caption="وصف تجريبي",
+                        media_asset_id="m1",
+                        youtube_privacy_status="private",
+                        youtube_channel_id=channel_id,
+                        confirm_live=True,
+                        allowed_owner_ids=[OWNER_ID],
+                        vault=_FakeVault(),
+                        http_client=http,
+                    )
+                )
+                self.assertEqual(res["status"], "published")
+                self.assertFalse(res["duplicate_prevented"])
+                self.assertEqual(res["results"][0]["external_id"], video_id)
+                self.assertEqual(http.post.await_args.kwargs["headers"]["Authorization"], expected_token)
+
+    def test_youtube_blocks_unselected_or_mismatched_channel(self):
+        sb = _make_fake_supabase(
+            {
+                "youtube": [
+                    {
+                        "id": "c-wrong",
+                        "external_account_id": "UC_WRONG_CHANNEL",
+                        "account_name": "D.r Assefa Tarawneh 3",
+                        "access_token_ciphertext": "tok-wrong",
+                        "refresh_token_ciphertext": "rtok-wrong",
+                        "token_expires_at": "2099-01-01T00:00:00+00:00",
+                    }
+                ]
+            },
+            media={"id": "m1", "storage_path": "owner/test.mp4", "mime_type": "video/mp4"},
+        )
+        http = MagicMock()
+        http.post = AsyncMock()
+        res = asyncio.run(
+            execute_live_publish_now(
+                supabase=sb,
+                owner_user_id=OWNER_ID,
+                platforms=["youtube"],
+                title="تجربة رفض قناة غير مختارة",
+                caption="وصف",
+                media_asset_id="m1",
+                youtube_privacy_status="private",
+                youtube_channel_id="UC_HT_STUDIO_1",
+                confirm_live=True,
+                allowed_owner_ids=[OWNER_ID],
+                vault=_FakeVault(),
+                http_client=http,
+            )
+        )
+        self.assertEqual(res["status"], "failed")
+        self.assertEqual(res["results"][0]["error_code"], "youtube_channel_mismatch")
+        http.post.assert_not_awaited()
+
+    def test_youtube_blocks_missing_channel_selection_fail_closed(self):
+        for missing_id in (None, "", "   "):
+            with self.subTest(youtube_channel_id=missing_id):
+                sb = _make_fake_supabase(
+                    {
+                        "youtube": [
+                            {
+                                "id": "c-yt-1",
+                                "external_account_id": "UC_HT_STUDIO_1",
+                                "account_name": "HT STUDIO DESIGN",
+                                "access_token_ciphertext": "tok-ch1",
+                                "refresh_token_ciphertext": "rtok-ch1",
+                                "token_expires_at": "2099-01-01T00:00:00+00:00",
+                            }
+                        ]
+                    },
+                    media={"id": "m1", "storage_path": "owner/test.mp4", "mime_type": "video/mp4"},
+                )
+                http = MagicMock()
+                http.post = AsyncMock()
+                res = asyncio.run(
+                    execute_live_publish_now(
+                        supabase=sb,
+                        owner_user_id=OWNER_ID,
+                        platforms=["youtube"],
+                        title="تجربة غياب معرّف القناة",
+                        caption="وصف",
+                        media_asset_id="m1",
+                        youtube_privacy_status="private",
+                        youtube_channel_id=missing_id,
+                        confirm_live=True,
+                        allowed_owner_ids=[OWNER_ID],
+                        vault=_FakeVault(),
+                        http_client=http,
+                    )
+                )
+                self.assertEqual(res["status"], "failed")
+                self.assertEqual(res["results"][0]["error_code"], "youtube_channel_id_required")
+                http.post.assert_not_awaited()
+
+    def test_youtube_upload_sends_explicit_privacy_status_defaulting_to_private(self):
+        for requested_privacy, expected_privacy in ((None, "private"), ("unlisted", "unlisted")):
+            with self.subTest(requested_privacy=requested_privacy):
+                sb = _make_fake_supabase(
+                    {
+                        "youtube": [
+                            {
+                                "id": "c-yt-1",
+                                "external_account_id": "UC_HT_STUDIO_1",
+                                "account_name": "",
+                                "access_token_ciphertext": "tok-ch1",
+                                "refresh_token_ciphertext": "rtok-ch1",
+                                "token_expires_at": "2099-01-01T00:00:00+00:00",
+                            }
+                        ]
+                    },
+                    media={"id": "m1", "storage_path": "owner/test.mp4", "mime_type": "video/mp4"},
+                )
+                init_resp = MagicMock(status_code=200, headers={"Location": "https://upload.example/privacy"})
+                put_resp = MagicMock(status_code=200)
+                put_resp.json.return_value = {"id": f"yt-priv-{expected_privacy}"}
+                http = MagicMock()
+                http.post = AsyncMock(return_value=init_resp)
+                http.put = AsyncMock(return_value=put_resp)
+                kwargs = dict(
+                    supabase=sb,
+                    owner_user_id=OWNER_ID,
+                    platforms=["youtube"],
+                    title="تجربة خصوصية الرفع",
+                    caption="وصف تجريبي",
+                    media_asset_id="m1",
+                    youtube_channel_id="UC_HT_STUDIO_1",
+                    confirm_live=True,
+                    allowed_owner_ids=[OWNER_ID],
+                    vault=_FakeVault(),
+                    http_client=http,
+                )
+                if requested_privacy is not None:
+                    kwargs["youtube_privacy_status"] = requested_privacy
+                res = asyncio.run(execute_live_publish_now(**kwargs))
+                self.assertEqual(res["status"], "published")
+                sent_body = http.post.await_args.kwargs["json"]
+                self.assertEqual(sent_body["status"]["privacyStatus"], expected_privacy)
+                self.assertEqual(res["results"][0]["privacy_status"], expected_privacy)
 
 
     def test_publish_now_duplicate_is_blocked_after_process_cache_loss(self):

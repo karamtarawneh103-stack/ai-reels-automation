@@ -63,10 +63,13 @@ def build_publish_handlers(
             raise PublisherError(error.error_code, retryable=retryable) from None
         return credentials.get(platform)
 
-    def get_youtube_credential():
+    def get_youtube_credential(expected_channel_id: str | None = None):
         try:
             return load_youtube_credential(
-                repository, owner, allowed_owner_ids=allowed_owner_ids
+                repository,
+                owner,
+                expected_channel_id=expected_channel_id,
+                allowed_owner_ids=allowed_owner_ids,
             )
         except YouTubeCredentialError as error:
             raise PublisherError(error.error_code, retryable=error.retryable) from None
@@ -151,12 +154,23 @@ def build_publish_handlers(
                 ):
                     raise PublisherError("live_schedule_gate_failed")
             payload = job.get("payload") or {}
+            payload_map = payload if isinstance(payload, Mapping) else {}
+            variants = payload_map.get("variants") if isinstance(payload_map.get("variants"), Mapping) else {}
+            yt_variant = variants.get("youtube") if isinstance(variants.get("youtube"), Mapping) else {}
+            target_channel_id = (
+                job.get("youtube_channel_id")
+                or job.get("external_account_id")
+                or payload_map.get("youtube_channel_id")
+                or yt_variant.get("youtube_channel_id")
+            )
+            # The selected channel is checked before any media is fetched, so a job
+            # without a connected channel fails without downloading the file.
+            credential = get_youtube_credential(target_channel_id) if mode == "live" else None
+
             video_bytes = job.get("video_bytes")
             mime_type = str(job.get("mime_type") or "video/mp4")
             if mode == "live" and not video_bytes:
-                media_asset_id = job.get("media_asset_id") or (
-                    payload.get("media_asset_id") if isinstance(payload, Mapping) else None
-                )
+                media_asset_id = job.get("media_asset_id") or payload_map.get("media_asset_id")
                 media_loader = getattr(repository, "download_media_asset", None)
                 if media_asset_id and callable(media_loader):
                     media_item = media_loader(owner, str(media_asset_id))
@@ -168,7 +182,6 @@ def build_publish_handlers(
                     if isinstance(loaded_mime, str) and loaded_mime.strip():
                         mime_type = loaded_mime.strip()
 
-            credential = get_youtube_credential() if mode == "live" else None
             token = getattr(credential, "access_token", "") if credential is not None else ""
             publisher = YouTubePublisher(lambda: str(token or ""), execution_mode=mode)
             user_confirmed = bool(job.get("user_confirmed", False) or job.get("approval_id"))

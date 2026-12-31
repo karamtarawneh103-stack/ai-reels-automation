@@ -122,12 +122,14 @@ class PerPlatformPublishTests(unittest.TestCase):
                 return {"external_id": "yt-1", "url": "https://youtu.be/yt-1", "privacy_status": payload["privacy_status"]}
 
         supabase = base._make_fake_supabase(
-            {"youtube": {"id": "c3", "external_account_id": "UC1", "access_token_ciphertext": "yt",
+            {"youtube": {"id": "c3", "external_account_id": "UC1", "account_name": "HT STUDIO DESIGN",
+                         "access_token_ciphertext": "yt",
                          "refresh_token_ciphertext": "r", "token_expires_at": "2099-01-01T00:00:00+00:00"}},
             media={"id": "m1", "storage_path": "o/v.mp4", "mime_type": "video/mp4"},
         )
         with patch("control_api.live_publish.YouTubePublisher", Publisher):
             result = self._run(supabase, MagicMock(), platforms=["youtube"], title="عنوان الفيديو", media_asset_id="m1",
+                               youtube_channel_id="UC1",
                                platform_texts={"youtube": "وصف خاص بيوتيوب"}, youtube_tags=["تقنية", " ", "تعليم"])
         self.assertEqual(result["status"], "published")
         self.assertEqual(captured["title"], "عنوان الفيديو")
@@ -168,10 +170,12 @@ class PublishNowRouteFieldsTests(unittest.TestCase):
             "platforms": ["youtube", "facebook", "instagram"], "title": "عنوان", "caption": "مشترك", "confirm_live": True,
             "youtube_description": "وصف", "facebook_message": "رسالة", "instagram_caption": "تعليق",
             "youtube_tags": ["a", 5, "b"], "facebook_link_url": "https://example.com/x",
+            "youtube_channel_id": "UC_HT_STUDIO_1",
         })
         self.assertEqual(kwargs["platform_texts"], {"youtube": "وصف", "facebook": "رسالة", "instagram": "تعليق"})
         self.assertEqual(kwargs["youtube_tags"], ["a", "b"])
         self.assertEqual(kwargs["facebook_link_url"], "https://example.com/x")
+        self.assertEqual(kwargs["youtube_channel_id"], "UC_HT_STUDIO_1")
 
     def test_request_without_the_new_fields_still_works(self):
         kwargs = self._post({"platforms": ["facebook"], "caption": "مشترك", "confirm_live": True,
