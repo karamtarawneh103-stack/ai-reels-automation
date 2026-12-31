@@ -284,6 +284,96 @@ class YouTubeWorkerCredentialTests(unittest.TestCase):
         self.assertEqual(publisher_class.call_args.kwargs["execution_mode"], "dry_run")
         self.assertEqual(result["status"], "dry_run_completed")
 
+    def test_scheduled_youtube_live_downloads_media_and_normalizes_runner_result(self):
+        from types import SimpleNamespace
+        from workers.publishers.factory import build_publish_handlers
+
+        fake_credential = SimpleNamespace(access_token="worker-live-token")
+        downloaded = []
+
+        class FakeRepo:
+            def download_media_asset(self, owner_id, asset_id):
+                downloaded.append((owner_id, asset_id))
+                return {"content": b"mp4-bytes", "mime_type": "video/mp4", "filename": "reel.mp4"}
+
+        schedule = {
+            "owner_user_id": OWNER,
+            "target_key": "youtube_video_publish",
+            "enabled": True,
+            "execution_mode": "live",
+            "require_approval": True,
+            "timezone": "Asia/Amman",
+        }
+        job = {
+            "target_key": "youtube_video_publish",
+            "execution_mode": "live",
+            "_schedule_rows": [schedule],
+            "payload": {"title": "Scheduled YouTube video", "youtube_channel_id": "UC-ht-studio"},
+            "media_asset_id": "asset-123",
+            "approval_id": "approval-456",
+        }
+        with patch(
+            "workers.publishers.factory.load_youtube_credential",
+            return_value=fake_credential,
+        ) as load_credential, patch("workers.publishers.factory.YouTubePublisher") as publisher_class:
+            publisher = publisher_class.return_value
+            publisher.publish_video = AsyncMock(return_value={
+                "status": "uploaded",
+                "platform": "youtube",
+                "external_id": "yt-vid-99",
+                "url": "https://www.youtube.com/watch?v=yt-vid-99",
+            })
+            handler = build_publish_handlers(
+                FakeRepo(), OWNER, allowed_owner_ids=[OWNER]
+            )["youtube_video_publish"]
+            result = handler(job)
+
+        self.assertEqual(downloaded, [(OWNER, "asset-123")])
+        self.assertEqual(load_credential.call_args.kwargs["expected_channel_id"], "UC-ht-studio")
+        self.assertEqual(publisher.publish_video.await_args.kwargs["video_bytes"], b"mp4-bytes")
+        self.assertTrue(publisher.publish_video.await_args.kwargs["user_confirmed"])
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["platform_media_id"], "yt-vid-99")
+        self.assertEqual(result["platform_post_url"], "https://www.youtube.com/watch?v=yt-vid-99")
+
+    def test_scheduled_youtube_live_maps_youtube_publish_error_to_publisher_error(self):
+        from types import SimpleNamespace
+        from workers.publishers.common import PublisherError
+        from workers.publishers.factory import build_publish_handlers
+        from workers.publishers.youtube_publisher import YouTubePublishError
+
+        fake_credential = SimpleNamespace(access_token="worker-live-token")
+        schedule = {
+            "owner_user_id": OWNER,
+            "target_key": "youtube_video_publish",
+            "enabled": True,
+            "execution_mode": "live",
+            "require_approval": True,
+            "timezone": "Asia/Amman",
+        }
+        job = {
+            "target_key": "youtube_video_publish",
+            "execution_mode": "live",
+            "_schedule_rows": [schedule],
+            "payload": {"title": "Scheduled YouTube video", "youtube_channel_id": "UC-ht-studio"},
+            "video_bytes": b"mp4-bytes",
+            "approval_id": "approval-456",
+        }
+        with patch(
+            "workers.publishers.factory.load_youtube_credential",
+            return_value=fake_credential,
+        ), patch("workers.publishers.factory.YouTubePublisher") as publisher_class:
+            publisher = publisher_class.return_value
+            publisher.publish_video = AsyncMock(
+                side_effect=YouTubePublishError("quotaExceeded", "Quota exceeded.", retryable=True)
+            )
+            handler = build_publish_handlers(
+                object(), OWNER, allowed_owner_ids=[OWNER]
+            )["youtube_video_publish"]
+            with self.assertRaises(PublisherError) as raised:
+                handler(job)
+        self.assertEqual(raised.exception.error_code, "quota_exceeded")
+        self.assertTrue(raised.exception.retryable)
 
 if __name__ == "__main__":
     unittest.main()

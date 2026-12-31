@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from typing import Any, Callable, Mapping, Sequence
 from uuid import UUID
 
@@ -9,7 +11,7 @@ from .common import NoNetworkGraphApiClient, PublisherError
 from .facebook_publisher import FacebookPublisher
 from .instagram_publisher import InstagramPublisher
 from .live_graph_client import LiveGraphApiClient
-from .youtube_publisher import YouTubePublisher
+from .youtube_publisher import YouTubePublishError, YouTubePublisher
 
 
 def _schedule_for_job(job: Mapping[str, Any], owner: str) -> Mapping[str, Any] | None:
@@ -151,27 +153,61 @@ def build_publish_handlers(
                     or schedule.get("timezone") != "Asia/Amman"
                 ):
                     raise PublisherError("live_schedule_gate_failed")
-            payload = job.get("payload") if isinstance(job.get("payload"), Mapping) else {}
-            variants = payload.get("variants") if isinstance(payload.get("variants"), Mapping) else {}
+            payload = job.get("payload") or {}
+            payload_map = payload if isinstance(payload, Mapping) else {}
+            variants = payload_map.get("variants") if isinstance(payload_map.get("variants"), Mapping) else {}
             yt_variant = variants.get("youtube") if isinstance(variants.get("youtube"), Mapping) else {}
             target_channel_id = (
                 job.get("youtube_channel_id")
                 or job.get("external_account_id")
-                or payload.get("youtube_channel_id")
+                or payload_map.get("youtube_channel_id")
                 or yt_variant.get("youtube_channel_id")
             )
+            # The selected channel is checked before any media is fetched, so a job
+            # without a connected channel fails without downloading the file.
             credential = get_youtube_credential(target_channel_id) if mode == "live" else None
+
+            video_bytes = job.get("video_bytes")
+            mime_type = str(job.get("mime_type") or "video/mp4")
+            if mode == "live" and not video_bytes:
+                media_asset_id = job.get("media_asset_id") or payload_map.get("media_asset_id")
+                media_loader = getattr(repository, "download_media_asset", None)
+                if media_asset_id and callable(media_loader):
+                    media_item = media_loader(owner, str(media_asset_id))
+                    content = media_item.get("content") if isinstance(media_item, Mapping) else None
+                    if not isinstance(content, bytes) or not content:
+                        raise PublisherError("youtube_media_download_invalid")
+                    video_bytes = content
+                    loaded_mime = media_item.get("mime_type")
+                    if isinstance(loaded_mime, str) and loaded_mime.strip():
+                        mime_type = loaded_mime.strip()
+
             token = getattr(credential, "access_token", "") if credential is not None else ""
             publisher = YouTubePublisher(lambda: str(token or ""), execution_mode=mode)
-            return asyncio.run(
-                publisher.publish_video(
-                    payload=job.get("payload") or {},
-                    video_bytes=job.get("video_bytes"),
-                    mime_type=str(job.get("mime_type") or "video/mp4"),
-                    existing_external_id=job.get("existing_external_id"),
-                    user_confirmed=bool(job.get("user_confirmed", False)),
+            user_confirmed = bool(job.get("user_confirmed", False) or job.get("approval_id"))
+            try:
+                raw_result = asyncio.run(
+                    publisher.publish_video(
+                        payload=payload,
+                        video_bytes=video_bytes,
+                        mime_type=mime_type,
+                        existing_external_id=job.get("existing_external_id"),
+                        user_confirmed=user_confirmed,
+                    )
                 )
-            )
+            except YouTubePublishError as error:
+                normalized_code = re.sub(r"(?<!^)(?=[A-Z])", "_", str(error.error_code or "")).lower()
+                raise PublisherError(normalized_code or "youtube_publish_error", retryable=error.retryable) from None
+            if not isinstance(raw_result, Mapping):
+                return raw_result
+            normalized = dict(raw_result)
+            if normalized.get("status") in {"uploaded", "already_published"}:
+                normalized["status"] = "completed"
+            if normalized.get("external_id") and not normalized.get("platform_media_id"):
+                normalized["platform_media_id"] = normalized["external_id"]
+            if normalized.get("url") and not normalized.get("platform_post_url"):
+                normalized["platform_post_url"] = normalized["url"]
+            return normalized
 
         return handle_youtube
 
