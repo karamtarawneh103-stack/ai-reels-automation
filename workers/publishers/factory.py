@@ -42,15 +42,39 @@ def build_publish_handlers(
     except (TypeError, ValueError, AttributeError):
         raise PublisherError("invalid_owner_id") from None
 
-    def get_credential(platform: str):
+    def _extract_expected_meta_account_id(job: Mapping[str, Any], platform: str) -> str | None:
+        field_name = "facebook_page_id" if platform == "facebook" else "instagram_account_id"
+        direct = str(job.get(field_name) or "").strip()
+        if direct:
+            return direct
+        payload = job.get("payload")
+        if not isinstance(payload, Mapping):
+            snapshot = job.get("payload_snapshot")
+            payload = snapshot if isinstance(snapshot, Mapping) else {}
+        draft_snapshot = payload.get("draft_snapshot") if isinstance(payload, Mapping) else None
+        variants = (
+            draft_snapshot.get("variants")
+            if isinstance(draft_snapshot, Mapping) and isinstance(draft_snapshot.get("variants"), Mapping)
+            else (payload.get("variants") if isinstance(payload, Mapping) else None)
+        )
+        variant = variants.get(platform) if isinstance(variants, Mapping) else None
+        if isinstance(variant, Mapping):
+            val = str(variant.get(field_name) or "").strip()
+            if val:
+                return val
+        return None
+
+    def get_credential(platform: str, expected_account_id: str | None = None):
         if credential_provider is not None:
             return credential_provider(platform)
         try:
+            expected_map = {platform: expected_account_id} if expected_account_id else None
             credentials = load_meta_credentials(
                 repository,
                 owner,
                 platforms=(platform,),
                 required_platforms=(platform,),
+                expected_account_ids=expected_map,
                 allowed_owner_ids=allowed_owner_ids,
             )
         except MetaCredentialError as error:
@@ -79,7 +103,8 @@ def build_publish_handlers(
             if mode not in {"dry_run", "live"}:
                 raise PublisherError("publish_execution_mode_invalid")
 
-            credential = get_credential(platform)
+            expected_account_id = _extract_expected_meta_account_id(job, platform)
+            credential = get_credential(platform, expected_account_id=expected_account_id)
             if mode == "dry_run":
                 selected_graph = NoNetworkGraphApiClient()
             else:

@@ -237,9 +237,12 @@ class DryRunPublisherTests(PublisherFixture):
             access_token="never-log-this",
             granted_scopes=frozenset({"pages_manage_posts"}),
         )
+        import copy
+        job_with_expected = copy.deepcopy(self.jobs["facebook"])
+        job_with_expected["payload"]["draft_snapshot"]["variants"]["facebook"]["facebook_page_id"] = PAGE_ID
         publisher = FacebookPublisher(lambda: bad_credential)
         with self.assertRaisesRegex(PublisherError, "facebook_page_mismatch"):
-            publisher.handle(self.jobs["facebook"], self.owner)
+            publisher.handle(job_with_expected, self.owner)
 
     def test_instagram_requires_reel_video_and_publish_scopes(self):
         bad_credential = MetaCredential(

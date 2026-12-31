@@ -224,7 +224,7 @@ class StudioRepositoryTests(unittest.TestCase):
             },
         ]
         result = self.repo.list_meta_credentials("owner-1", ("facebook", "instagram"))
-        self.assertEqual(len(result), 1)
+        self.assertEqual(len(result), 2)
         self.assertEqual(result[0]["access_token_ciphertext"], "ciphertext-only")
         _, ops = self.client.queries[-1]
         self.assertIn(("eq", "owner_user_id", "owner-1"), ops)

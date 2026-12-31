@@ -190,7 +190,7 @@ class AccountRuntimeHealthTests(unittest.TestCase):
         by_platform = {item["platform"]: item for item in accounts}
         self.assertEqual(by_platform["youtube"]["account_name"], "HT STUDIO DESIGN")
         self.assertEqual(by_platform["youtube"]["status"], "connected")
-        self.assertEqual(by_platform["instagram"]["account_name"], "hatemalitarawneh")
+        self.assertEqual(by_platform["instagram"]["account_name"], "unapproved")
         self.assertEqual(by_platform["facebook"]["status"], "attention")
         self.assertEqual(len(accounts), 3)
         self.assertNotIn("access_token_ciphertext", by_platform["youtube"])

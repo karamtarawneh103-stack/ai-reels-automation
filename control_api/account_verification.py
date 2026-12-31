@@ -18,7 +18,6 @@ from .provider_verification import (
 )
 from .token_vault import TokenVault
 
-FACEBOOK_PAGE_ID = "1626432154290530"
 VERIFICATION_TTL_SECONDS = 900
 TEMP_ERROR_TTL_SECONDS = 30
 TOKEN_EXPIRY_SAFETY_SECONDS = 60
@@ -188,7 +187,13 @@ def _restore_database_cache(row: dict[str, Any], platform: str) -> dict[str, Any
     )
 
 
-def _load_connection(supabase: Any, owner_id: str, platform: str) -> dict[str, Any] | None:
+def _load_connection(
+    supabase: Any,
+    owner_id: str,
+    platform: str,
+    *,
+    external_account_id: str | None = None,
+) -> dict[str, Any] | None:
     query = (
         supabase.table("platform_connections")
         .select(
@@ -199,8 +204,9 @@ def _load_connection(supabase: Any, owner_id: str, platform: str) -> dict[str, A
         .eq("owner_user_id", owner_id)
         .eq("platform", platform)
     )
-    if platform == "facebook":
-        query = query.eq("external_account_id", FACEBOOK_PAGE_ID)
+    target_id = str(external_account_id or "").strip()
+    if target_id:
+        query = query.eq("external_account_id", target_id)
     result = query.order("created_at", desc=True).limit(1).execute()
     rows = getattr(result, "data", None) or []
     return dict(rows[0]) if rows else None

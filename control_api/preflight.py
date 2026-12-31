@@ -21,8 +21,6 @@ from .studio_models import (
 )
 
 
-FACEBOOK_PAGE_ID = "1626432154290530"
-
 REQUIRED_PUBLISH_PERMISSIONS: dict[StudioPlatform, tuple[str, ...]] = {
     StudioPlatform.YOUTUBE: ("youtube.upload",),
     StudioPlatform.FACEBOOK: ("pages_manage_posts",),
@@ -72,16 +70,23 @@ def _connection_token_expired(connection: dict[str, Any], now: datetime) -> bool
         return True
 
 
+def _connections_for_platform(
+    platform: StudioPlatform,
+    connections: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    return [row for row in connections if row.get("platform") == platform.value]
+
+
 def _connection_for_platform(
     platform: StudioPlatform,
     connections: list[dict[str, Any]],
+    *,
+    expected_account_id: str | None = None,
 ) -> dict[str, Any] | None:
-    rows = [row for row in connections if row.get("platform") == platform.value]
-    if platform == StudioPlatform.FACEBOOK:
-        rows = [
-            row for row in rows
-            if str(row.get("external_account_id") or "") == FACEBOOK_PAGE_ID
-        ]
+    rows = _connections_for_platform(platform, connections)
+    target_id = str(expected_account_id or "").strip()
+    if target_id:
+        rows = [row for row in rows if str(row.get("external_account_id") or "").strip() == target_id]
     connected = next((row for row in rows if row.get("connection_status") == "connected"), None)
     return connected or (rows[0] if rows else None)
 
@@ -310,7 +315,15 @@ def evaluate_studio_preflight(
 
     for platform in payload.target_platforms:
         checks: list[PreflightCheck] = []
-        connection = _connection_for_platform(platform, connections)
+        variant_obj = payload.variants.get(platform.value)
+        expected_account_id = None
+        if platform == StudioPlatform.FACEBOOK and isinstance(variant_obj, FacebookVariant):
+            expected_account_id = variant_obj.facebook_page_id
+        elif platform == StudioPlatform.INSTAGRAM and isinstance(variant_obj, InstagramVariant):
+            expected_account_id = variant_obj.instagram_account_id
+        connection = _connection_for_platform(
+            platform, connections, expected_account_id=expected_account_id
+        )
         stored_connection_status = str((connection or {}).get("connection_status") or "missing")
         token_expired = bool(connection and _connection_token_expired(connection, current_time))
         connection_status = (
@@ -438,10 +451,22 @@ def build_platform_capabilities(connections: list[dict[str, Any]]) -> dict[str, 
                 scope for scope in REQUIRED_PUBLISH_PERMISSIONS[platform]
                 if _scope_name(scope) not in granted
             ]
+        connected_accounts = [
+            {
+                "external_account_id": str(row.get("external_account_id") or "").strip(),
+                "account_name": str(row.get("account_name") or row.get("external_account_id") or "").strip(),
+            }
+            for row in _connections_for_platform(platform, connections)
+            if row.get("connection_status") == "connected"
+            and str(row.get("external_account_id") or "").strip()
+            and not _connection_token_expired(row, datetime.now(timezone.utc))
+        ]
         platforms[platform.value] = {
             "limits": PLATFORM_LIMITS[platform.value],
             "connection_status": connection_status,
             "account_name": (connection or {}).get("account_name"),
+            "external_account_id": (connection or {}).get("external_account_id"),
+            "accounts": connected_accounts,
             "missing_permissions": missing,
             "can_publish": False,
         }

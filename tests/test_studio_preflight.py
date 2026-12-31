@@ -8,7 +8,6 @@ from fastapi.testclient import TestClient
 
 from control_api.main import app, get_authenticated_context
 from control_api.preflight import (
-    FACEBOOK_PAGE_ID,
     build_platform_capabilities,
     evaluate_studio_preflight,
 )
@@ -61,7 +60,7 @@ def connected_rows():
         },
         {
             "platform": "facebook",
-            "external_account_id": FACEBOOK_PAGE_ID,
+            "external_account_id": "fb-page-1",
             "account_name": "نشمي أونلاين",
             "connection_status": "connected",
             "granted_scopes": ["pages_show_list", "pages_read_engagement"],
@@ -178,18 +177,18 @@ class StudioPreflightTests(unittest.TestCase):
             "variants": {"facebook": {"post_type": "text"}},
         })
         revoked_before = [
-            {"platform": "facebook", "external_account_id": FACEBOOK_PAGE_ID,
+            {"platform": "facebook", "external_account_id": "fb-page-1",
              "account_name": f"Revoked {index}", "connection_status": "revoked",
              "granted_scopes": []}
             for index in range(2)
         ]
         connected = {
-            "platform": "facebook", "external_account_id": FACEBOOK_PAGE_ID,
+            "platform": "facebook", "external_account_id": "fb-page-1",
             "account_name": "Active Page", "connection_status": "connected",
             "granted_scopes": ["pages_manage_posts"],
         }
         revoked_after = {
-            "platform": "facebook", "external_account_id": FACEBOOK_PAGE_ID,
+            "platform": "facebook", "external_account_id": "fb-page-1",
             "account_name": "Revoked after", "connection_status": "revoked",
             "granted_scopes": [],
         }
@@ -269,7 +268,7 @@ class StudioPreflightTests(unittest.TestCase):
         payload = StudioPostPayload.model_validate({
             "target_platforms": ["facebook"],
             "master_text": "Valid Page post",
-            "variants": {"facebook": {"post_type": "text"}},
+            "variants": {"facebook": {"post_type": "text", "facebook_page_id": "fb-page-1"}},
         })
         for external_id in (None, "OTHER_PAGE"):
             with self.subTest(external_account_id=external_id):
@@ -289,7 +288,7 @@ class StudioPreflightTests(unittest.TestCase):
         report = evaluate_studio_preflight(payload, [
             {
                 "platform": "facebook",
-                "external_account_id": FACEBOOK_PAGE_ID,
+                "external_account_id": "fb-page-1",
                 "connection_status": "connected",
                 "granted_scopes": ["pages_manage_posts"],
             }
@@ -339,7 +338,7 @@ class StudioPreflightTests(unittest.TestCase):
         })
         rows = [{
             "platform": "facebook",
-            "external_account_id": FACEBOOK_PAGE_ID,
+            "external_account_id": "fb-page-1",
             "connection_status": "reauthorization_required",
             "granted_scopes": ["pages_read_engagement"],
         }]

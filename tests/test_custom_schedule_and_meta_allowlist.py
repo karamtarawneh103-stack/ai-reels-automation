@@ -14,8 +14,6 @@ from control_api.schedule_timezone import ScheduleTimezoneError
 _SOURCE = Path(__file__).resolve().parents[1] / "control_api" / "main.py"
 _TREE = ast.parse(_SOURCE.read_text(encoding="utf-8"))
 _WANTED = {
-    "FACEBOOK_APPROVED_PAGE_ID",
-    "INSTAGRAM_APPROVED_ACCOUNT_ID",
     "MAX_CUSTOM_SCHEDULE_SLOTS",
     "_is_approved_meta_account",
     "_normalize_custom_schedule_slots",
@@ -39,8 +37,6 @@ _NAMESPACE = {
     "ScheduleTimezoneError": ScheduleTimezoneError,
 }
 exec(compile(ast.fix_missing_locations(ast.Module(body=_NODES, type_ignores=[])), str(_SOURCE), "exec"), _NAMESPACE)
-FACEBOOK_APPROVED_PAGE_ID = _NAMESPACE["FACEBOOK_APPROVED_PAGE_ID"]
-INSTAGRAM_APPROVED_ACCOUNT_ID = _NAMESPACE["INSTAGRAM_APPROVED_ACCOUNT_ID"]
 _compute_next_run_safe = _NAMESPACE["_compute_next_run_safe"]
 _is_approved_meta_account = _NAMESPACE["_is_approved_meta_account"]
 _normalize_custom_schedule_slots = _NAMESPACE["_normalize_custom_schedule_slots"]
@@ -96,11 +92,11 @@ class CustomScheduleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             _normalize_custom_schedule_slots(slots + [{"local_time": "13:00", "weekdays": [0]}])
 
-    def test_approved_meta_accounts_only(self):
-        self.assertTrue(_is_approved_meta_account("facebook", FACEBOOK_APPROVED_PAGE_ID))
-        self.assertTrue(_is_approved_meta_account("instagram", INSTAGRAM_APPROVED_ACCOUNT_ID))
-        self.assertFalse(_is_approved_meta_account("facebook", "other-page"))
-        self.assertFalse(_is_approved_meta_account("instagram", "other-instagram"))
+    def test_dynamic_meta_accounts_require_non_empty_id(self):
+        self.assertTrue(_is_approved_meta_account("facebook", "page-dynamic-1"))
+        self.assertTrue(_is_approved_meta_account("instagram", "ig-dynamic-1"))
+        self.assertTrue(_is_approved_meta_account("facebook", "other-page"))
+        self.assertTrue(_is_approved_meta_account("instagram", "other-instagram"))
         self.assertFalse(_is_approved_meta_account("facebook", "  "))
         self.assertFalse(_is_approved_meta_account("instagram", None))
         self.assertTrue(_is_approved_meta_account("youtube", "channel-id"))
