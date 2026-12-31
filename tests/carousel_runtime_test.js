@@ -47,6 +47,14 @@ assert.ok(!/animation-play-state\s*:\s*paused/i.test(appCss), 'app.css must not 
 const reducedMotionRule =
   '@media (prefers-reduced-motion:reduce){.auth-orbital-wrap,.auth-orb,.auth-title-sheen{animation:none}}';
 assert.ok(orbitalCss.includes(reducedMotionRule), 'prefers-reduced-motion rule must exist in auth_orbital.css');
+assert.ok(
+  /\.auth-brand\s+strong\s+\.auth-title-sheen\s*\{[^}]*font-size\s*:\s*inherit/i.test(orbitalCss),
+  '.auth-brand strong .auth-title-sheen must inherit font-size in auth_orbital.css',
+);
+assert.ok(
+  /\.auth-frame\s*\{[^}]*flex\s*:\s*none/i.test(orbitalCss),
+  '.auth-frame must set flex:none in auth_orbital.css',
+);
 
 // 4. CSP safety: no inline script/style blocks in dashboard.html and no inline style in #authView.
 assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), 'dashboard.html must not contain inline scripts');

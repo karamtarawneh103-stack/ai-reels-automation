@@ -33,6 +33,7 @@
 .auth-brand{flex-direction:column;text-align:center;gap:8px;margin:0 0 20px}
 .auth-brand div{display:grid;gap:6px;justify-items:center}
 .auth-brand strong{font-size:clamp(32px,3.2vw,46px);line-height:1.15;letter-spacing:.03em}
+.auth-brand strong .auth-title-sheen{font-size:inherit;letter-spacing:inherit}
 .auth-brand>div>span{font-size:13px;letter-spacing:0;color:#d6c5a3;font-weight:600}
 .auth-footer-bottom{position:relative;z-index:1;width:min(1260px,100%);margin-top:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center}
 .auth-footer-bottom .designer-credit{justify-content:center;flex-wrap:wrap}
@@ -77,3 +78,8 @@
   .auth-brand>div>span{font-size:12px}
   .auth-footer-bottom{width:100%;padding:14px 12px}
 }
+
+.auth-view{justify-content:flex-start}
+.auth-frame{flex:none;margin-top:auto}
+.auth-footer-bottom{flex:none;margin-bottom:auto}
+@media (max-height:800px) and (min-width:921px){.auth-view{padding-block:12px;gap:12px}}
