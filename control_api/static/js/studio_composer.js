@@ -30,8 +30,9 @@ async function deleteDraftById(id){
  if(!id)return false;const row=HTStudioDrafts.list().find(item=>item.id===id);if(!row)return false;
  const accepted=typeof window.htConfirm==='function'&&await window.htConfirm('أرشفة هذه المسودة؟ لن تُحذف سجلات الموافقات أو الوسائط المرتبطة بها.',{title:'تأكيد حذف المسودة',confirmText:'حذف المسودة',cancelText:'إبقاء المسودة',danger:true});
  if(accepted!==true)return false;const ownerAtStart=ownerId,epoch=requestEpoch;
- try{if(row.persistence_mode==='supabase'){await requestApi('/api/v1/studio/drafts/'+encodeURIComponent(id),{method:'DELETE'});if(ownerId!==ownerAtStart||requestEpoch!==epoch)return false}
-  HTStudioDrafts.remove(id);window.HTStudioWorkflow?.removeDraft(id);if(currentId===id)reset();renderDrafts();window.HTStudioWorkflow?.refresh();window.htNotify('تم حذف المسودة من القائمة.',{type:'success'});return true
+ let alreadyDeletedOnServer=false;
+ try{if(row.persistence_mode==='supabase'){try{await requestApi('/api/v1/studio/drafts/'+encodeURIComponent(id),{method:'DELETE'})}catch(error){if(error?.status===404)alreadyDeletedOnServer=true;else throw error}if(ownerId!==ownerAtStart||requestEpoch!==epoch)return false}
+  HTStudioDrafts.remove(id);window.HTStudioWorkflow?.removeDraft(id);if(currentId===id)reset();renderDrafts();window.HTStudioWorkflow?.refresh();window.htNotify(alreadyDeletedOnServer?'كانت هذه المسودة محذوفة من الخادم؛ أزلناها من القائمة.':'تم حذف المسودة من القائمة.',{type:'success'});return true
  }catch(error){window.htNotify(error.message||'تعذر أرشفة المسودة؛ لم نحذف النسخة المحلية.',{type:'error'});return false}
 }
 async function deleteDraft(){return deleteDraftById(currentId)}

@@ -104,7 +104,7 @@ class PrelaunchFrontendTests(unittest.TestCase):
         for field in ("studioMediaType", "studioMediaUrl", "studioMediaMime", "studioMediaSize",
                       "studioMediaDuration", "studioMediaAspect", "studioMediaItems"):
             self.assertIn(f'id="{field}"', manual)
-        self.assertIn("studio_composer.js?v=30", html)
+        self.assertIn("studio_composer.js?v=31", html)
         self.assertIn("studio_ux_v2.css?v=4", html)
         self.assertIn("select.addEventListener('click',()=>useMediaAsset(asset));", js)
         self.assertIn("'/properties',{method:'POST'}", js)
@@ -115,6 +115,16 @@ class PrelaunchFrontendTests(unittest.TestCase):
         self.assertIn("!(d>=3&&d<=90)", js)
         for rule in (".studio-media-card", ".studio-media-badge.is-warn", ".studio-media-manual"):
             self.assertIn(rule, css)
+
+    def test_delete_draft_treats_404_as_already_deleted_on_server(self):
+        js = self.client.get("/static/js/studio_composer.js").text
+        block = js.split("async function deleteDraftById(id){", 1)[1].split("async function deleteDraft()", 1)[0]
+        self.assertIn("error?.status===404", block)
+        self.assertIn("else throw error", block)
+        self.assertIn("كانت هذه المسودة محذوفة من الخادم؛ أزلناها من القائمة.", block)
+        self.assertIn("HTStudioDrafts.remove(id);", block)
+        self.assertIn("window.HTStudioWorkflow?.removeDraft(id);", block)
+        self.assertIn("window.HTStudioWorkflow?.refresh();", block)
 
 
 if __name__ == "__main__":
