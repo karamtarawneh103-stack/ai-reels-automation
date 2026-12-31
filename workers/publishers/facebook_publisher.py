@@ -5,7 +5,6 @@ from urllib.parse import urlsplit
 
 from workers.meta_credentials import MetaCredential
 from .common import (
-    EXPECTED_FACEBOOK_PAGE_ID,
     NoNetworkGraphApiClient,
     PublisherError,
     classify_graph_error,
@@ -90,7 +89,11 @@ class FacebookPublisher:
         credential = self._credential_provider()
         if not isinstance(credential, MetaCredential) or credential.platform != "facebook":
             raise PublisherError("facebook_credential_invalid")
-        if credential.external_account_id != EXPECTED_FACEBOOK_PAGE_ID:
+        page_id = str(credential.external_account_id or "").strip()
+        if not page_id:
+            raise PublisherError("facebook_page_id_required")
+        expected_page_id = str(variant.get("facebook_page_id") or "").strip()
+        if expected_page_id and page_id != expected_page_id:
             raise PublisherError("facebook_page_mismatch")
         required_scopes = (
             _REQUIRED_SCOPES
@@ -103,7 +106,7 @@ class FacebookPublisher:
         plan = {
             "platform": "facebook",
             "target_key": "facebook_news_publish",
-            "page_id": EXPECTED_FACEBOOK_PAGE_ID,
+            "page_id": page_id,
             "post_type": post_type,
             "message_char_count": len(message),
             "link_url_present": isinstance(link_url, str) and bool(link_url.strip()),
@@ -125,12 +128,19 @@ class FacebookPublisher:
                 "external_request_count": 0,
             }
 
+        try:
+            identity = self._graph_client.request("GET", f"/{page_id}", {"fields": "id,name"})
+        except Exception:
+            raise PublisherError("facebook_token_identity_mismatch") from None
+        if not isinstance(identity, Mapping) or str(identity.get("id") or "") != page_id:
+            raise PublisherError("facebook_token_identity_mismatch")
+
         params: dict[str, object] = {"published": "true"}
         if post_type == "text":
             params["message"] = message
             if link_url:
                 params["link"] = str(link_url)
-            edge = f"/{EXPECTED_FACEBOOK_PAGE_ID}/feed"
+            edge = f"/{page_id}/feed"
             create_request = lambda: self._graph_client.request("POST", edge, params)
         else:
             if self._media_loader is None:
@@ -147,7 +157,7 @@ class FacebookPublisher:
             ):
                 raise PublisherError("facebook_media_download_invalid")
             params["message" if post_type == "photo" else "description"] = message
-            edge = f"/{EXPECTED_FACEBOOK_PAGE_ID}/{'photos' if post_type == 'photo' else 'videos'}"
+            edge = f"/{page_id}/{'photos' if post_type == 'photo' else 'videos'}"
             upload = getattr(self._graph_client, "upload_file", None)
             if not callable(upload):
                 raise PublisherError("facebook_media_upload_unavailable")
@@ -206,7 +216,7 @@ class FacebookPublisher:
                 or str(readback.get("id") or "") != post_id
                 or (
                     isinstance(readback.get("from"), Mapping)
-                    and str(readback["from"].get("id") or "") != EXPECTED_FACEBOOK_PAGE_ID
+                    and str(readback["from"].get("id") or "") != page_id
                 )
             ):
                 raise PublisherError("facebook_post_readback_mismatch")

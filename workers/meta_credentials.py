@@ -4,7 +4,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Protocol, Sequence
+from typing import Mapping, Protocol, Sequence
 from uuid import UUID
 
 from control_api.token_vault import TokenVault
@@ -110,6 +110,7 @@ def load_meta_credentials(
     vault: TokenVault | None = None,
     platforms: Sequence[str] = ("facebook", "instagram"),
     required_platforms: Sequence[str] | None = None,
+    expected_account_ids: Mapping[str, str] | None = None,
     allowed_owner_ids: Sequence[str] | None = None,
     now: datetime | None = None,
 ) -> dict[str, MetaCredential]:
@@ -142,6 +143,13 @@ def load_meta_credentials(
     except Exception:
         raise MetaCredentialError("token_vault_unavailable") from None
 
+    normalized_expected: dict[str, str] = {}
+    for plat, acct in (expected_account_ids or {}).items():
+        p_key = str(plat or "").strip().lower()
+        a_val = str(acct or "").strip()
+        if p_key in SUPPORTED_PLATFORMS and a_val:
+            normalized_expected[p_key] = a_val
+
     credentials: dict[str, MetaCredential] = {}
     for row in rows:
         if not isinstance(row, dict):
@@ -154,6 +162,9 @@ def load_meta_credentials(
 
         account_id = str(row.get("external_account_id") or "").strip()
         if not account_id:
+            continue
+        expected_id = normalized_expected.get(platform)
+        if expected_id and account_id != expected_id:
             continue
         if platform in credentials:
             raise MetaCredentialError("ambiguous_connection", platform)
@@ -191,5 +202,8 @@ def load_meta_credentials(
     missing_platforms = required - set(credentials)
     if missing_platforms:
         platform = sorted(missing_platforms)[0]
+        if platform in normalized_expected:
+            code = "facebook_page_mismatch" if platform == "facebook" else "instagram_account_mismatch"
+            raise MetaCredentialError(code, platform)
         raise MetaCredentialError("connected_account_unavailable", platform)
     return credentials

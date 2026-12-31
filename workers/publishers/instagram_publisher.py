@@ -78,6 +78,9 @@ class InstagramPublisher:
             raise PublisherError("instagram_credential_invalid")
         if not credential.external_account_id or not credential.access_token:
             raise PublisherError("instagram_account_unavailable")
+        expected_account_id = str(variant.get("instagram_account_id") or "").strip()
+        if expected_account_id and credential.external_account_id != expected_account_id:
+            raise PublisherError("instagram_account_mismatch")
         if not _REQUIRED_SCOPES.issubset(credential.granted_scopes):
             raise PublisherError("instagram_publish_permission_missing")
 
@@ -120,6 +123,13 @@ class InstagramPublisher:
             raise PublisherError("instagram_signed_media_url_invalid")
 
         account_id = credential.external_account_id
+        try:
+            identity = self._graph_client.request("GET", f"/{account_id}", {"fields": "id,username"})
+        except Exception:
+            raise PublisherError("instagram_token_identity_mismatch") from None
+        if not isinstance(identity, Mapping) or str(identity.get("id") or "") != account_id:
+            raise PublisherError("instagram_token_identity_mismatch")
+
         try:
             container = self._graph_client.request(
                 "POST",

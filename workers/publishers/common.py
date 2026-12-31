@@ -17,7 +17,6 @@ _TARGET_BY_PLATFORM = {
     "facebook": "facebook_news_publish",
     "instagram": "instagram_reels_publish",
 }
-EXPECTED_FACEBOOK_PAGE_ID = "1626432154290530"
 
 
 class PublisherError(RuntimeError):
@@ -346,8 +345,8 @@ def run_mock_graph_workflow(
     expected_target = _TARGET_BY_PLATFORM[platform]
     if plan.get("target_key") != expected_target or plan.get("platform") != platform:
         raise PublisherError("mock_plan_target_mismatch")
-    if platform == "facebook" and plan.get("page_id") != EXPECTED_FACEBOOK_PAGE_ID:
-        raise PublisherError("facebook_page_mismatch")
+    if platform == "facebook" and not str(plan.get("page_id") or "").strip():
+        raise PublisherError("facebook_page_missing")
     if platform == "instagram" and plan.get("container_type") != "REELS":
         raise PublisherError("instagram_container_type_invalid")
     if type(max_poll_attempts) is not int or not 1 <= max_poll_attempts <= 5:
@@ -374,7 +373,7 @@ def run_mock_graph_workflow(
                     or str(readback.get("id") or "") != post_id
                     or (
                         readback.get("page_id") is not None
-                        and str(readback.get("page_id")) != EXPECTED_FACEBOOK_PAGE_ID
+                        and str(readback.get("page_id")) != page_id
                     )
                 ):
                     raise GraphApiError(404)
