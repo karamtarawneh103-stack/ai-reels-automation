@@ -103,8 +103,13 @@
       request.youtube_privacy_status = privacy;
       request.youtube_description = description;
       if (tags.length) request.youtube_tags = tags;
-      if (youtube.channel_id) request.youtube_channel_id = String(youtube.channel_id);
-      const channelLabel = youtube.channel_name || youtube.channel_id || '';
+      const channelId = String(youtube.youtube_channel_id || '').trim();
+      if (channelId) request.youtube_channel_id = channelId;
+      const ytSelect = typeof document !== 'undefined' ? document.getElementById('studioYoutubeChannelId') : null;
+      const matchedOpt = ytSelect && channelId
+        ? Array.from(ytSelect.options || []).find((opt) => opt.value === channelId)
+        : null;
+      const channelLabel = (matchedOpt && matchedOpt.dataset && matchedOpt.dataset.channelName) || channelId || '';
       lines.push(`YouTube${channelLabel ? ` (${channelLabel})` : ''} — فيديو ${PRIVACY_LABELS[privacy]} — العنوان «${title || '؟'}» — الوصف ${excerpt(description)}${tags.length ? ` — الكلمات المفتاحية: ${tags.length}` : ''}`);
     }
 

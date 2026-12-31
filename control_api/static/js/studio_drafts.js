@@ -14,11 +14,11 @@ function cleanString(value,label,max,nullable=true){if(value==null&&nullable)ret
 function cleanNumber(value,label){if(value==null)return null;if(typeof value!=='number'||!Number.isFinite(value))throw new Error('قيمة '+label+' يجب أن تكون رقماً صالحاً.');return value}
 function cleanHttpsUrl(value,label){const original=cleanString(value,label,2048);if(!original)return original;const text=original.trim();let parsed;try{parsed=new URL(text)}catch(_){throw new Error('رابط '+label+' غير صالح.')};if(parsed.protocol!=='https:'||parsed.username||parsed.password)throw new Error('رابط '+label+' يجب أن يكون HTTPS آمناً.');return text}
 function sanitizeVariant(platform,raw){
- const fields={youtube:['title','description','tags','privacy_status','is_short','has_thumbnail','channel_id','channel_name'],facebook:['message','post_type','link_url','first_comment'],instagram:['caption','post_type','hashtags','has_cover']}[platform];
+ const fields={youtube:['title','description','tags','privacy_status','is_short','has_thumbnail','youtube_channel_id'],facebook:['message','post_type','link_url','first_comment'],instagram:['caption','post_type','hashtags','has_cover']}[platform];
  const v=allowedObject(raw,fields,platform+' variant');
  if(platform==='youtube'){
   if(!Array.isArray(v.tags))throw new Error('قائمة وسوم YouTube غير صالحة.');
-  return {title:cleanString(v.title,'YouTube title',100),description:cleanString(v.description,'YouTube description',5000),tags:v.tags.map(x=>cleanString(x,'YouTube tag',500,false)),privacy_status:['private','unlisted','public'].includes(v.privacy_status)?v.privacy_status:'private',is_short:!!v.is_short,has_thumbnail:!!v.has_thumbnail,...(v.channel_id?{channel_id:cleanString(v.channel_id,'YouTube channel_id',128)}:{}),...(v.channel_name?{channel_name:cleanString(v.channel_name,'YouTube channel_name',160)}:{})};
+  return {title:cleanString(v.title,'YouTube title',100),description:cleanString(v.description,'YouTube description',5000),tags:v.tags.map(x=>cleanString(x,'YouTube tag',500,false)),privacy_status:['private','unlisted','public'].includes(v.privacy_status)?v.privacy_status:'private',is_short:!!v.is_short,has_thumbnail:!!v.has_thumbnail,...(v.youtube_channel_id?{youtube_channel_id:cleanString(v.youtube_channel_id,'YouTube youtube_channel_id',128)}:{})};
  }
  if(platform==='facebook')return {message:cleanString(v.message,'Facebook message',20000),post_type:['text','photo','video','reel'].includes(v.post_type)?v.post_type:'text',link_url:cleanHttpsUrl(v.link_url,'Facebook link'),first_comment:cleanString(v.first_comment,'Facebook comment',20000)};
  if(!Array.isArray(v.hashtags))throw new Error('قائمة وسوم Instagram غير صالحة.');

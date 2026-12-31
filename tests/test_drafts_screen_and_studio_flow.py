@@ -369,8 +369,7 @@ vm.runInNewContext(fs.readFileSync(process.argv[5], 'utf8'), sandbox); // drafts
           tags: ['تقنية'],
           privacy_status: 'private',
           is_short: true,
-          channel_id: 'UC_CHANNEL_SECOND_999',
-          channel_name: 'HT Shorts Channel',
+          youtube_channel_id: 'UC_CHANNEL_SECOND_999',
         },
       },
     },
@@ -379,6 +378,17 @@ vm.runInNewContext(fs.readFileSync(process.argv[5], 'utf8'), sandbox); // drafts
   // Open draft BEFORE capabilities load -> channel_id must be restored immediately
   sandbox.HTStudioComposer.openDraft('yt-draft-1');
   const snapBeforeCaps = sandbox.HTStudioComposer.snapshot();
+
+  // Standalone check: capabilities without youtube.channels (base branch 97f6bb56) must not error
+  sandbox.HTStudioDraftsScreen.setCapabilities({
+    platforms: {
+      youtube: {
+        connected: true,
+        account_name: 'HT Main Channel',
+      },
+    },
+  });
+  const snapStandaloneNoChannels = sandbox.HTStudioComposer.snapshot();
 
   // Now simulate capabilities loading asynchronously with 2 YouTube channels
   sandbox.HTStudioDraftsScreen.setCapabilities({
@@ -448,13 +458,17 @@ vm.runInNewContext(fs.readFileSync(process.argv[5], 'utf8'), sandbox); // drafts
   try { sandbox.HTStudioDrafts.importJson('{not-valid-json'); } catch (_) { invalidJsonBlocked = true; }
 
   process.stdout.write(JSON.stringify({
-    beforeCapsChannelId: snapBeforeCaps.payload.variants.youtube.channel_id,
-    afterCapsChannelId: snapAfterCaps.payload.variants.youtube.channel_id,
+    beforeCapsChannelId: snapBeforeCaps.payload.variants.youtube.youtube_channel_id,
+    standaloneNoChannelsId: snapStandaloneNoChannels.payload.variants.youtube.youtube_channel_id,
+    afterCapsChannelId: snapAfterCaps.payload.variants.youtube.youtube_channel_id,
+    hasLegacyChannelId: 'channel_id' in snapAfterCaps.payload.variants.youtube,
+    hasLegacyChannelName: 'channel_name' in snapAfterCaps.payload.variants.youtube,
     afterCapsSchedule: snapAfterCaps.payload.scheduled_for,
     livePublishChannelId: publishPlan.request.youtube_channel_id,
+    livePublishLine: publishPlan.lines[0] || '',
     livePublishProblems: publishPlan.problems,
     dupCreated: !!dup && dup.id !== 'yt-draft-1',
-    dupChannelId: dup?.payload?.variants?.youtube?.channel_id,
+    dupChannelId: dup?.payload?.variants?.youtube?.youtube_channel_id,
     syncedMode: afterSync?.persistence_mode,
     deleteFailed,
     stillExistsAfterApiFail,
@@ -484,9 +498,13 @@ vm.runInNewContext(fs.readFileSync(process.argv[5], 'utf8'), sandbox); // drafts
         )
         res = json.loads(proc.stdout)
         self.assertEqual(res["beforeCapsChannelId"], "UC_CHANNEL_SECOND_999")
+        self.assertEqual(res["standaloneNoChannelsId"], "UC_CHANNEL_SECOND_999")
         self.assertEqual(res["afterCapsChannelId"], "UC_CHANNEL_SECOND_999")
+        self.assertFalse(res["hasLegacyChannelId"])
+        self.assertFalse(res["hasLegacyChannelName"])
         self.assertIsNotNone(res["afterCapsSchedule"])
         self.assertEqual(res["livePublishChannelId"], "UC_CHANNEL_SECOND_999")
+        self.assertIn("HT Shorts Channel", res["livePublishLine"])
         self.assertEqual(res["livePublishProblems"], [])
         self.assertTrue(res["dupCreated"])
         self.assertEqual(res["dupChannelId"], "UC_CHANNEL_SECOND_999")
@@ -499,6 +517,20 @@ vm.runInNewContext(fs.readFileSync(process.argv[5], 'utf8'), sandbox); // drafts
         self.assertIn("تعذر التحقق", res["err422"])
         self.assertTrue(res["invalidProtoBlocked"])
         self.assertTrue(res["invalidJsonBlocked"])
+
+    def test_youtube_variant_unifies_youtube_channel_id_and_forbids_legacy_fields(self):
+        from pydantic import ValidationError
+        from control_api.studio_models import YouTubeVariant
+
+        valid = YouTubeVariant(title="فيديو", youtube_channel_id="  UC_UNIFIED_1  ")
+        self.assertEqual(valid.youtube_channel_id, "UC_UNIFIED_1")
+        self.assertNotIn("channel_id", valid.model_dump())
+        self.assertNotIn("channel_name", valid.model_dump())
+
+        with self.assertRaises(ValidationError):
+            YouTubeVariant(title="فيديو", channel_id="UC_OLD")
+        with self.assertRaises(ValidationError):
+            YouTubeVariant(title="فيديو", channel_name="Old Name")
 
 
 if __name__ == "__main__":
