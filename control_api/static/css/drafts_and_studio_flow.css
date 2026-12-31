@@ -755,3 +755,19 @@
     display: none !important;
   }
 }
+
+.draft-status-badge.status-pending_approval {
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+  border-color: rgba(245, 158, 11, 0.35);
+}
+.draft-status-badge.status-ready {
+  background: rgba(16, 185, 129, 0.15);
+  color: #047857;
+  border-color: rgba(16, 185, 129, 0.35);
+}
+.draft-status-badge.status-draft {
+  background: rgba(100, 116, 139, 0.12);
+  color: #334155;
+  border-color: rgba(100, 116, 139, 0.28);
+}

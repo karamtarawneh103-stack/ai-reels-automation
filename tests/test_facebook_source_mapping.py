@@ -60,7 +60,7 @@ def _post(index, *, style=0, **overrides) -> dict:
         "hook": "حديث الناس اليوم",
         "message": (
             "اليوم الكل بيحكي عن هالموضوع والواحد منا صار يتابع الأخبار أول بأول "
-            "ويحسب حسابه من هسا لبكرا عشان ما يتفاجأ. " + question
+            "ويحسب حسابه منذ الآن حتى الغد لكي لا يتفاجأ. " + question
         ),
         "closing_question": question,
         "tone": "funny",
