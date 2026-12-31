@@ -176,19 +176,71 @@ class AccountVerificationTests(unittest.TestCase):
         self.assertEqual(second["connection_state"], "verified")
         self.assertTrue(first["cached"] or second["cached"])
 
-    def test_expired_youtube_token_with_refresh_token_requires_reconnect_without_call(self):
+    def test_expired_youtube_token_with_refresh_token_auto_refreshes_and_verifies(self):
+        row = connection_row(token_expires_at=(datetime.now(timezone.utc) - timedelta(seconds=5)).isoformat())
+        database = FakeSupabase([row])
+        seen_tokens = []
+
+        async def fake_refresh(**kwargs):
+            self.assertTrue(kwargs.get("require_refresh_token"))
+            return "fresh-youtube-access-token"
+
+        async def fake_youtube(token, *, client=None):
+            seen_tokens.append(token)
+            return {"status": "connected", "accounts": [{
+                "external_account_id": "UC123", "account_name": "HT STUDIO DESIGN"
+            }]}
+
+        with (
+            self._patch_vault(),
+            self._patch_client(lambda request: httpx.Response(200)),
+            patch("control_api.account_verification.ensure_fresh_youtube_access_token", fake_refresh),
+            patch("control_api.account_verification.verify_youtube_identity", fake_youtube),
+        ):
+            result = asyncio.run(verification.verify_account_connection(OWNER_ID, "youtube", database))
+
+        self.assertEqual(seen_tokens, ["fresh-youtube-access-token"])
+        self.assertEqual(result["connection_state"], "verified")
+        self.assertIsNone(result["error_code"])
+        self.assertEqual(result["account_name"], "HT STUDIO DESIGN")
+
+    def test_expired_youtube_token_invalid_grant_marks_needs_reconnect(self):
+        from control_api.youtube_auth import YouTubeTokenRefreshError
+
         row = connection_row(token_expires_at=(datetime.now(timezone.utc) - timedelta(seconds=5)).isoformat())
         database = FakeSupabase([row])
 
-        def forbidden_call():
-            raise AssertionError("No provider request is allowed for an expired token in this phase.")
+        async def fake_refresh(**_kwargs):
+            raise YouTubeTokenRefreshError("invalid_grant", "Revoked.", retryable=False)
 
-        with self._patch_vault(), patch("control_api.account_verification.create_provider_http_client", forbidden_call):
+        with (
+            self._patch_vault(),
+            patch("control_api.account_verification.ensure_fresh_youtube_access_token", fake_refresh),
+        ):
             result = asyncio.run(verification.verify_account_connection(OWNER_ID, "youtube", database))
 
         self.assertEqual(result["connection_state"], "needs_reconnect")
-        self.assertEqual(result["error_code"], "youtube_token_expired_refresh_unsupported")
+        self.assertEqual(result["error_code"], "invalid_grant")
         self.assertEqual(database.rows[0]["connection_status"], "reauthorization_required")
+
+    def test_expired_youtube_token_network_error_returns_temp_error(self):
+        from control_api.youtube_auth import YouTubeTokenRefreshError
+
+        row = connection_row(token_expires_at=(datetime.now(timezone.utc) - timedelta(seconds=5)).isoformat())
+        database = FakeSupabase([row])
+
+        async def fake_refresh(**_kwargs):
+            raise YouTubeTokenRefreshError("network_error", "Transient.", retryable=True)
+
+        with (
+            self._patch_vault(),
+            patch("control_api.account_verification.ensure_fresh_youtube_access_token", fake_refresh),
+        ):
+            result = asyncio.run(verification.verify_account_connection(OWNER_ID, "youtube", database))
+
+        self.assertEqual(result["connection_state"], "temp_error")
+        self.assertEqual(result["error_code"], "network_error")
+        self.assertFalse(result["persisted"])
 
     def test_facebook_uses_one_page_object_request(self):
         calls = []
