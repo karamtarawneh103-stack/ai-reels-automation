@@ -101,7 +101,7 @@ class TestArabicMsaGuard(unittest.TestCase):
         self.assertGreaterEqual(len(markers), 5)
         self.assertIn("عايزين", markers)
         self.assertIn("دلوقتي", markers)
-        self.assertIn("عشان", markers)
+        self.assertIn("مفيش", markers)
 
     def test_accepts_clean_msa_with_balanced_tashkeel(self) -> None:
         msa_text = (
