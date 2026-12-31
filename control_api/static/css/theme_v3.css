@@ -780,7 +780,12 @@
 /* ============================================================================
  * Auth / Login Screen (#authView) — v3 Studio Visual Redesign (RTL Desktop + Mobile)
  * ============================================================================ */
-:root[data-ui="v3"] #authView.auth-view {
+:root[data-ui="v3"] body.authenticated #authView.auth-view,
+:root[data-ui="v3"] #authView.auth-view.hidden {
+  display: none;
+}
+
+:root[data-ui="v3"] body:not(.authenticated) #authView.auth-view:not(.hidden) {
   position: fixed;
   inset: 0;
   z-index: 40;
@@ -1297,7 +1302,7 @@
 }
 
 @media (max-width: 900px) {
-  :root[data-ui="v3"] #authView.auth-view {
+  :root[data-ui="v3"] body:not(.authenticated) #authView.auth-view:not(.hidden) {
     align-items: flex-start;
     padding: var(--v3-space-4);
     overflow-y: auto;
