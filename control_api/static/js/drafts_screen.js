@@ -7,13 +7,11 @@
   const $ = (id) => document.getElementById(id);
 
   const PAGE_SIZE = 12;
-  const EGYPTIAN_MARKERS = new Set([
-    'عايز', 'عايزه', 'عايزين', 'عاوز', 'عاوزه', 'عاوزين', 'عشان', 'علشان',
-    'كده', 'كدا', 'دلوقتي', 'دلوقت', 'ازيك', 'ازيكم', 'ازاي', 'بتاع',
-    'بتاعه', 'بتوع', 'بتاعت', 'اوي', 'مش', 'يلا', 'احنا', 'انتوا', 'انتو',
-    'برضو', 'برضه', 'مفيش', 'مافيش', 'فين', 'امتى', 'هتلاقي', 'هتشوف',
-    'هتعمل', 'تقدرش', 'مقدرش', 'دول',
-  ]);
+  // Synchronized 1-to-1 with control_api/static/data/arabic_msa_rules.json and workers/generators/arabic_language_guard.py
+  const EGYPTIAN_MARKERS = new Set(["احنا", "ازاي", "ازيك", "ازيكم", "اللي", "امتى", "انتو", "انتوا", "اوي", "ايه", "برضه", "برضو", "بتاع", "بتاعت", "بتاعه", "بتوع", "تقدرش", "دا", "ده", "دلوقت", "دلوقتي", "دي", "عاوز", "عاوزه", "عاوزين", "عايز", "عايزه", "عايزين", "عشان", "علشان", "فين", "كدا", "كده", "لسه", "ليه", "مافيش", "مش", "مفيش", "مقدرش", "هتعمل", "هتشوف", "هتلاقي", "يلا", "ومش", "وعشان", "وعلشان", "وازاي", "وامتي", "ودلوقتي", "ومفيش", "ولسه", "وكده"]);
+  const MSA_EXACT_EXCLUSIONS = new Set(["آية", "آيه", "أية", "أيه", "آوي"]);
+  const ALLOWED_EGYPTIAN_DIALECT_KEYS = new Set(["egyptian", "egypt", "eg", "ar-eg", "ar_eg", "مصري", "مصريه", "المصريه", "اللهجه المصريه", "عاميه مصريه", "العاميه المصريه"]);
+  const SUPPORTED_STATUSES = Object.freeze(['draft', 'scheduled', 'pending_approval', 'ready', 'local']);
 
   const PLATFORM_LABELS = {
     youtube: 'YouTube',
@@ -42,12 +40,25 @@
       .replace(/ة/g, 'ه');
   }
 
+  function normalizeDialectName(dialect) {
+    const raw = String(dialect || '').trim().toLowerCase();
+    if (!raw) return '';
+    return normalizeArabicWord(raw).replace(/\s+/g, ' ').trim();
+  }
+
+  function isEgyptianDialectAllowed(explicitDialect) {
+    const norm = normalizeDialectName(explicitDialect);
+    if (!norm) return false;
+    return ALLOWED_EGYPTIAN_DIALECT_KEYS.has(norm);
+  }
+
   function detectEgyptianMarkers(text) {
     const plain = String(text || '').replace(/[\u064B-\u065F\u0670\u0640]/g, '');
     const words = plain.match(/[\u0621-\u064A]+/g) || [];
     const found = [];
     const seen = new Set();
     words.forEach((word) => {
+      if (MSA_EXACT_EXCLUSIONS.has(word)) return;
       const norm = normalizeArabicWord(word);
       if (EGYPTIAN_MARKERS.has(norm) && !seen.has(norm)) {
         seen.add(norm);
@@ -57,17 +68,50 @@
     return found;
   }
 
+  function validateMsaText(text, explicitDialect) {
+    const markers = detectEgyptianMarkers(text);
+    const egyptianAllowed = isEgyptianDialectAllowed(explicitDialect);
+    return {
+      ok: !markers.length || egyptianAllowed,
+      egyptianAllowed,
+      markers,
+    };
+  }
+
   function getDraftStatus(row) {
+    const wfInfo = typeof window.HTStudioWorkflow?.getDraftStatus === 'function'
+      ? window.HTStudioWorkflow.getDraftStatus(row)
+      : null;
+    if (wfInfo?.pendingApproval) return 'pending_approval';
+    if (wfInfo?.ready) return 'ready';
     const scheduledFor = row?.payload?.scheduled_for;
-    if (scheduledFor) return 'scheduled';
-    if (row?.persistence_mode === 'supabase') return 'synced';
-    return 'local';
+    if (scheduledFor && Number.isFinite(Date.parse(scheduledFor))) return 'scheduled';
+    if (row?.persistence_mode !== 'supabase') return 'local';
+    return 'draft';
   }
 
   function statusLabel(status) {
-    if (status === 'scheduled') return 'مجدولة';
-    if (status === 'synced') return 'محفوظة على الخادم';
-    return 'مسودة محلية';
+    if (status === 'pending_approval') return 'بانتظار الموافقة';
+    if (status === 'ready') return 'جاهز';
+    if (status === 'scheduled') return 'مجدول';
+    if (status === 'local') return 'محلي فقط';
+    return 'مسودة';
+  }
+
+  function computeStatusCounts(rows) {
+    const counts = {
+      all: rows.length,
+      draft: 0,
+      scheduled: 0,
+      pending_approval: 0,
+      ready: 0,
+      local: 0,
+    };
+    rows.forEach((row) => {
+      const st = getDraftStatus(row);
+      if (Object.prototype.hasOwnProperty.call(counts, st)) counts[st] += 1;
+    });
+    return counts;
   }
 
   function formatDate(iso) {
@@ -125,10 +169,7 @@
       if (state.platform !== 'all' && !targets.includes(state.platform)) return false;
 
       const st = getDraftStatus(row);
-      if (state.status === 'draft' && st === 'scheduled') return false;
-      if (state.status === 'scheduled' && st !== 'scheduled') return false;
-      if (state.status === 'synced' && row?.persistence_mode !== 'supabase') return false;
-      if (state.status === 'local' && row?.persistence_mode === 'supabase') return false;
+      if (state.status !== 'all' && st !== state.status) return false;
 
       if (q) {
         const p = row?.payload || {};
@@ -156,18 +197,13 @@
   }
 
   function renderKpis(rows) {
-    const counts = {
-      all: rows.length,
-      draft: rows.filter((r) => getDraftStatus(r) !== 'scheduled').length,
-      scheduled: rows.filter((r) => getDraftStatus(r) === 'scheduled').length,
-      synced: rows.filter((r) => r.persistence_mode === 'supabase').length,
-      local: rows.filter((r) => r.persistence_mode !== 'supabase').length,
-    };
+    const counts = computeStatusCounts(rows);
     const map = {
       draftsCountAll: counts.all,
       draftsCountDraft: counts.draft,
       draftsCountScheduled: counts.scheduled,
-      draftsCountSynced: counts.synced,
+      draftsCountPendingApproval: counts.pending_approval,
+      draftsCountReady: counts.ready,
       draftsCountLocal: counts.local,
     };
     Object.entries(map).forEach(([id, val]) => {
@@ -427,7 +463,7 @@
     // YouTube multi-channel support using real channel_id / external_id
     const ytSelect = $('studioYoutubeChannelId');
     if (ytSelect) {
-      const prev = ytSelect.value;
+      const prev = ytSelect.value || ytSelect.dataset.pendingChannelId || '';
       const ytInfo = platforms.youtube || {};
       const rawChannels = Array.isArray(ytInfo.channels)
         ? ytInfo.channels
@@ -465,6 +501,14 @@
           ytSelect.appendChild(opt);
         });
         if (prev && Array.from(ytSelect.options).some((o) => o.value === prev)) {
+          ytSelect.value = prev;
+          delete ytSelect.dataset.pendingChannelId;
+        } else if (prev && ytSelect.dataset.pendingChannelId === prev) {
+          const fallbackOpt = document.createElement('option');
+          fallbackOpt.value = prev;
+          fallbackOpt.dataset.channelName = ytSelect.dataset.pendingChannelName || prev;
+          fallbackOpt.textContent = `${ytSelect.dataset.pendingChannelName || prev} (${prev})`;
+          ytSelect.appendChild(fallbackOpt);
           ytSelect.value = prev;
         } else if (list.length === 1) {
           ytSelect.selectedIndex = 0;
@@ -874,6 +918,15 @@
     },
     setExecMode,
     detectEgyptianMarkers,
+    isEgyptianDialectAllowed,
+    validateMsaText,
+    getDraftStatus,
+    statusLabel,
+    computeStatusCounts,
+    EGYPTIAN_MARKERS,
+    MSA_EXACT_EXCLUSIONS,
+    ALLOWED_EGYPTIAN_DIALECT_KEYS,
+    SUPPORTED_STATUSES,
   };
 
   if (document.readyState === 'loading') {

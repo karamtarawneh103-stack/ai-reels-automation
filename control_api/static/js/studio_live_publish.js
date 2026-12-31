@@ -400,6 +400,8 @@
     refresh();
   }
 
+  window.HTStudioLivePublish = { buildPlan: buildPublishRequest };
+
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', mountPublishPanel);
   } else {
