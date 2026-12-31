@@ -216,13 +216,31 @@
     });
   }
 
+  function resolveYoutubeChannelLabel(channelId) {
+    const cid = String(channelId || '').trim();
+    if (!cid) return '';
+    const ytInfo = state.capabilities?.youtube || {};
+    const channels = Array.isArray(ytInfo.channels) ? ytInfo.channels : [];
+    const matched = channels.find(
+      (ch) => String(ch.channel_id || ch.external_id || ch.id || '').trim() === cid
+    );
+    if (matched) {
+      return String(matched.title || matched.account_name || cid);
+    }
+    const singleId = String(ytInfo.channel_id || ytInfo.external_id || '').trim();
+    if (singleId && singleId === cid && ytInfo.account_name) {
+      return String(ytInfo.account_name);
+    }
+    return cid;
+  }
+
   function openPreviewModal(row) {
     const modal = $('draftPreviewModal');
     if (!modal || !row) return;
     state.previewDraftId = row.id;
     const targets = Array.isArray(row?.payload?.target_platforms) ? row.payload.target_platforms : [];
     const st = getDraftStatus(row);
-    const ytChannel = row?.payload?.variants?.youtube?.channel_name || row?.payload?.variants?.youtube?.channel_id || '';
+    const ytChannel = resolveYoutubeChannelLabel(row?.payload?.variants?.youtube?.youtube_channel_id);
     if ($('draftPreviewTitle')) $('draftPreviewTitle').textContent = row.title || 'مسودة بدون عنوان';
     if ($('draftPreviewMeta')) {
       const parts = [
@@ -484,6 +502,13 @@
         opt.value = '';
         opt.textContent = 'لا توجد قناة YouTube متصلة بعد';
         ytSelect.appendChild(opt);
+        if (prev && ytSelect.dataset.pendingChannelId === prev) {
+          const fallbackOpt = document.createElement('option');
+          fallbackOpt.value = prev;
+          fallbackOpt.textContent = prev;
+          ytSelect.appendChild(fallbackOpt);
+          ytSelect.value = prev;
+        }
       } else {
         if (list.length > 1) {
           const placeholder = document.createElement('option');
@@ -506,8 +531,7 @@
         } else if (prev && ytSelect.dataset.pendingChannelId === prev) {
           const fallbackOpt = document.createElement('option');
           fallbackOpt.value = prev;
-          fallbackOpt.dataset.channelName = ytSelect.dataset.pendingChannelName || prev;
-          fallbackOpt.textContent = `${ytSelect.dataset.pendingChannelName || prev} (${prev})`;
+          fallbackOpt.textContent = prev;
           ytSelect.appendChild(fallbackOpt);
           ytSelect.value = prev;
         } else if (list.length === 1) {
@@ -663,7 +687,7 @@
       const chText = chSel?.selectedOptions?.[0]?.textContent || '';
       items.push({
         level: chVal ? 'ok' : 'warn',
-        text: chVal ? `قناة YouTube المختارة: ${chText}` : 'تحقق من اختيار قناة YouTube المستهدفة (channel_id).',
+        text: chVal ? `قناة YouTube المختارة: ${chText}` : 'تحقق من اختيار قناة YouTube المستهدفة (youtube_channel_id).',
       });
       const ytTitle = $('studioYoutubeTitle')?.value.trim() || '';
       items.push({
