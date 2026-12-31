@@ -90,7 +90,7 @@ class PrelaunchFrontendTests(unittest.TestCase):
             self.assertNotIn(dead, css)
         self.assertIn(".ht-live-summary", css)
         self.assertIn(".ht-live-note.is-blocking", css)
-        self.assertIn("studio_live_publish.js?v=4", html)
+        self.assertIn("studio_live_publish.js?v=5", html)
         self.assertIn("live_publish.css?v=3", html)
         self.assertNotIn("النشر الحي المباشر", html)
         self.assertNotIn("النشر الحي المباشر", self.client.get("/static/js/studio_composer.js").text)
@@ -105,7 +105,7 @@ class PrelaunchFrontendTests(unittest.TestCase):
                       "studioMediaDuration", "studioMediaAspect", "studioMediaItems"):
             self.assertIn(f'id="{field}"', manual)
         self.assertIn("studio_composer.js?v=31", html)
-        self.assertIn("studio_ux_v2.css?v=4", html)
+        self.assertIn("studio_ux_v2.css?v=5", html)
         self.assertIn("select.addEventListener('click',()=>useMediaAsset(asset));", js)
         self.assertIn("'/properties',{method:'POST'}", js)
         self.assertIn("if(Number(result.aspect_ratio)>0){applyAssetFacts(", js)
