@@ -365,8 +365,8 @@
   function mountPublishPanel() {
     if ($('htLivePublishCard')) return;
     const mount = $('studioLivePublishMount');
-    const anchor = mount || $('studioPreflightResult');
-    if (!anchor) return;
+    const anchor = $('studioPreflightResult');
+    if (!mount && !anchor) return;
 
     const card = document.createElement('section');
     card.id = 'htLivePublishCard';
@@ -384,7 +384,11 @@
       <button type="button" class="ht-live-submit" id="htLivePublishBtn" disabled>نشر الآن</button>
       <div class="ht-live-results" id="htLiveResults" role="status" aria-live="polite"></div>
     `;
-    if (mount) mount.appendChild(card); else anchor.insertAdjacentElement('afterend', card);
+    if (mount) {
+      mount.appendChild(card);
+    } else {
+      anchor.insertAdjacentElement('afterend', card);
+    }
 
     $('htLivePublishBtn').addEventListener('click', publishNow);
     document.addEventListener('htstudio:composer-change', refresh);

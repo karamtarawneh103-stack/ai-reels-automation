@@ -261,7 +261,7 @@
         <details id="studioMediaManual" class="studio-media-manual"><summary>خصائص الوسيط · تُملأ تلقائياً من الملف عند اختياره</summary><p class="studio-field-hint">تحتاج هذه الحقول عند استخدام رابط عام بدل ملف من المكتبة، أو مع ملف تعذّر قياسه.</p><div class="studio-fields">
           <label class="studio-field">نوع الوسيط<select id="studioMediaType"><option value="none">بدون وسيط</option><option value="image">صورة</option><option value="video">فيديو</option><option value="carousel">مجموعة صور</option></select></label><label class="studio-field">رابط الوسيط العام HTTPS<input id="studioMediaUrl" type="url" placeholder="https://"></label><label class="studio-field">MIME Type<input id="studioMediaMime" placeholder="image/jpeg أو video/mp4"></label><label class="studio-field">الحجم MB<input id="studioMediaSize" type="number" min="0" step="0.1"></label><label class="studio-field">المدة بالثواني<input id="studioMediaDuration" type="number" min="0.1" step="0.1"></label><label class="studio-field">نسبة العرض إلى الارتفاع<input id="studioMediaAspect" type="number" min="0.1" step="0.01"></label><label class="studio-field">عدد عناصر Carousel<input id="studioMediaItems" type="number" min="2" max="10" step="1"></label>
         </div></details>
-        <p class="studio-local-note">حالة الوسيط: <strong id="studioMediaState">لم يُحدّد وسيط</strong> · تحفظ المسودة معرّف الملف فقط.</p>
+        <p class="studio-local-note">حالة الوسيط: <strong id="studioMediaState">لم يُحدّد وسيط</strong> · تحفظ المسودة معرّف الملف فقط؛ لم نتحقق شبكياً من الروابط الخارجية.</p>
       </div>
     </section>
 
@@ -301,7 +301,7 @@
         </div>
       </div>
       <div class="studio-actions" style="margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.08)">
-        <button id="studioSaveDraft" type="button">حفظ كمسودة</button>
+        <button id="studioSaveDraft" type="button">حفظ ومزامنة كمسودة</button>
         <button id="studioNewDraft" class="secondary" type="button">مسودة جديدة</button>
         <button id="studioDeleteDraft" class="danger" type="button" disabled>حذف المسودة</button>
         <button id="studioExportDrafts" class="secondary" type="button">تصدير JSON</button>
