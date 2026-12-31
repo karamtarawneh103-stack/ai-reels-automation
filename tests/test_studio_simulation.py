@@ -5,7 +5,6 @@ from types import SimpleNamespace
 from fastapi.testclient import TestClient
 
 from control_api.main import app, get_authenticated_context
-from control_api.preflight import FACEBOOK_PAGE_ID
 from control_api.studio_models import StudioPostPayload
 from control_api.studio_simulation import build_studio_simulation
 
@@ -13,7 +12,7 @@ from control_api.studio_simulation import build_studio_simulation
 def simulation_connections():
     return [
         {"platform": "youtube", "external_account_id": "UC-sim", "account_name": "Channel", "connection_status": "connected", "granted_scopes": ["https://www.googleapis.com/auth/youtube.readonly"], "created_at": "2026-12-01T00:00:00+00:00"},
-        {"platform": "facebook", "external_account_id": FACEBOOK_PAGE_ID, "account_name": "Page", "connection_status": "connected", "granted_scopes": ["pages_show_list", "pages_read_engagement"], "created_at": "2026-12-02T00:00:00+00:00"},
+        {"platform": "facebook", "external_account_id": "fb-page-1", "account_name": "Page", "connection_status": "connected", "granted_scopes": ["pages_show_list", "pages_read_engagement"], "created_at": "2026-12-02T00:00:00+00:00"},
         {"platform": "instagram", "external_account_id": "IG-sim", "account_name": "Professional account", "connection_status": "connected", "granted_scopes": ["instagram_basic", "pages_show_list", "pages_read_engagement"], "created_at": "2026-12-03T00:00:00+00:00"},
     ]
 
