@@ -42,6 +42,13 @@ class PerPlatformPublishTests(unittest.TestCase):
             http_client=http,
         )
         kwargs.update(overrides)
+        platforms = kwargs.get("platforms") or []
+        if "facebook" in platforms and "facebook_page_id" not in kwargs:
+            kwargs["facebook_page_id"] = FACEBOOK["external_account_id"]
+        if "instagram" in platforms and "instagram_account_id" not in kwargs:
+            kwargs["instagram_account_id"] = INSTAGRAM["external_account_id"]
+        if not isinstance(getattr(http, "get", None), AsyncMock):
+            http.get = AsyncMock(return_value=_ok({"id": FACEBOOK["external_account_id"], "name": "Test Page"}))
         return asyncio.run(execute_live_publish_now(**kwargs))
 
     def test_each_platform_receives_its_own_text_and_facebook_gets_the_link(self):
@@ -49,7 +56,11 @@ class PerPlatformPublishTests(unittest.TestCase):
                                            media={"id": "m1", "storage_path": "o/p.jpg", "mime_type": "image/jpeg"})
         http = MagicMock()
         http.post = AsyncMock(side_effect=[_ok({"id": "fb-1"}), _ok({"id": "container-1"}), _ok({"id": "ig-1"})])
-        http.get = AsyncMock(return_value=_ok({"permalink": "https://www.instagram.com/p/x/"}))
+        http.get = AsyncMock(side_effect=[
+            _ok({"id": FACEBOOK["external_account_id"], "name": "Test Page"}),
+            _ok({"id": INSTAGRAM["external_account_id"], "username": "testig"}),
+            _ok({"permalink": "https://www.instagram.com/p/x/"}),
+        ])
         result = self._run(
             supabase, http, platforms=["facebook", "instagram"], media_asset_id="m1", instagram_post_type="image",
             platform_texts={"facebook": "نص فيسبوك", "instagram": "نص إنستغرام #وسم"},

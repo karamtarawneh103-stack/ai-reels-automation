@@ -51,6 +51,7 @@ class GraphVersionSourceTests(unittest.TestCase):
                     title="",
                     caption="نص تجريبي",
                     facebook_post_type="text",
+                    facebook_page_id="fb-page-1",
                     confirm_live=True,
                     allowed_owner_ids=[OWNER_ID],
                     vault=_Vault(),
@@ -203,7 +204,7 @@ class ContentLibraryTokenRenewalRouteTests(unittest.TestCase):
 
     def test_platform_stats_report_missing_graph_version_instead_of_calling_meta(self):
         rows = [{
-            "id": "conn-2", "platform": "facebook", "external_account_id": api_main.FACEBOOK_APPROVED_PAGE_ID,
+            "id": "conn-2", "platform": "facebook", "external_account_id": "fb-page-1",
             "account_name": "صفحة", "access_token_ciphertext": "stored",
         }]
         self.supabase.table.return_value = _Query(rows)
