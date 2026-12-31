@@ -453,16 +453,16 @@ class LivePublishTests(unittest.TestCase):
                 self.assertEqual(res["results"][0]["error_code"], "youtube_channel_id_required")
                 http.post.assert_not_awaited()
 
-    def test_youtube_blocks_unverified_or_unknown_channel_identity(self):
-        for bad_name in (None, "", "   "):
-            with self.subTest(account_name=bad_name):
+    def test_youtube_upload_sends_explicit_privacy_status_defaulting_to_private(self):
+        for requested_privacy, expected_privacy in ((None, "private"), ("unlisted", "unlisted")):
+            with self.subTest(requested_privacy=requested_privacy):
                 sb = _make_fake_supabase(
                     {
                         "youtube": [
                             {
                                 "id": "c-yt-1",
                                 "external_account_id": "UC_HT_STUDIO_1",
-                                "account_name": bad_name,
+                                "account_name": "",
                                 "access_token_ciphertext": "tok-ch1",
                                 "refresh_token_ciphertext": "rtok-ch1",
                                 "token_expires_at": "2099-01-01T00:00:00+00:00",
@@ -471,27 +471,32 @@ class LivePublishTests(unittest.TestCase):
                     },
                     media={"id": "m1", "storage_path": "owner/test.mp4", "mime_type": "video/mp4"},
                 )
+                init_resp = MagicMock(status_code=200, headers={"Location": "https://upload.example/privacy"})
+                put_resp = MagicMock(status_code=200)
+                put_resp.json.return_value = {"id": f"yt-priv-{expected_privacy}"}
                 http = MagicMock()
-                http.post = AsyncMock()
-                res = asyncio.run(
-                    execute_live_publish_now(
-                        supabase=sb,
-                        owner_user_id=OWNER_ID,
-                        platforms=["youtube"],
-                        title="تجربة هوية قناة مجهولة",
-                        caption="وصف",
-                        media_asset_id="m1",
-                        youtube_privacy_status="private",
-                        youtube_channel_id="UC_HT_STUDIO_1",
-                        confirm_live=True,
-                        allowed_owner_ids=[OWNER_ID],
-                        vault=_FakeVault(),
-                        http_client=http,
-                    )
+                http.post = AsyncMock(return_value=init_resp)
+                http.put = AsyncMock(return_value=put_resp)
+                kwargs = dict(
+                    supabase=sb,
+                    owner_user_id=OWNER_ID,
+                    platforms=["youtube"],
+                    title="تجربة خصوصية الرفع",
+                    caption="وصف تجريبي",
+                    media_asset_id="m1",
+                    youtube_channel_id="UC_HT_STUDIO_1",
+                    confirm_live=True,
+                    allowed_owner_ids=[OWNER_ID],
+                    vault=_FakeVault(),
+                    http_client=http,
                 )
-                self.assertEqual(res["status"], "failed")
-                self.assertEqual(res["results"][0]["error_code"], "youtube_channel_identity_unverified")
-                http.post.assert_not_awaited()
+                if requested_privacy is not None:
+                    kwargs["youtube_privacy_status"] = requested_privacy
+                res = asyncio.run(execute_live_publish_now(**kwargs))
+                self.assertEqual(res["status"], "published")
+                sent_body = http.post.await_args.kwargs["json"]
+                self.assertEqual(sent_body["status"]["privacyStatus"], expected_privacy)
+                self.assertEqual(res["results"][0]["privacy_status"], expected_privacy)
 
 
     def test_publish_now_duplicate_is_blocked_after_process_cache_loss(self):

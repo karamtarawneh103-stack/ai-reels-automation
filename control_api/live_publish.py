@@ -242,7 +242,7 @@ def _fetch_connected_account(
         approved_id = APPROVED_META_ACCOUNT_IDS.get(platform)
         if approved_id:
             query = query.eq("external_account_id", approved_id)
-    resp = query.limit(2 if platform == "youtube" else 1).execute()
+    resp = query.limit(1).execute()
     rows = resp.data or []
     if not rows:
         if platform == "youtube":
@@ -256,23 +256,7 @@ def _fetch_connected_account(
             f"لا يوجد حساب {platform} متصل حالياً.",
             status_code=400,
         )
-    if platform == "youtube" and len(rows) > 1:
-        raise LivePublishError(
-            "youtube_channel_ambiguous",
-            "توجد أكثر من قناة YouTube مطابقة لنفس المعرّف؛ تم إيقاف النشر احترازياً.",
-            status_code=409,
-        )
-    account = dict(rows[0])
-    if platform == "youtube":
-        resolved_id = str(account.get("external_account_id") or "").strip()
-        resolved_name = str(account.get("account_name") or "").strip()
-        if not resolved_id or resolved_id != target_yt_id or not resolved_name:
-            raise LivePublishError(
-                "youtube_channel_identity_unverified",
-                "هوية قناة YouTube المختارة غير مكتملة أو غير مطابقة؛ تم إيقاف النشر احترازياً.",
-                status_code=403,
-            )
-    return account
+    return dict(rows[0])
 
 
 def _fetch_media_asset(supabase: Any, owner_id: str, media_asset_id: str) -> dict[str, Any]:

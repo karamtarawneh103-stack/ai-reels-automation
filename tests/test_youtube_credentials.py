@@ -117,16 +117,40 @@ class YouTubeWorkerCredentialTests(unittest.TestCase):
                     )
                 self.assertEqual(raised.exception.error_code, "youtube_channel_id_required")
 
-    def test_unknown_or_empty_channel_name_fails_closed(self):
+    def test_channel_with_empty_display_name_resolves_by_channel_id(self):
         expiry = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
-        for bad_name in (None, "", "   "):
-            with self.subTest(account_name=bad_name):
-                repo = FakeRepository(connection(expiry, account_name=bad_name))
-                with self.assertRaises(YouTubeCredentialError) as raised:
-                    load_youtube_credential(
-                        repo, OWNER, expected_channel_id="UC-channel", allowed_owner_ids=[OWNER], vault=FakeVault()
-                    )
-                self.assertEqual(raised.exception.error_code, "youtube_channel_identity_unverified")
+        repo = FakeRepository(connection(expiry, channel_id="UC-channel", account_name=""))
+        credential = load_youtube_credential(
+            repo, OWNER, expected_channel_id="UC-channel", allowed_owner_ids=[OWNER], vault=FakeVault()
+        )
+        self.assertEqual(credential.external_account_id, "UC-channel")
+        self.assertEqual(credential.account_name, "UC-channel")
+
+    def test_scheduled_youtube_dry_run_sets_explicit_private_privacy_by_default(self):
+        from workers.publishers.factory import build_publish_handlers
+
+        handler = build_publish_handlers(object(), OWNER, allowed_owner_ids=[OWNER])["youtube_video_publish"]
+        default_res = handler({
+            "target_key": "youtube_video_publish",
+            "execution_mode": "dry_run",
+            "payload": {"title": "Dry run default privacy", "youtube_channel_id": "UC-ht-studio"},
+            "video_bytes": b"video",
+        })
+        self.assertEqual(default_res["status"], "dry_run_completed")
+        self.assertFalse(default_res["network_called"])
+        self.assertEqual(default_res["validated_metadata"]["status"]["privacyStatus"], "private")
+
+        unlisted_res = handler({
+            "target_key": "youtube_video_publish",
+            "execution_mode": "dry_run",
+            "payload": {
+                "title": "Dry run explicit privacy",
+                "youtube_channel_id": "UC-ht-studio",
+                "privacy_status": "unlisted",
+            },
+            "video_bytes": b"video",
+        })
+        self.assertEqual(unlisted_res["validated_metadata"]["status"]["privacyStatus"], "unlisted")
 
     def test_expired_token_is_refreshed_encrypted_and_persisted(self):
         repo = FakeRepository(connection("2020-01-01T00:00:00+00:00"))

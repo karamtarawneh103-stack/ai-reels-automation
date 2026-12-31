@@ -72,13 +72,11 @@ def load_youtube_credential(
     ]
     if not matched:
         raise YouTubeCredentialError("youtube_channel_mismatch")
-    if len(matched) > 1:
-        raise YouTubeCredentialError("youtube_channel_ambiguous")
     row = matched[0]
     account_id = str(row.get("external_account_id") or "").strip()
-    account_name = str(row.get("account_name") or "").strip()
-    if not account_id or not row.get("id") or not account_name:
-        raise YouTubeCredentialError("youtube_channel_identity_unverified")
+    if not account_id or not row.get("id"):
+        raise YouTubeCredentialError("youtube_connection_invalid")
+    account_name = str(row.get("account_name") or account_id).strip()
     scopes = row.get("granted_scopes")
     if not isinstance(scopes, (list, tuple, set)) or YOUTUBE_UPLOAD_SCOPE not in scopes:
         raise YouTubeCredentialError("youtube_upload_scope_missing")
