@@ -77,7 +77,7 @@ def connection_row(platform="youtube", **overrides):
         "platform": platform,
         "external_account_id": {
             "youtube": "UC123",
-            "facebook": verification.FACEBOOK_PAGE_ID,
+            "facebook": "fb-page-dynamic-1",
             "instagram": "ig-123",
         }[platform],
         "account_name": "HT Studio Account",
@@ -195,7 +195,7 @@ class AccountVerificationTests(unittest.TestCase):
 
         def handler(request):
             calls.append(request)
-            return httpx.Response(200, json={"id": verification.FACEBOOK_PAGE_ID, "name": "Nashmi Online"})
+            return httpx.Response(200, json={"id": "fb-page-dynamic-1", "name": "Dynamic Page"})
 
         database = FakeSupabase([connection_row("facebook")])
         with patch.dict("os.environ", {"META_GRAPH_VERSION": "v27.0"}), self._patch_vault(), self._patch_client(handler):
@@ -203,7 +203,7 @@ class AccountVerificationTests(unittest.TestCase):
 
         self.assertEqual(result["connection_state"], "verified")
         self.assertEqual(len(calls), 1)
-        self.assertTrue(calls[0].url.path.endswith("/" + verification.FACEBOOK_PAGE_ID))
+        self.assertTrue(calls[0].url.path.endswith("/fb-page-dynamic-1"))
         self.assertEqual(calls[0].url.params.get("fields"), "id,name")
         self.assertEqual(calls[0].headers["Authorization"], "Bearer provider-secret-token")
         self.assertNotIn("provider-secret-token", str(result))

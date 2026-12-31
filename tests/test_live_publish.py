@@ -149,9 +149,12 @@ class LivePublishTests(unittest.TestCase):
             {"facebook": {"id": "c1", "external_account_id": "1626432154290530", "access_token_ciphertext": "fbtok"}},
             media={"id": "m1", "storage_path": "owner/test.mp4", "mime_type": "video/mp4"},
         )
+        id_resp = MagicMock(status_code=200)
+        id_resp.json.return_value = {"id": "1626432154290530", "name": "Test Page"}
         post_resp = MagicMock(status_code=200)
         post_resp.json.return_value = {"id": "999888777"}
         http = MagicMock()
+        http.get = AsyncMock(return_value=id_resp)
         http.post = AsyncMock(return_value=post_resp)
 
         res = asyncio.run(
@@ -163,6 +166,7 @@ class LivePublishTests(unittest.TestCase):
                 caption="إعلان تجريبي",
                 media_asset_id="m1",
                 facebook_post_type="video",
+                facebook_page_id="1626432154290530",
                 confirm_live=True,
                 allowed_owner_ids=[OWNER_ID],
                 vault=_FakeVault(),
@@ -187,9 +191,11 @@ class LivePublishTests(unittest.TestCase):
         meta_resp = MagicMock(status_code=200)
         meta_resp.json.return_value = {"permalink": "https://www.instagram.com/reel/abc/"}
 
+        ig_id_resp = MagicMock(status_code=200)
+        ig_id_resp.json.return_value = {"id": "17841403590067206", "username": "testig"}
         http = MagicMock()
         http.post = AsyncMock(side_effect=[create_resp, pub_resp])
-        http.get = AsyncMock(side_effect=[status_resp, meta_resp])
+        http.get = AsyncMock(side_effect=[ig_id_resp, status_resp, meta_resp])
 
         with patch("control_api.live_publish._probe_instagram_reel_metadata", return_value={
             "width": 1080, "height": 1920, "duration_sec": 30,
@@ -203,6 +209,7 @@ class LivePublishTests(unittest.TestCase):
                     caption="إعلان تجريبي",
                     media_asset_id="m1",
                     instagram_post_type="reel",
+                    instagram_account_id="17841403590067206",
                     confirm_live=True,
                     allowed_owner_ids=[OWNER_ID],
                     vault=_FakeVault(),
@@ -227,7 +234,7 @@ class LivePublishTests(unittest.TestCase):
                 asyncio.run(execute_live_publish_now(
                     supabase=sb, owner_user_id=OWNER_ID, platforms=["instagram"],
                     title="Test", caption="Test", media_asset_id="m1",
-                    instagram_post_type="reel", confirm_live=True,
+                    instagram_post_type="reel", instagram_account_id="17841403590067206", confirm_live=True,
                     allowed_owner_ids=[OWNER_ID], vault=_FakeVault(), http_client=http,
                 ))
         self.assertEqual(ctx.exception.error_code, "instagram_reel_aspect_ratio_invalid")
@@ -247,16 +254,16 @@ class LivePublishTests(unittest.TestCase):
                 asyncio.run(execute_live_publish_now(
                     supabase=sb, owner_user_id=OWNER_ID, platforms=["instagram"],
                     title="Test", caption="Test", media_asset_id="m1",
-                    instagram_post_type="reel", confirm_live=True,
+                    instagram_post_type="reel", instagram_account_id="17841403590067206", confirm_live=True,
                     allowed_owner_ids=[OWNER_ID], vault=_FakeVault(), http_client=http,
                 ))
         self.assertEqual(ctx.exception.error_code, "instagram_reel_duration_invalid")
         http.post.assert_not_awaited()
 
-    def test_live_publish_rejects_unapproved_instagram_account(self):
+    def test_live_publish_rejects_unauthorized_instagram_account(self):
         sb = _make_fake_supabase({
             "instagram": {
-                "id": "c-unapproved",
+                "id": "c-owned",
                 "external_account_id": "17841400000000000",
                 "access_token_ciphertext": "igtok",
             }
@@ -270,12 +277,13 @@ class LivePublishTests(unittest.TestCase):
             title="Test",
             caption="Test",
             instagram_post_type="image",
+            instagram_account_id="17841499999999999",
             confirm_live=True,
             allowed_owner_ids=[OWNER_ID],
             vault=_FakeVault(),
             http_client=http,
         ))
-        self.assertEqual(result["results"][0]["error_code"], "account_not_connected")
+        self.assertEqual(result["results"][0]["error_code"], "instagram_account_mismatch")
         http.post.assert_not_awaited()
 
     def test_youtube_private_upload_success(self):
@@ -326,9 +334,12 @@ class LivePublishTests(unittest.TestCase):
                 "access_token_ciphertext": "fbtok",
             }
         })
+        id_resp = MagicMock(status_code=200)
+        id_resp.json.return_value = {"id": "1626432154290530", "name": "Test Page"}
         first_response = MagicMock(status_code=200)
         first_response.json.return_value = {"id": "durable-post-1"}
         first_http = MagicMock()
+        first_http.get = AsyncMock(return_value=id_resp)
         first_http.post = AsyncMock(return_value=first_response)
         kwargs = dict(
             supabase=sb,
@@ -337,6 +348,7 @@ class LivePublishTests(unittest.TestCase):
             title="Durable idempotency",
             caption="same request after restart",
             facebook_post_type="text",
+            facebook_page_id="1626432154290530",
             confirm_live=True,
             allowed_owner_ids=[OWNER_ID],
             vault=_FakeVault(),
@@ -375,13 +387,14 @@ class InstagramContainerReadinessTests(unittest.TestCase):
         ))
 
     def test_reel_publishes_only_after_finished(self):
+        identity = self.response({"id": "17841403590067206", "username": "testig"})
         create = self.response({"id": "container-ready"})
         finished = self.response({"status_code": "FINISHED"})
         published = self.response({"id": "media-ready"})
         permalink = self.response({"permalink": "https://www.instagram.com/reel/test/"})
         http = MagicMock()
         http.post = AsyncMock(side_effect=[create, published])
-        http.get = AsyncMock(side_effect=[finished, permalink])
+        http.get = AsyncMock(side_effect=[identity, finished, permalink])
 
         result = self.call_publish(http)
 
@@ -390,11 +403,12 @@ class InstagramContainerReadinessTests(unittest.TestCase):
         self.assertIn("/media_publish", http.post.await_args_list[1].args[0])
 
     def test_reel_timeout_never_calls_media_publish(self):
+        identity = self.response({"id": "17841403590067206", "username": "testig"})
         create = self.response({"id": "container-pending"})
         pending = self.response({"status_code": "IN_PROGRESS"})
         http = MagicMock()
         http.post = AsyncMock(return_value=create)
-        http.get = AsyncMock(return_value=pending)
+        http.get = AsyncMock(side_effect=[identity, pending, pending])
 
         result = self.call_publish(http, max_poll_attempts=2, poll_interval_seconds=0)
 
@@ -407,11 +421,12 @@ class InstagramContainerReadinessTests(unittest.TestCase):
     def test_error_and_expired_never_call_media_publish(self):
         for state in ("ERROR", "EXPIRED"):
             with self.subTest(state=state):
+                identity = self.response({"id": "17841403590067206", "username": "testig"})
                 create = self.response({"id": "container-" + state.lower()})
                 status = self.response({"status_code": state})
                 http = MagicMock()
                 http.post = AsyncMock(return_value=create)
-                http.get = AsyncMock(return_value=status)
+                http.get = AsyncMock(side_effect=[identity, status])
 
                 result = self.call_publish(http, max_poll_attempts=2, poll_interval_seconds=0)
 
@@ -421,18 +436,19 @@ class InstagramContainerReadinessTests(unittest.TestCase):
                 self.assertNotIn("/media_publish", http.post.await_args.args[0])
 
     def test_image_publishes_without_status_polling(self):
+        identity = self.response({"id": "17841403590067206", "username": "testig"})
         create = self.response({"id": "image-container"})
         published = self.response({"id": "image-media"})
         permalink = self.response({"permalink": "https://www.instagram.com/p/test/"})
         http = MagicMock()
         http.post = AsyncMock(side_effect=[create, published])
-        http.get = AsyncMock(return_value=permalink)
+        http.get = AsyncMock(side_effect=[identity, permalink])
 
         result = self.call_publish(http, post_type="image")
 
         self.assertEqual(result["status"], "published")
-        self.assertEqual(http.get.await_count, 1)  # permalink lookup only; no container status poll
-        self.assertIn("image-media", http.get.await_args.args[0])
+        self.assertEqual(http.get.await_count, 2)  # identity check + permalink lookup; no container status poll
+        self.assertIn("image-media", http.get.await_args_list[1].args[0])
         self.assertEqual(http.post.await_count, 2)
 
     def test_reel_poll_defaults_are_120_seconds(self):

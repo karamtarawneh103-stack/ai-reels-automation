@@ -259,12 +259,12 @@ class ControlApiTests(unittest.TestCase):
         self.assertNotIn("ciphertext", selected)
 
 
-    def test_connections_hides_unapproved_facebook_and_instagram_accounts(self):
+    def test_connections_returns_all_owner_scoped_meta_accounts_with_valid_ids(self):
         rows = [
-            {"id": "ig-approved", "platform": "instagram", "external_account_id": "17841403590067206"},
-            {"id": "ig-extra", "platform": "instagram", "external_account_id": "17841400000000000"},
-            {"id": "fb-approved", "platform": "facebook", "external_account_id": "1626432154290530"},
-            {"id": "fb-extra", "platform": "facebook", "external_account_id": "1111111111111111"},
+            {"id": "ig-1", "platform": "instagram", "external_account_id": "17841403590067206"},
+            {"id": "ig-2", "platform": "instagram", "external_account_id": "17841400000000000"},
+            {"id": "fb-1", "platform": "facebook", "external_account_id": "1626432154290530"},
+            {"id": "fb-blank", "platform": "facebook", "external_account_id": "  "},
         ]
         query = MagicMock()
         query.select.return_value = query
@@ -284,7 +284,7 @@ class ControlApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
             {row["id"] for row in response.json()["connections"]},
-            {"ig-approved", "fb-approved"},
+            {"ig-1", "ig-2", "fb-1"},
         )
 
     def test_connections_does_not_return_other_users_data(self):
