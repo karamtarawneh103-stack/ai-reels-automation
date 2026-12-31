@@ -323,17 +323,18 @@
     <span class="phase-chip">تزامن كامل مع الخادم والمحلي</span>
   </div>
   <div class="drafts-kpis" role="group" aria-label="إحصاءات المسودات حسب الحالة">
-    <button type="button" class="drafts-kpi-card is-active" data-draft-kpi-status="all"><span>جميع المسودات</span><strong id="draftsCountAll">0</strong></button>
-    <button type="button" class="drafts-kpi-card" data-draft-kpi-status="draft"><span>مسودات قيد الإعداد</span><strong id="draftsCountDraft">0</strong></button>
-    <button type="button" class="drafts-kpi-card" data-draft-kpi-status="scheduled"><span>مجدولة للنشر</span><strong id="draftsCountScheduled">0</strong></button>
-    <button type="button" class="drafts-kpi-card" data-draft-kpi-status="synced"><span>محفوظة على الخادم</span><strong id="draftsCountSynced">0</strong></button>
-    <button type="button" class="drafts-kpi-card" data-draft-kpi-status="local"><span>محلية فقط</span><strong id="draftsCountLocal">0</strong></button>
+    <button type="button" class="drafts-kpi-card is-active" data-draft-kpi-status="all"><span>الكل</span><strong id="draftsCountAll">0</strong></button>
+    <button type="button" class="drafts-kpi-card" data-draft-kpi-status="draft"><span>مسودة</span><strong id="draftsCountDraft">0</strong></button>
+    <button type="button" class="drafts-kpi-card" data-draft-kpi-status="scheduled"><span>مجدول</span><strong id="draftsCountScheduled">0</strong></button>
+    <button type="button" class="drafts-kpi-card" data-draft-kpi-status="pending_approval"><span>بانتظار الموافقة</span><strong id="draftsCountPendingApproval">0</strong></button>
+    <button type="button" class="drafts-kpi-card" data-draft-kpi-status="ready"><span>جاهز</span><strong id="draftsCountReady">0</strong></button>
+    <button type="button" class="drafts-kpi-card" data-draft-kpi-status="local"><span>محلي فقط</span><strong id="draftsCountLocal">0</strong></button>
   </div>
   <div class="card">
     <div class="drafts-toolbar">
       <label><span>بحث فوري في المسودات</span><input id="draftsSearch" type="search" placeholder="ابحث بالعنوان أو نص المنشور…" autocomplete="off"></label>
       <label><span>المنصة</span><select id="draftsPlatformFilter"><option value="all">جميع المنصات</option><option value="facebook">Facebook</option><option value="instagram">Instagram</option><option value="youtube">YouTube</option></select></label>
-      <label><span>الحالة</span><select id="draftsStatusFilter"><option value="all">كل الحالات</option><option value="draft">مسودة غير مجدولة</option><option value="scheduled">مجدولة للنشر</option><option value="synced">محفوظة على الخادم</option><option value="local">محلية فقط</option></select></label>
+      <label><span>الحالة</span><select id="draftsStatusFilter"><option value="all">كل الحالات</option><option value="draft">مسودة</option><option value="scheduled">مجدول</option><option value="pending_approval">بانتظار الموافقة</option><option value="ready">جاهز</option><option value="local">محلي فقط</option></select></label>
       <label><span>الترتيب</span><select id="draftsSort"><option value="updated_desc">آخر تعديل (الأحدث أولاً)</option><option value="updated_asc">آخر تعديل (الأقدم أولاً)</option><option value="created_desc">تاريخ الإنشاء (الأحدث أولاً)</option><option value="created_asc">تاريخ الإنشاء (الأقدم أولاً)</option></select></label>
     </div>
     <div id="draftsError" class="alert" role="alert" hidden></div>
