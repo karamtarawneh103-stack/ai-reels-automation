@@ -63,6 +63,34 @@ select cron.unschedule('ht-studio-scheduler-tick');
 Disabling every schedule (the emergency stop) also stops the wake-ups, because
 nothing is due.
 
+## Keep the service awake in working hours
+
+A free Render web service sleeps after 15 minutes without a request, and the first page
+load after that takes about a minute. `public.send_studio_keep_warm(<url>, <from>, <to>)`
+(migration `20270101000100`) asks `GET /health` when the Amman hour is inside the window
+and does nothing outside it. The default window is 06:00 to 24:00, about 558 of the 750
+free instance hours a month, so the service still sleeps at night. Do not widen it to the
+whole day: 24 hours a day is 744 hours and leaves no margin.
+
+Turn it on (replace the host with the deployment's own):
+
+```sql
+select cron.schedule(
+  'ht-studio-keep-warm',
+  '*/10 * * * *',
+  $$select public.send_studio_keep_warm('https://<web-service-host>/health')$$
+);
+```
+
+Change the hours by scheduling the same job name again with a window, for example 07:00
+to 23:00: `public.send_studio_keep_warm('https://<web-service-host>/health', 7, 23)`.
+
+Turn it off:
+
+```sql
+select cron.unschedule('ht-studio-keep-warm');
+```
+
 ## Read the log
 
 ```sql
