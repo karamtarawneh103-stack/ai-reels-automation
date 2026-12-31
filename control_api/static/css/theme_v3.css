@@ -777,6 +777,612 @@
   }
 }
 
+/* ============================================================================
+ * Auth / Login Screen (#authView) — v3 Studio Visual Redesign (RTL Desktop + Mobile)
+ * ============================================================================ */
+:root[data-ui="v3"] #authView.auth-view {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--v3-space-6);
+  background:
+    radial-gradient(900px 540px at 88% 12%, rgba(216, 169, 86, 0.14), transparent 62%),
+    radial-gradient(760px 520px at 14% 88%, rgba(134, 180, 255, 0.11), transparent 64%),
+    var(--v3-canvas);
+  overflow-y: auto;
+  overflow-x: hidden;
+  font-family: var(--v3-font-ui);
+}
+
+:root[data-ui="v3"] #authView .auth-backdrop {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+:root[data-ui="v3"] #authView .auth-orbit.orbit-one {
+  background: radial-gradient(circle, rgba(216, 169, 86, 0.18), transparent 70%);
+  opacity: 0.6;
+}
+
+:root[data-ui="v3"] #authView .auth-orbit.orbit-two {
+  background: radial-gradient(circle, rgba(134, 180, 255, 0.16), transparent 70%);
+  opacity: 0.5;
+}
+
+:root[data-ui="v3"] #authView .auth-frame {
+  position: relative;
+  z-index: 1;
+  width: min(1100px, 100%);
+  min-height: 620px;
+  height: auto;
+  max-height: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1.06fr) minmax(0, 0.94fr);
+  background: var(--v3-surface);
+  border: 1px solid var(--v3-line);
+  border-radius: 24px;
+  box-shadow: 0 28px 72px rgba(4, 9, 18, 0.62);
+  overflow: hidden;
+}
+
+/* Showcase column — flow layout with zero absolute overlap */
+:root[data-ui="v3"] #authView .auth-showcase {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: stretch;
+  gap: var(--v3-space-5);
+  padding: var(--v3-space-8);
+  background: linear-gradient(160deg, var(--v3-raised) 0%, var(--v3-surface) 100%);
+  border-inline-end: 1px solid var(--v3-line);
+  border-left: 0;
+  border-bottom: 0;
+  height: auto;
+  min-height: 0;
+}
+
+:root[data-ui="v3"] #authView .auth-showcase-top {
+  position: static;
+  inset: auto;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--v3-space-3);
+  flex-wrap: wrap;
+}
+
+:root[data-ui="v3"] #authView .auth-kicker {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--v3-gold);
+  background: rgba(216, 169, 86, 0.12);
+  border: 1px solid rgba(216, 169, 86, 0.28);
+  border-radius: var(--v3-radius-pill);
+  padding: 5px 12px;
+}
+
+:root[data-ui="v3"] #authView .auth-live {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--v3-space-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--v3-text);
+  background: rgba(21, 31, 51, 0.78);
+  border: 1px solid var(--v3-line);
+  border-radius: var(--v3-radius-pill);
+  padding: 5px 12px;
+}
+
+:root[data-ui="v3"] #authView .auth-live i {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--v3-radius-pill);
+  background: var(--v3-success);
+  box-shadow: 0 0 0 4px rgba(95, 207, 164, 0.18);
+}
+
+:root[data-ui="v3"] #authView .auth-slide {
+  position: static;
+  inset: auto;
+  width: 100%;
+  max-width: none;
+  display: none;
+  flex-direction: column;
+  gap: var(--v3-space-3);
+  padding: 0;
+  margin: 0;
+}
+
+:root[data-ui="v3"] #authView .auth-slide.active {
+  display: flex;
+}
+
+:root[data-ui="v3"] #authView .auth-slide-art {
+  position: relative;
+  width: 100%;
+  height: 224px;
+  max-height: 224px;
+  margin: 0 0 var(--v3-space-2);
+  border-radius: var(--v3-radius-panel);
+  overflow: hidden;
+  border: 1px solid rgba(216, 169, 86, 0.24);
+  background: var(--v3-canvas);
+  box-shadow: 0 12px 32px rgba(4, 9, 18, 0.36);
+}
+
+:root[data-ui="v3"] #authView .auth-slide-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+:root[data-ui="v3"] #authView .auth-platform-icon {
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(216, 169, 86, 0.12);
+  border: 1px solid rgba(216, 169, 86, 0.28);
+  color: var(--v3-gold);
+}
+
+:root[data-ui="v3"] #authView .auth-platform-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+:root[data-ui="v3"] #authView .auth-slide-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--v3-gold);
+  margin: 0;
+}
+
+:root[data-ui="v3"] #authView .auth-slide h2 {
+  font-family: var(--v3-font-display);
+  font-size: clamp(28px, 3vw, 36px);
+  line-height: 1.2;
+  color: var(--v3-text);
+  margin: 0;
+}
+
+:root[data-ui="v3"] #authView .auth-slide p {
+  font-size: 14.5px;
+  line-height: 1.7;
+  color: var(--v3-muted);
+  margin: 0;
+  max-width: 44ch;
+}
+
+:root[data-ui="v3"] #authView .auth-slide-controls {
+  position: static;
+  inset: auto;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--v3-space-2);
+}
+
+:root[data-ui="v3"] #authView .auth-slide-controls button[data-auth-go] {
+  width: 10px;
+  height: 10px;
+  padding: 0;
+  border-radius: var(--v3-radius-pill);
+  border: 0;
+  background: var(--v3-line);
+  cursor: pointer;
+  transition: width var(--v3-duration) ease, background-color var(--v3-duration) ease;
+}
+
+:root[data-ui="v3"] #authView .auth-slide-controls button[data-auth-go].active {
+  width: 28px;
+  background: var(--v3-gold);
+}
+
+:root[data-ui="v3"] #authView .auth-slide-controls button.auth-slide-arrow {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  padding: 0;
+  border-radius: var(--v3-radius-pill);
+  border: 1px solid var(--v3-line);
+  background: rgba(13, 21, 36, 0.72);
+  color: var(--v3-text);
+  font-size: 18px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: border-color var(--v3-duration) ease, background-color var(--v3-duration) ease;
+}
+
+:root[data-ui="v3"] #authView .auth-slide-controls button.auth-slide-arrow:hover {
+  border-color: var(--v3-gold);
+  background: var(--v3-raised);
+}
+
+:root[data-ui="v3"] #authView .auth-about {
+  position: static;
+  inset: auto;
+  width: 100%;
+  padding-top: var(--v3-space-4);
+  border-top: 1px solid var(--v3-line);
+  display: flex;
+  flex-direction: column;
+  gap: var(--v3-space-1);
+}
+
+:root[data-ui="v3"] #authView .auth-about span {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--v3-gold);
+}
+
+:root[data-ui="v3"] #authView .auth-about p {
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--v3-muted);
+  margin: 0;
+}
+
+/* Login form column */
+:root[data-ui="v3"] #authView .auth-login-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--v3-space-6);
+  padding: 36px 40px;
+  background: var(--v3-surface);
+}
+
+:root[data-ui="v3"] #authView .auth-brand {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--v3-space-3);
+  margin: 0;
+}
+
+:root[data-ui="v3"] #authView .auth-logo-wrap {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(216, 169, 86, 0.36);
+  background: var(--v3-canvas);
+  flex: 0 0 52px;
+  box-shadow: 0 8px 20px rgba(4, 9, 18, 0.38);
+}
+
+:root[data-ui="v3"] #authView .auth-logo-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 0;
+  display: block;
+}
+
+:root[data-ui="v3"] #authView .auth-logo-blemish-cover {
+  opacity: 0;
+}
+
+:root[data-ui="v3"] #authView .auth-brand strong {
+  display: block;
+  font-family: var(--v3-font-display);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--v3-text);
+  letter-spacing: 0.03em;
+}
+
+:root[data-ui="v3"] #authView .auth-brand span {
+  display: block;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  color: var(--v3-muted);
+}
+
+:root[data-ui="v3"] #authView #login.card.login {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--v3-space-4);
+}
+
+:root[data-ui="v3"] #authView #login.card.login h2 {
+  font-family: var(--v3-font-display);
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--v3-text);
+  text-align: start;
+  margin: 0;
+}
+
+:root[data-ui="v3"] #authView .auth-login-caption {
+  font-size: 14.5px;
+  line-height: 1.65;
+  color: var(--v3-muted);
+  text-align: start;
+  margin: 0;
+}
+
+:root[data-ui="v3"] #authView #login .fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--v3-space-4);
+  margin: var(--v3-space-1) 0 0;
+}
+
+:root[data-ui="v3"] #authView #login .fields label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--v3-space-2);
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--v3-text);
+  margin: 0;
+}
+
+:root[data-ui="v3"] #authView #email,
+:root[data-ui="v3"] #authView #password,
+:root[data-ui="v3"] #authView #newPassword {
+  width: 100%;
+  height: 48px;
+  min-height: 48px;
+  padding: 12px 14px;
+  border-radius: var(--v3-radius-control);
+  border: 1px solid var(--v3-line);
+  background: var(--v3-canvas);
+  color: var(--v3-text);
+  font-family: var(--v3-font-ui);
+  font-size: 15px;
+  line-height: 1.4;
+  text-align: start;
+  transition: border-color var(--v3-duration) ease, box-shadow var(--v3-duration) ease;
+}
+
+:root[data-ui="v3"] #authView #email::placeholder,
+:root[data-ui="v3"] #authView #password::placeholder {
+  color: var(--v3-muted);
+  opacity: 0.72;
+}
+
+:root[data-ui="v3"] #authView #email:hover,
+:root[data-ui="v3"] #authView #password:hover,
+:root[data-ui="v3"] #authView #newPassword:hover {
+  border-color: rgba(216, 169, 86, 0.55);
+}
+
+:root[data-ui="v3"] #authView #email:focus,
+:root[data-ui="v3"] #authView #password:focus,
+:root[data-ui="v3"] #authView #newPassword:focus {
+  border-color: var(--v3-gold);
+  box-shadow: 0 0 0 3px rgba(216, 169, 86, 0.2);
+}
+
+:root[data-ui="v3"] #authView .auth-password-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--v3-space-2);
+  direction: rtl;
+  width: 100%;
+}
+
+:root[data-ui="v3"] #authView .auth-password-wrap #password {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  padding: 12px 14px;
+}
+
+:root[data-ui="v3"] #authView #passwordToggle.auth-password-toggle {
+  position: static;
+  inset: auto;
+  transform: none;
+  flex: 0 0 auto;
+  min-width: 68px;
+  height: 48px;
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: var(--v3-radius-control);
+  border: 1px solid var(--v3-line);
+  background: var(--v3-raised);
+  color: var(--v3-text);
+  font-family: var(--v3-font-ui);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color var(--v3-duration) ease, border-color var(--v3-duration) ease, background-color var(--v3-duration) ease;
+}
+
+:root[data-ui="v3"] #authView #passwordToggle.auth-password-toggle:hover {
+  color: var(--v3-gold);
+  border-color: var(--v3-gold);
+}
+
+:root[data-ui="v3"] #authView .auth-login-options {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--v3-space-3);
+  flex-wrap: wrap;
+  margin: 0;
+  font-size: 13px;
+  color: var(--v3-muted);
+}
+
+:root[data-ui="v3"] #authView .auth-login-options span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--v3-success);
+  background: var(--v3-tint-success);
+  border: 1px solid rgba(95, 207, 164, 0.24);
+  border-radius: var(--v3-radius-pill);
+  padding: 4px 12px;
+}
+
+:root[data-ui="v3"] #authView #loginError.alert:empty {
+  display: none;
+}
+
+:root[data-ui="v3"] #authView #loginError.alert {
+  padding: 10px 14px;
+  border-radius: var(--v3-radius-control);
+  background: var(--v3-tint-danger);
+  border: 1px solid rgba(255, 143, 143, 0.32);
+  color: var(--v3-danger);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+:root[data-ui="v3"] #authView #loginBtn.auth-submit {
+  width: 100%;
+  height: 48px;
+  min-height: 48px;
+  font-size: 15px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--v3-space-2);
+  box-shadow: 0 10px 24px rgba(216, 169, 86, 0.22);
+}
+
+:root[data-ui="v3"] #authView #loginBtn.auth-submit:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 14px 28px rgba(216, 169, 86, 0.3);
+}
+
+:root[data-ui="v3"] #authView .auth-footnote {
+  position: static;
+  inset: auto;
+  width: 100%;
+  padding-top: var(--v3-space-4);
+  border-top: 1px solid var(--v3-line);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  color: var(--v3-muted);
+  text-align: center;
+}
+
+@media (max-width: 900px) {
+  :root[data-ui="v3"] #authView.auth-view {
+    align-items: flex-start;
+    padding: var(--v3-space-4);
+    overflow-y: auto;
+  }
+
+  :root[data-ui="v3"] #authView .auth-frame {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    height: auto;
+    max-height: none;
+    border-radius: 20px;
+    overflow: visible;
+  }
+
+  :root[data-ui="v3"] #authView .auth-login-panel {
+    order: -1;
+    flex: 0 0 auto;
+    padding: var(--v3-space-6) var(--v3-space-5);
+    gap: var(--v3-space-5);
+    border-radius: 20px 20px 0 0;
+  }
+
+  :root[data-ui="v3"] #authView .auth-showcase {
+    flex: 0 0 auto;
+    height: auto;
+    min-height: 0;
+    border-inline-end: 0;
+    border-top: 1px solid var(--v3-line);
+    border-bottom: 0;
+    padding: var(--v3-space-5);
+    gap: var(--v3-space-4);
+    border-radius: 0 0 20px 20px;
+  }
+
+  :root[data-ui="v3"] #authView .auth-slide {
+    position: static;
+    inset: auto;
+    width: 100%;
+    max-width: none;
+  }
+
+  :root[data-ui="v3"] #authView .auth-slide.active {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--v3-space-3);
+  }
+
+  :root[data-ui="v3"] #authView .auth-slide-art {
+    width: 100%;
+    height: 152px;
+    max-height: 152px;
+    margin: 0;
+    border-radius: 14px;
+  }
+
+  :root[data-ui="v3"] #authView .auth-slide-label {
+    display: block;
+    font-size: 10.5px;
+    letter-spacing: 0.1em;
+  }
+
+  :root[data-ui="v3"] #authView .auth-slide h2 {
+    font-size: 24px;
+    margin: 0;
+  }
+
+  :root[data-ui="v3"] #authView .auth-slide p {
+    display: block;
+    font-size: 13.5px;
+    line-height: 1.65;
+  }
+
+  :root[data-ui="v3"] #authView .auth-slide-controls {
+    position: static;
+    inset: auto;
+    margin: 0;
+  }
+
+  :root[data-ui="v3"] #authView .auth-about {
+    display: flex;
+  }
+}
+
 /* Respect reduced motion */
 @media (prefers-reduced-motion: reduce) {
   :root[data-ui="v3"] *,
