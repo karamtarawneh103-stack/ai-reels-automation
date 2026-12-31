@@ -103,7 +103,9 @@
       request.youtube_privacy_status = privacy;
       request.youtube_description = description;
       if (tags.length) request.youtube_tags = tags;
-      lines.push(`YouTube — فيديو ${PRIVACY_LABELS[privacy]} — العنوان «${title || '؟'}» — الوصف ${excerpt(description)}${tags.length ? ` — الكلمات المفتاحية: ${tags.length}` : ''}`);
+      if (youtube.channel_id) request.youtube_channel_id = String(youtube.channel_id);
+      const channelLabel = youtube.channel_name || youtube.channel_id || '';
+      lines.push(`YouTube${channelLabel ? ` (${channelLabel})` : ''} — فيديو ${PRIVACY_LABELS[privacy]} — العنوان «${title || '؟'}» — الوصف ${excerpt(description)}${tags.length ? ` — الكلمات المفتاحية: ${tags.length}` : ''}`);
     }
 
     if (targets.includes('facebook')) {
@@ -362,7 +364,8 @@
 
   function mountPublishPanel() {
     if ($('htLivePublishCard')) return;
-    const anchor = $('studioPreflightResult');
+    const mount = $('studioLivePublishMount');
+    const anchor = mount || $('studioPreflightResult');
     if (!anchor) return;
 
     const card = document.createElement('section');
@@ -381,7 +384,7 @@
       <button type="button" class="ht-live-submit" id="htLivePublishBtn" disabled>نشر الآن</button>
       <div class="ht-live-results" id="htLiveResults" role="status" aria-live="polite"></div>
     `;
-    anchor.insertAdjacentElement('afterend', card);
+    if (mount) mount.appendChild(card); else anchor.insertAdjacentElement('afterend', card);
 
     $('htLivePublishBtn').addEventListener('click', publishNow);
     document.addEventListener('htstudio:composer-change', refresh);
