@@ -108,13 +108,16 @@
 
     if (targets.includes('facebook')) {
       const facebook = variants.facebook || {};
+      const facebookPageId = String(facebook.facebook_page_id || '').trim();
       const type = FB_TYPE_LABELS[facebook.post_type] ? facebook.post_type : 'text';
       const message = String(facebook.message || master).trim();
+      if (!facebookPageId) problems.push('اختر صفحة Facebook المستهدفة قبل النشر.');
       if (type === 'text') {
         if (!message && !facebook.link_url) problems.push('المنشور النصي على Facebook يحتاج نصاً أو رابطاً.');
       } else {
         needs(`Facebook (${FB_TYPE_LABELS[type]})`, type === 'photo' ? 'image' : 'video');
       }
+      if (facebookPageId) request.facebook_page_id = facebookPageId;
       request.facebook_post_type = type;
       request.facebook_message = message;
       let linkNote = '';
@@ -132,6 +135,9 @@
 
     if (targets.includes('instagram')) {
       const instagram = variants.instagram || {};
+      const instagramAccountId = String(instagram.instagram_account_id || '').trim();
+      if (!instagramAccountId) problems.push('اختر حساب Instagram المستهدف قبل النشر.');
+      else request.instagram_account_id = instagramAccountId;
       let caption = String(instagram.caption || master).trim();
       const lower = caption.toLocaleLowerCase();
       const extra = (Array.isArray(instagram.hashtags) ? instagram.hashtags : [])

@@ -25,6 +25,10 @@ from uuid import UUID
 import httpx
 
 from .meta_graph import configured_graph_version
+from .provider_verification import (
+    verify_facebook_page_identity,
+    verify_instagram_account_identity,
+)
 from .token_vault import TokenVault
 from .youtube_auth import YouTubeTokenRefreshError, ensure_fresh_youtube_access_token
 from workers.publishers.youtube_publisher import YouTubePublishError, YouTubePublisher
@@ -36,10 +40,6 @@ ALLOWED_YOUTUBE_PRIVACY = frozenset({"private", "unlisted", "public"})
 ALLOWED_FB_TYPES = frozenset({"text", "photo", "video", "reel"})
 ALLOWED_IG_TYPES = frozenset({"image", "reel", "video"})
 DEFAULT_MEDIA_BUCKET = "studio-media"
-APPROVED_META_ACCOUNT_IDS = {
-    "facebook": "1626432154290530",
-    "instagram": "17841403590067206",
-}
 
 
 
@@ -212,7 +212,13 @@ def _media_bucket() -> str:
     return (os.getenv("HT_STUDIO_MEDIA_BUCKET") or DEFAULT_MEDIA_BUCKET).strip() or DEFAULT_MEDIA_BUCKET
 
 
-def _fetch_connected_account(supabase: Any, owner_id: str, platform: str) -> dict[str, Any]:
+def _fetch_connected_account(
+    supabase: Any,
+    owner_id: str,
+    platform: str,
+    *,
+    expected_account_id: str | None = None,
+) -> dict[str, Any]:
     query = (
         supabase.table("platform_connections")
         .select(
@@ -223,9 +229,52 @@ def _fetch_connected_account(supabase: Any, owner_id: str, platform: str) -> dic
         .eq("platform", platform)
         .eq("connection_status", "connected")
     )
-    approved_id = APPROVED_META_ACCOUNT_IDS.get(platform)
-    if approved_id:
-        query = query.eq("external_account_id", approved_id)
+    if platform in ("facebook", "instagram"):
+        target_id = str(expected_account_id or "").strip()
+        if not target_id:
+            if platform == "facebook":
+                raise LivePublishError(
+                    "facebook_page_id_required",
+                    "يجب تحديد معرّف صفحة Facebook المستهدفة قبل النشر.",
+                    status_code=400,
+                )
+            raise LivePublishError(
+                "instagram_account_id_required",
+                "يجب تحديد معرّف حساب Instagram المستهدف قبل النشر.",
+                status_code=400,
+            )
+        query = query.eq("external_account_id", target_id)
+        resp = query.limit(2).execute()
+        rows = resp.data or []
+        if not rows:
+            if platform == "facebook":
+                raise LivePublishError(
+                    "facebook_page_mismatch",
+                    "صفحة Facebook المختارة غير مربوطة بحساب المالك أو غير مصرح بها.",
+                    status_code=403,
+                )
+            raise LivePublishError(
+                "instagram_account_mismatch",
+                "حساب Instagram المختار غير مربوط بحساب المالك أو غير مصرح به.",
+                status_code=403,
+            )
+        if len(rows) > 1:
+            code = "facebook_page_ambiguous" if platform == "facebook" else "instagram_account_ambiguous"
+            raise LivePublishError(
+                code,
+                f"يوجد أكثر من اتصال مطابق لحساب {platform} المختار؛ أُوقف النشر احترازياً.",
+                status_code=409,
+            )
+        row = dict(rows[0])
+        if str(row.get("external_account_id") or "").strip() != target_id:
+            code = "facebook_page_mismatch" if platform == "facebook" else "instagram_account_mismatch"
+            raise LivePublishError(
+                code,
+                f"معرّف حساب {platform} المحفوظ لا يطابق الحساب المختار؛ أُوقف النشر احترازياً.",
+                status_code=403,
+            )
+        return row
+
     resp = query.limit(1).execute()
     rows = resp.data or []
     if not rows:
@@ -465,6 +514,14 @@ async def _publish_facebook_live(
     if ptype not in ALLOWED_FB_TYPES:
         raise LivePublishError("invalid_facebook_type", "نوع منشور Facebook غير صالح.")
 
+    identity = await verify_facebook_page_identity(access_token, ver, page_id, client=http)
+    if identity.get("status") != "verified" or str(identity.get("external_account_id") or "") != page_id:
+        raise LivePublishError(
+            "facebook_token_identity_mismatch",
+            "تعذّر التحقق من تطابق رمز الوصول مع صفحة Facebook المختارة عبر Meta Graph API؛ أُوقف النشر احترازياً.",
+            status_code=403,
+        )
+
     if ptype == "text":
         endpoint = f"https://graph.facebook.com/{ver}/{page_id}/feed"
         data = {"message": caption, "access_token": access_token}
@@ -606,6 +663,13 @@ async def _publish_instagram_live(
         raise LivePublishError("invalid_instagram_type", "نوع منشور Instagram غير صالح.")
 
     ver = _graph_version()
+    identity = await verify_instagram_account_identity(access_token, ver, ig_user_id, client=http)
+    if identity.get("status") != "verified" or str(identity.get("external_account_id") or "") != ig_user_id:
+        raise LivePublishError(
+            "instagram_token_identity_mismatch",
+            "تعذّر التحقق من تطابق رمز الوصول مع حساب Instagram المختار عبر Meta Graph API؛ أُوقف النشر احترازياً.",
+            status_code=403,
+        )
     create_url = f"https://graph.facebook.com/{ver}/{ig_user_id}/media"
     create_data: dict[str, str] = {"caption": caption, "access_token": access_token}
     if ptype == "image":
@@ -744,6 +808,8 @@ async def execute_live_publish_now(
     facebook_post_type: str = "video",
     instagram_post_type: str = "reel",
     youtube_privacy_status: str = "private",
+    facebook_page_id: str | None = None,
+    instagram_account_id: str | None = None,
     confirm_live: bool = False,
     idempotency_key: str | None = None,
     platform_texts: Mapping[str, str] | None = None,
@@ -775,6 +841,22 @@ async def execute_live_publish_now(
     yt_privacy = str(youtube_privacy_status or "private").strip().lower()
     if yt_privacy not in ALLOWED_YOUTUBE_PRIVACY:
         raise LivePublishError("invalid_youtube_privacy", "خصوصية YouTube يجب أن تكون private أو unlisted أو public.")
+
+    target_facebook_page_id = str(facebook_page_id or "").strip() or None
+    target_instagram_account_id = str(instagram_account_id or "").strip() or None
+
+    if "facebook" in normalized_platforms and not target_facebook_page_id:
+        raise LivePublishError(
+            "facebook_page_id_required",
+            "يجب تحديد معرّف صفحة Facebook المستهدفة قبل النشر.",
+            status_code=400,
+        )
+    if "instagram" in normalized_platforms and not target_instagram_account_id:
+        raise LivePublishError(
+            "instagram_account_id_required",
+            "يجب تحديد معرّف حساب Instagram المستهدف قبل النشر.",
+            status_code=400,
+        )
 
     if any(platform in ("facebook", "instagram") for platform in normalized_platforms):
         # Resolve the Graph API version before reserving the idempotency key or
@@ -817,10 +899,18 @@ async def execute_live_publish_now(
         "texts": {platform: text for platform, text in sorted(texts.items()) if platform in overrides},
         "youtube_tags": tags if "youtube" in normalized_platforms else [],
         "facebook_link_url": link_url or "",
+        "facebook_page_id": target_facebook_page_id or "",
+        "instagram_account_id": target_instagram_account_id or "",
     }
     fingerprint_extra = (
         json.dumps(extra_parts, ensure_ascii=False, sort_keys=True)
-        if extra_parts["texts"] or extra_parts["youtube_tags"] or extra_parts["facebook_link_url"]
+        if (
+            extra_parts["texts"]
+            or extra_parts["youtube_tags"]
+            or extra_parts["facebook_link_url"]
+            or extra_parts["facebook_page_id"]
+            or extra_parts["instagram_account_id"]
+        )
         else ""
     )
 
@@ -882,7 +972,16 @@ async def execute_live_publish_now(
         results: list[dict[str, Any]] = []
         for platform in normalized_platforms:
             try:
-                account = _fetch_connected_account(supabase, owner_id, platform)
+                expected_id = (
+                    target_facebook_page_id
+                    if platform == "facebook"
+                    else target_instagram_account_id
+                    if platform == "instagram"
+                    else None
+                )
+                account = _fetch_connected_account(
+                    supabase, owner_id, platform, expected_account_id=expected_id
+                )
 
                 if platform == "youtube":
                     access_token = await ensure_fresh_youtube_access_token(
