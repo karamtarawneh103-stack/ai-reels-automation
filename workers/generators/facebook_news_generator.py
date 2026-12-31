@@ -1,6 +1,11 @@
 from __future__ import annotations
 
 import html
+from workers.generators.arabic_language_guard import (
+    ArabicLanguageQualityError,
+    build_arabic_language_instruction,
+    validate_arabic_msa_output,
+)
 import json
 import re
 import unicodedata
@@ -635,17 +640,18 @@ def build_facebook_post_schema(count: int = MAX_FACEBOOK_POSTS_PER_RUN) -> dict[
 FACEBOOK_POST_SCHEMA: dict[str, Any] = build_facebook_post_schema(MAX_FACEBOOK_POSTS_PER_RUN)
 
 
-def _facebook_voice_instructions(count: int) -> str:
+def _facebook_voice_instructions(count: int, *, explicit_dialect: str | None = None) -> str:
     styles_list = "، ".join(FACEBOOK_POST_STYLES)
     return (
         f"أنشئ {count} منشورات مستقلة لصفحة Facebook لجمهور الأردن. "
-        "الأسلوب: عامية أردنية بيضاء مفهومة، خفيفة الدم، تعليق بصيغة المتكلم من وجهة نظر صاحب الصفحة على أثر الخبر في الحياة اليومية، مع قفلة طريفة. "
-        "حقل tone قيمته funny أو serious فقط: يكون serious عند الوفيات والكوارث والمرض والشأن الديني والأمني، وعندها اكتب بفصحى مبسطة محترمة بلا مزاح. "
+        f"{build_arabic_language_instruction(explicit_dialect)} "
+        "الأسلوب: عربية فصحى سلسة وواضحة ومناسبة للقراءة المباشرة، بأسلوب قريب من الجمهور في الأردن وتعليق ذكي على أثر الخبر في الحياة اليومية. "
+        "حقل tone قيمته funny أو serious فقط: يكون serious عند الوفيات والكوارث والمرض والشأن الديني والأمني بأسلوب رصين بلا مزاح، وfunny بأسلوب لطيف ومحبب دون الانزلاق إلى اللهجة المصرية. "
         f"الحدود الثابتة الإلزامية: {CONTENT_VOICE_BOUNDARIES} "
         "حقل hook: جملة أولى حتى 8 كلمات تسمّي الترند أو الموضوع. "
         "حقل closing_question: سؤال قصير للمتابعين يوضع أيضاً في آخر نص message. "
         f"حقل style: نوّع بين الأنماط التالية دون تكرار النمط نفسه في التشغيل الواحد: {styles_list}. "
-        "في الأسلوب funny اكتب بلا أي تشكيل نهائياً وبكلمات أردنية شائعة فقط. "
+        "استخدم تشكيلاً متوازناً للكلمات الملتبسة فقط دون مبالغة. "
         "حقل hashtags: خمسة وسوم على الأكثر بلا مسافات وبلا تكرار؛ أولها اسم الموضوع في كلمة إلى ثلاث كلمات بشرطات سفلية، ثم وسم محلي واحد هو الأردن، ثم وسوم الموضوع. كل وسم من كلمة إلى ثلاث كلمات ولا يتجاوز 30 حرفاً، ولا تستعمل عنوان الخبر كاملاً وسماً. "
         "لا تستخدم Google Search أو أي مصدر آخر. "
     )
@@ -799,6 +805,14 @@ def _validate_single_post(
             raise GeminiPermanentError("facebook_source_domain_invalid")
     elif not _is_valid_https_url(source_url):
         raise GeminiPermanentError("facebook_source_domain_invalid")
+
+    try:
+        validate_arabic_msa_output(
+            " ".join([title, hook, message, closing_question]),
+            error_code="facebook_egyptian_dialect_detected",
+        )
+    except ArabicLanguageQualityError as exc:
+        raise GeminiPermanentError(exc.error_code) from exc
 
     if tone == "funny":
         # Colloquial text carries no tashkeel; partial marks from the model read as typos.
