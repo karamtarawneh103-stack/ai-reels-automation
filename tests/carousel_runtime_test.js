@@ -1,94 +1,59 @@
-﻿const assert = require('node:assert/strict');
+const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const vm = require('node:vm');
 
-const source = fs.readFileSync('control_api/static/js/app.js', 'utf8');
-const start = source.indexOf("const authSlides=[...document.querySelectorAll('[data-auth-slide]')");
-const endMarker = 'startAuthSlideTimer();';
-const end = source.indexOf(endMarker, start) + endMarker.length;
-assert.ok(start >= 0 && end > start, 'carousel controller block must exist');
-const carouselSource = source.slice(start, end);
+const html = fs.readFileSync('control_api/dashboard.html', 'utf8');
+const orbitalCss = fs.readFileSync('control_api/static/css/auth_orbital.css', 'utf8');
+const appCss = fs.readFileSync('control_api/static/css/app.css', 'utf8');
+const appJs = fs.readFileSync('control_api/static/js/app.js', 'utf8');
 
-function makeElement(dataset = {}) {
-  const listeners = new Map(), classes = new Set();
-  return {
-    dataset, attributes: {},
-    classList: {
-      add: name => classes.add(name),
-      remove: name => classes.delete(name),
-      contains: name => classes.has(name),
-      toggle: (name, force) => { const next = force === undefined ? !classes.has(name) : !!force; if (next) classes.add(name); else classes.delete(name); return next; },
-    },
-    addEventListener: (name, callback) => listeners.set(name, callback),
-    fire(name, event = {}) { return listeners.get(name)?.({ relatedTarget: null, ...event }); },
-    setAttribute(name, value) { this.attributes[name] = String(value); },
-    contains(node) { return node === this || node?.insideShowcase === true; },
-  };
+// 1. Three orbital platform cards and central hub inside .auth-ring.
+assert.ok(html.includes('<div class="auth-orbital-wrap">'), 'auth-orbital-wrap must exist');
+assert.ok(html.includes('<div class="auth-orbital">'), 'auth-orbital must exist');
+assert.ok(html.includes('<div class="auth-ring">'), 'auth-ring must exist');
+
+for (const [cls, asset, label] of [
+  ['auth-orb-1', '/static/assets/auth-orbit-facebook.webp', 'فيسبوك'],
+  ['auth-orb-2', '/static/assets/auth-orbit-instagram.webp', 'إنستغرام'],
+  ['auth-orb-3', '/static/assets/auth-orbit-youtube.webp', 'يوتيوب'],
+]) {
+  assert.ok(html.includes(`class="auth-orb ${cls}"`), `missing ${cls}`);
+  assert.ok(html.includes(`src="${asset}"`), `missing ${asset}`);
+  assert.ok(html.includes(`<div class="auth-orb-title">${label}</div>`), `missing label ${label}`);
 }
 
-const slides = ['youtube', 'facebook', 'instagram'].map(name => makeElement({ authSlide: name }));
-const dots = ['youtube', 'facebook', 'instagram'].map(name => makeElement({ authGo: name }));
-const prev = makeElement(), next = makeElement(), showcase = makeElement();
-const body = makeElement();
-let reducedListener = null, mutationCallback = null, nextTimerId = 0;
-const timers = new Map(), cleared = [];
-const reducedMotion = { matches: false, addEventListener: (_name, callback) => { reducedListener = callback; } };
-class FakeMutationObserver { constructor(callback) { mutationCallback = callback; } observe() {} }
-const document = {
-  body,
-  querySelectorAll(selector) { return selector === '[data-auth-slide]' ? slides : selector === '[data-auth-go]' ? dots : []; },
-  querySelector(selector) { return ({ '[data-auth-prev]': prev, '[data-auth-next]': next, '.auth-showcase': showcase })[selector] || null; },
-};
-const window = {
-  matchMedia: () => reducedMotion,
-  setInterval(callback, ms) { const id = ++nextTimerId; timers.set(id, { callback, ms }); return id; },
-  clearInterval(id) { cleared.push(id); timers.delete(id); },
-  MutationObserver: FakeMutationObserver,
-};
-const context = vm.createContext({ document, window });
-vm.runInContext(carouselSource, context, { filename: 'auth-carousel.js' });
+const expectedHub =
+  '<div class="auth-hub"><span class="auth-hub-mark">HT</span><span class="auth-hub-name">STUDIO</span></div>';
+assert.ok(html.includes(expectedHub), 'auth-hub must exist inside auth-ring');
+assert.ok(
+  html.includes('<p class="auth-showcase-caption">انشر على فيسبوك وإنستغرام ويوتيوب من مكان واحد</p>'),
+  'auth-showcase-caption must exist',
+);
+assert.ok(
+  html.includes('<strong dir="ltr"><span class="auth-title-sheen">HT STUDIO</span></strong>'),
+  'auth-title-sheen heading must exist',
+);
+assert.ok(html.includes('<span>إبداعنا يبدأ حيث تنتهي الواقعية</span>'), 'Arabic tagline must exist');
 
-function activeIndex() { return slides.findIndex(slide => slide.classList.contains('active')); }
-function timerCount() { return timers.size; }
+// 2. Old slide markup and JS controller are removed.
+assert.ok(!html.includes('data-auth-slide'), 'legacy auth slides must be removed from dashboard.html');
+assert.ok(!html.includes('auth-slide-controls'), 'legacy slide controls must be removed from dashboard.html');
+assert.ok(!appJs.includes('setAuthSlide'), 'legacy setAuthSlide controller must be removed from app.js');
+assert.ok(!appJs.includes('authSlides'), 'legacy authSlides state must be removed from app.js');
+assert.ok(!appCss.includes('.auth-slide'), 'legacy .auth-slide CSS rules must be removed from app.css');
 
-assert.equal(activeIndex(), 0, 'YouTube is the initial slide');
-assert.equal(slides[1].attributes['aria-hidden'], 'true');
-assert.equal(dots[0].attributes['aria-current'], 'true');
-assert.equal(dots[0].attributes['aria-pressed'], 'true');
-assert.equal(timerCount(), 1, 'autoplay starts when motion is allowed');
+// 3. Orbit never pauses on hover and respects prefers-reduced-motion.
+assert.ok(!/animation-play-state\s*:\s*paused/i.test(orbitalCss), 'auth_orbital.css must not pause orbit animation');
+assert.ok(!/animation-play-state\s*:\s*paused/i.test(appCss), 'app.css must not pause orbit animation');
+const reducedMotionRule =
+  '@media (prefers-reduced-motion:reduce){.auth-orbital-wrap,.auth-orb,.auth-title-sheen{animation:none}}';
+assert.ok(orbitalCss.includes(reducedMotionRule), 'prefers-reduced-motion rule must exist in auth_orbital.css');
 
-showcase.fire('mouseenter');
-assert.equal(timerCount(), 0, 'hover pauses autoplay');
-showcase.fire('mouseleave');
-assert.equal(timerCount(), 1, 'leaving hover resumes autoplay');
+// 4. CSP safety: no inline script/style blocks in dashboard.html and no inline style in #authView.
+assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), 'dashboard.html must not contain inline scripts');
+assert.ok(!/<style[\s>]/i.test(html), 'dashboard.html must not contain inline style blocks');
+const authStart = html.indexOf('<section id="authView"');
+const authEnd = html.indexOf('<div class="app-shell">', authStart);
+assert.ok(authStart >= 0 && authEnd > authStart, 'authView section bounds must exist');
+assert.ok(!/\sstyle="/i.test(html.slice(authStart, authEnd)), '#authView must not contain inline style attributes');
 
-showcase.fire('focusin');
-assert.equal(timerCount(), 0, 'keyboard focus pauses autoplay');
-showcase.fire('focusout', { relatedTarget: { insideShowcase: true } });
-assert.equal(timerCount(), 0, 'moving focus inside carousel keeps autoplay paused');
-showcase.fire('focusout', { relatedTarget: null });
-assert.equal(timerCount(), 1, 'leaving carousel focus resumes autoplay');
-
-dots[2].fire('click');
-assert.equal(activeIndex(), 2, 'pagination selects Instagram');
-assert.equal(dots[2].attributes['aria-current'], 'true');
-next.fire('click');
-assert.equal(activeIndex(), 0, 'next arrow wraps to first slide');
-prev.fire('click');
-assert.equal(activeIndex(), 2, 'previous arrow wraps to last slide');
-
-reducedMotion.matches = true;
-reducedListener();
-assert.equal(timerCount(), 0, 'reduced-motion disables autoplay');
-reducedMotion.matches = false;
-reducedListener();
-assert.equal(timerCount(), 1, 'autoplay can resume when reduced-motion is disabled');
-
-body.classList.add('authenticated');
-mutationCallback();
-assert.equal(timerCount(), 0, 'authentication stops the carousel timer');
-body.classList.remove('authenticated');
-mutationCallback();
-assert.equal(timerCount(), 1, 'returning to login restarts the timer');
-
-process.stdout.write('HT_STUDIO_CAROUSEL_RUNTIME_ACCESSIBILITY_TESTS_OK\n');
+process.stdout.write('HT_STUDIO_AUTH_ORBITAL_TESTS_OK\n');
