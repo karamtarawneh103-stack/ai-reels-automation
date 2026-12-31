@@ -53,6 +53,8 @@ class YouTubeVariant(BaseModel):
     privacy_status: Literal["private", "unlisted", "public"] = "private"
     is_short: bool = False
     has_thumbnail: bool = False
+    channel_id: str | None = Field(default=None, max_length=128)
+    channel_name: str | None = Field(default=None, max_length=160)
 
     @field_validator("title", "description")
     @classmethod

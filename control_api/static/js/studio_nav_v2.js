@@ -10,6 +10,7 @@
   const STUDIO_SECTIONS = Object.freeze([
     Object.freeze({ id: "dashboard", label: "الرئيسية", subtitle: "مؤشرات الأداء والتنبيهات" }),
     Object.freeze({ id: "studio", label: "الاستوديو", subtitle: "إنشاء المحتوى والمعاينة" }),
+    Object.freeze({ id: "drafts", label: "المسودات", subtitle: "إدارة المسودات والبحث والتصفية" }),
     Object.freeze({ id: "contentLibrary", label: "مكتبة المحتوى", subtitle: "المنشورات والوسائط" }),
     Object.freeze({ id: "analytics", label: "التحليلات", subtitle: "المحتوى الذي جلب متابعين جدداً" }),
     Object.freeze({ id: "calendar", label: "الجدولة", subtitle: "التقويم والمواعيد القادمة" }),
@@ -46,7 +47,7 @@
   }
 
   const PRIMARY_GROUPS = Object.freeze({
-    dashboard: "dashboard", studio: "studio", contentLibrary: "studio",
+    dashboard: "dashboard", studio: "studio", drafts: "drafts", contentLibrary: "studio",
     analytics: "analytics", calendar: "calendar", queue: "queue", accounts: "queue"
   });
 
