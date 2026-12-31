@@ -72,11 +72,13 @@ class FacebookVariant(BaseModel):
     post_type: Literal["text", "photo", "video", "reel"] = "text"
     link_url: Optional[str] = Field(default=None, max_length=2_048)
     first_comment: Optional[str] = Field(default=None, max_length=20_000)
+    facebook_page_id: Optional[str] = Field(default=None, max_length=128)
 
-    @field_validator("message", "first_comment")
+    @field_validator("message", "first_comment", "facebook_page_id")
     @classmethod
     def trim_text(cls, value: Optional[str]) -> Optional[str]:
-        return value.strip() if value is not None else None
+        cleaned = value.strip() if value is not None else None
+        return cleaned or None
 
     @field_validator("link_url")
     @classmethod
@@ -97,11 +99,13 @@ class InstagramVariant(BaseModel):
     post_type: Literal["feed", "reel", "carousel"] = "feed"
     hashtags: list[str] = Field(default_factory=list, max_length=60)
     has_cover: bool = False
+    instagram_account_id: Optional[str] = Field(default=None, max_length=128)
 
-    @field_validator("caption")
+    @field_validator("caption", "instagram_account_id")
     @classmethod
     def trim_caption(cls, value: Optional[str]) -> Optional[str]:
-        return value.strip() if value is not None else None
+        cleaned = value.strip() if value is not None else None
+        return cleaned or None
 
     @field_validator("hashtags")
     @classmethod

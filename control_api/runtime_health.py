@@ -23,10 +23,6 @@ ACCOUNT_LABELS = {
     "instagram": "Instagram",
 }
 EXPECTED_DISPLAY_NAMES = {"youtube": "HT STUDIO DESIGN"}
-APPROVED_META_IDS = {
-    "facebook": "1626432154290530",
-    "instagram": "17841403590067206",
-}
 
 
 def _parse_datetime(value: object) -> datetime | None:
@@ -284,7 +280,7 @@ def build_account_health(
         platform = str(row.get("platform") or "").lower()
         if platform not in ACCOUNT_LABELS:
             continue
-        if platform in APPROVED_META_IDS and str(row.get("external_account_id") or "") != APPROVED_META_IDS[platform]:
+        if platform in {"facebook", "instagram"} and not str(row.get("external_account_id") or "").strip():
             continue
         current = latest.get(platform)
         if current is None or str(row.get("created_at") or "") > str(current.get("created_at") or ""):
