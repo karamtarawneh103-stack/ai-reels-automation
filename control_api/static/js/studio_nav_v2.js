@@ -1,3 +1,4 @@
+/* global module */
 /* HT STUDIO PR-B — Workspace compatibility and library UX controller.
  * app.js remains the only owner of workspace visibility and hash routing.
  * This module mirrors the real eight workspaces, improves library controls,

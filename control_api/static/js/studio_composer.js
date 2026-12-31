@@ -1,3 +1,4 @@
+/* global HTStudioDrafts, HTStudioPayload, HTStudioPreviews */
 (()=>{'use strict';
 const $=id=>document.getElementById(id);let currentId=null,ownerId=null,accessToken=null,getSessionFn=null,requestEpoch=0,previewPlatform='youtube',previewMode='mobile',capabilities={},currentMediaAssetId=null,currentMediaPreviewUrl=null,lastMasterText='';
 const mirroredFields=[['studioYoutubeDescription',5000],['studioFacebookMessage',20000],['studioInstagramCaption',2200]];

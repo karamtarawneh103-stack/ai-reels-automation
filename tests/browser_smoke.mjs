@@ -9,6 +9,7 @@ const python = process.env.PYTHON || 'python3';
 const expectedWorkspaces = [
   'dashboard',
   'studio',
+  'drafts',
   'contentLibrary',
   'analytics',
   'calendar',
