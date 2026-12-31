@@ -19,7 +19,7 @@ class TestStudioUXV2(unittest.TestCase):
     def test_nav_maps_only_real_workspace_sections_and_legacy_aliases(self) -> None:
         source = NAV_JS.read_text(encoding="utf-8")
         ids = re.findall(r'id:\s*"([A-Za-z][A-Za-z0-9]*)"', source)
-        self.assertEqual(ids, ["dashboard", "studio", "contentLibrary", "analytics", "calendar", "queue", "accounts", "platformInfo"])
+        self.assertEqual(ids, ["dashboard", "studio", "drafts", "contentLibrary", "analytics", "calendar", "queue", "accounts", "platformInfo"])
         self.assertNotIn("ai-setup", source)
         self.assertNotIn("ai-status", source)
         app_source = APP_JS.read_text(encoding="utf-8")
@@ -50,7 +50,7 @@ class TestStudioUXV2(unittest.TestCase):
         self.assertLess(bridge_script, nav_script)
         self.assertIn('id="studioPreviewPopupOpen"', html)
         self.assertIn('id="studioPreviewPopupStatus" role="status" aria-live="polite"', html)
-        self.assertIn("workspaceIds=new Set(['dashboard','studio','contentLibrary','analytics','calendar','queue','accounts','platformInfo'])", app_source)
+        self.assertIn("workspaceIds=new Set(['dashboard','studio','drafts','contentLibrary','analytics','calendar','queue','accounts','platformInfo'])", app_source)
     def test_shared_confirm_fails_closed_and_frontend_has_no_native_dialogs(self) -> None:
         js_dir = ROOT / "control_api" / "static" / "js"
         dialogs = (js_dir / "studio_dialogs.js").read_text(encoding="utf-8")
@@ -137,7 +137,7 @@ const pv = require({str(PREVIEW_JS)!r});
 const bridge = require({str(BRIDGE_JS)!r});
 
 // Navigation hash & sections behavior
-assert.strictEqual(nav.STUDIO_SECTIONS.length, 8);
+assert.strictEqual(nav.STUDIO_SECTIONS.length, 9);
 assert.strictEqual(nav.resolveSectionFromHash('#analytics'), 'analytics');
 assert.strictEqual(nav.resolveSectionFromHash('#section=scheduling'), 'calendar');
 assert.strictEqual(nav.resolveSectionFromHash('#section=unknown-section'), 'dashboard');
