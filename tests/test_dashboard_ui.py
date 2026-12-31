@@ -83,9 +83,9 @@ class DashboardUiTests(unittest.TestCase):
   html=self.client.get('/').text
   self.assertIn('id="openingScreen"',html)
   self.assertIn('class="opening-credit">فريق عمل منصة سهل</div>',html)
-  self.assertIn('© 2026 جميع الحقوق محفوظة.',html)
-  self.assertEqual(html.count('class="logo-char"'),14)
-  self.assertEqual(html.count('class="logo-space"'),2)
+  self.assertIn('© 2027 HT STUDIO. جميع الحقوق محفوظة.',html)
+  self.assertEqual(html.count('class="logo-char"'),28)
+  self.assertEqual(html.count('class="logo-space"'),4)
   self.assertIn('\\u0625\\u0628\\u062f\\u0627\\u0639\\u0646\\u0627'.encode().decode('unicode_escape'),html)
   self.assertIn('id="contact"',html)
   self.assertIn('0798236349',html); self.assertIn('0791304605',html)
@@ -166,7 +166,7 @@ class DashboardUiTests(unittest.TestCase):
   html=self.client.get('/').text
   css=self.client.get('/static/css/app.css').text
   js=self.client.get('/static/js/app.js').text
-  for marker in ('id="authView"','id="authLoginMount"','id="authLogo"','ABOUT HT STUDIO PRODUCT DEVELOPMENT','data-auth-slide="youtube"','data-auth-slide="facebook"','data-auth-slide="instagram"','id="forgotPassword"','id="passwordToggle"','id="logoutBtn"'):
+  for marker in ('id="authView"','id="authLoginMount"','id="authLogo"','class="auth-orbital-wrap"','class="auth-orb auth-orb-1"','class="auth-orb auth-orb-2"','class="auth-orb auth-orb-3"','class="auth-hub"','class="auth-title-sheen"','id="forgotPassword"','id="passwordToggle"','id="logoutBtn"'):
    self.assertIn(marker,html)
   self.assertNotIn('أدخل بريدك وكلمة المرور أول مرة.',html)
   self.assertIn('body:not(.authenticated) .app-shell{display:none!important}',css)
@@ -183,28 +183,29 @@ class DashboardUiTests(unittest.TestCase):
   self.assertIn('asset_id:currentMediaAssetId',composer)
   self.assertIn('source.asset_id',payload)
 
- def test_auth_carousel_uses_local_art_and_mobile_viewport_has_no_scroll(self):
+ def test_auth_orbital_uses_local_webp_art_and_continuous_orbit_rules(self):
   html=self.client.get('/').text
   css=self.client.get('/static/css/app.css').text
-  for platform in ('youtube','facebook','instagram'):
-   self.assertIn(f'/static/assets/auth-{platform}.svg',html)
-   asset=self.client.get(f'/static/assets/auth-{platform}.svg')
+  orbital_css=self.client.get('/static/css/auth_orbital.css').text
+  self.assertIn('/static/css/auth_orbital.css?v=1',html)
+  for platform in ('facebook','instagram','youtube'):
+   self.assertIn(f'/static/assets/auth-orbit-{platform}.webp',html)
+   asset=self.client.get(f'/static/assets/auth-orbit-{platform}.webp')
    self.assertEqual(asset.status_code,200)
-   self.assertIn('image/svg+xml',asset.headers.get('content-type',''))
-  self.assertIn('data-auth-prev',html); self.assertIn('data-auth-next',html)
-  self.assertIn('.auth-slide-art img{display:block;width:100%;height:100%;object-fit:cover}',css)
-  self.assertIn('.auth-frame{height:min(660px,calc(100dvh - 44px))',css)
-  self.assertIn('.auth-view{padding:clamp(10px,2vw,22px)}',css)
-  self.assertIn('.auth-view{padding:10px;overflow:hidden}',css)
-  self.assertIn('.auth-slide-label{display:block;font-size:8px;line-height:1.4;margin:0 0 6px}',css)
-  self.assertIn('.auth-slide h2{display:block;margin:0 0 8px;font-size:clamp(28px,3vw,42px)}',css)
-  self.assertIn('.auth-frame{width:100%;height:calc(100dvh - 20px)',css)
-  self.assertIn('@media(prefers-reduced-motion:reduce)',css)
+   self.assertIn('image/webp',asset.headers.get('content-type',''))
+  self.assertNotIn('data-auth-slide',html)
+  self.assertNotIn('auth-slide-controls',html)
+  self.assertNotIn('.auth-slide',css)
+  self.assertIn('.auth-orbital-wrap',orbital_css)
+  self.assertIn('.auth-hub{',orbital_css)
+  self.assertIn('.auth-title-sheen{',orbital_css)
+  self.assertNotIn('animation-play-state:paused',orbital_css)
+  self.assertNotIn('animation-play-state: paused',orbital_css)
+  self.assertIn('@media (prefers-reduced-motion:reduce)',orbital_css)
   self.assertIn('body:not(.authenticated) .app-shell{display:none!important}',css)
-  self.assertIn('aria-roledescription="عارض شرائح"',html)
-  self.assertIn('aria-hidden="false"',html); self.assertIn('aria-hidden="true"',html)
   js=self.client.get('/static/js/app.js').text
-  self.assertIn('authReducedMotion',js); self.assertIn('mouseenter',js); self.assertIn('focusin',js); self.assertIn("setAttribute('aria-current'",js); self.assertIn('MutationObserver',js)
+  self.assertNotIn('setAuthSlide',js)
+  self.assertNotIn('authSlides',js)
 
  def test_header_sidebar_logout_and_footer_finishing_pass(self):
   html=self.client.get('/').text
