@@ -64,17 +64,18 @@ from .studio_media import (
 
 logger = logging.getLogger(__name__)
 
-FACEBOOK_APPROVED_PAGE_ID = "1626432154290530"
-INSTAGRAM_APPROVED_ACCOUNT_ID = "17841403590067206"
 MAX_CUSTOM_SCHEDULE_SLOTS = 5
 
 
 def _is_approved_meta_account(platform: str, external_account_id: object) -> bool:
+    """Validate that Meta account rows carry a non-empty external account ID.
+
+    Owner scoping is enforced by Supabase queries and publish-time identity checks;
+    accounts are dynamically selectable rather than pinned to hardcoded IDs.
+    """
     account_id = str(external_account_id or "").strip()
-    if platform == "facebook":
-        return account_id == FACEBOOK_APPROVED_PAGE_ID
-    if platform == "instagram":
-        return account_id == INSTAGRAM_APPROVED_ACCOUNT_ID
+    if platform in {"facebook", "instagram"}:
+        return bool(account_id)
     return True
 
 
@@ -1576,6 +1577,8 @@ async def studio_publish_now(
             facebook_post_type=str(payload.get("facebook_post_type") or "video"),
             instagram_post_type=str(payload.get("instagram_post_type") or "reel"),
             youtube_privacy_status=str(payload.get("youtube_privacy_status") or "private"),
+            facebook_page_id=str(payload.get("facebook_page_id") or "").strip() or None,
+            instagram_account_id=str(payload.get("instagram_account_id") or "").strip() or None,
             confirm_live=payload.get("confirm_live") is True,
             idempotency_key=str(payload.get("idempotency_key") or "") or None,
         )
