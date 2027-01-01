@@ -40,7 +40,7 @@ class ClosingBatch2Tests(unittest.TestCase):
             html.index("studio_date.js?v=2"),
             html.index("studio_drafts.js?v=8"),
         )
-        self.assertIn("theme_v3.css?v=4", html)
+        self.assertIn("theme_v3.css?v=5", html)
         self.assertIn("studio_composer.js?v=35", html)
         self.assertIn("drafts_screen.js?v=4", html)
         self.assertIn("studio_workflow.js?v=25", html)

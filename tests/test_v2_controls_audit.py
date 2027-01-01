@@ -170,6 +170,11 @@ class TestV2ControlsAudit(unittest.TestCase):
         const partialText = badge.textContent;
         const partialTone = badge.getAttribute('data-tone');
 
+        statuses.homeInstagramStatus.setAttribute('data-state', 'stale');
+        observerCallback();
+        const staleText = badge.textContent;
+        const staleTone = badge.getAttribute('data-tone');
+
         statuses.homeInstagramStatus.setAttribute('data-state', 'verified');
         observerCallback();
         const fullText = badge.textContent;
@@ -181,6 +186,8 @@ class TestV2ControlsAudit(unittest.TestCase):
           initialTone,
           partialText,
           partialTone,
+          staleText,
+          staleTone,
           fullText,
           fullTone,
           observedIds: observedTargets.map((t) => t.id),
@@ -189,9 +196,11 @@ class TestV2ControlsAudit(unittest.TestCase):
         data = _run_node(script)
         self.assertEqual(data["actionHrefs"], ["#studio", "#calendar", "#analytics"])
         self.assertEqual(data["initialTone"], "info")
-        self.assertEqual(data["partialText"], "2 من 3 منصات متصلة")
+        self.assertEqual(data["partialText"], "2 من 3 منصات مرتبطة")
         self.assertEqual(data["partialTone"], "warning")
-        self.assertEqual(data["fullText"], "3 من 3 منصات متصلة")
+        self.assertEqual(data["staleText"], "3 من 3 منصات مرتبطة")
+        self.assertEqual(data["staleTone"], "success")
+        self.assertEqual(data["fullText"], "3 من 3 منصات مرتبطة")
         self.assertEqual(data["fullTone"], "success")
         self.assertEqual(
             data["observedIds"],
@@ -345,7 +354,7 @@ class TestV2ControlsAudit(unittest.TestCase):
         self.assertFalse(data["hasTabsExport"])
         self.assertEqual(data["childIds"], ["accountsConnectionBadge"])
         self.assertNotIn("button", data["childTags"])
-        self.assertEqual(data["badgeText"], "الحسابات المتصلة: 1 من 3")
+        self.assertEqual(data["badgeText"], "الحسابات المرتبطة: 1 من 3")
         self.assertIsNone(data["accountsTabAttr"])
 
         css = (CSS_DIR / "accounts_screen_v2.css").read_text(encoding="utf-8")
