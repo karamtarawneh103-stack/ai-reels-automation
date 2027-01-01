@@ -398,7 +398,7 @@ class AnalyticsScreenTests(unittest.TestCase):
         self.assertIn('<div id="analyticsBody" aria-live="polite">', self.html)
         self.assertIn('href="/static/css/analytics.css?v=1"', self.html)
         self.assertIn('src="/static/js/app.js?v=37"', self.html)
-        self.assertLess(self.html.index("app.js?v=37"), self.html.index('src="/static/js/studio_analytics.js?v=3"'))
+        self.assertLess(self.html.index("app.js?v=37"), self.html.index('src="/static/js/studio_analytics.js?v=4"'))
         self.assertIn("'contentLibrary','analytics','calendar'", self.app)
         self.assertIn("analytics:'التحليلات'", self.app)
         self.assertEqual(sorted(str(days) for days in ga.ALLOWED_DAYS), sorted(["7", "28", "90"]))
