@@ -38,10 +38,10 @@ class ClosingBatch2Tests(unittest.TestCase):
         self.assertIn('<script src="/static/js/studio_date.js?v=2"></script>', html)
         self.assertLess(
             html.index("studio_date.js?v=2"),
-            html.index("studio_drafts.js?v=8"),
+            html.index("studio_drafts.js?v=9"),
         )
         self.assertIn("theme_v3.css?v=5", html)
-        self.assertIn("studio_composer.js?v=35", html)
+        self.assertIn("studio_composer.js?v=36", html)
         self.assertIn("drafts_screen.js?v=4", html)
         self.assertIn("studio_workflow.js?v=25", html)
         self.assertIn("studio_analytics.js?v=4", html)
@@ -421,6 +421,156 @@ vm.runInNewContext(fs.readFileSync({json.dumps(str(DRAFTS_SCREEN_JS))}, 'utf8'),
     def test_runtime_health_uses_studio_date(self):
         src = RUNTIME_HEALTH_JS.read_text(encoding="utf-8")
         self.assertIn("window.HTStudioDate.format(value)", src)
+
+
+
+    def test_preflight_uses_server_fingerprint_and_sanitize_draft_normalizes_scheduled_for(self):
+        drafts_js = ROOT / "control_api" / "static" / "js" / "studio_drafts.js"
+        payload_js = ROOT / "control_api" / "static" / "js" / "studio_payload.js"
+        script = f"""
+const fs = require('fs');
+const vm = require('vm');
+
+// 1. Verify sanitizeDraft normalizes scheduled_for (00Z -> 00.000Z, invalid -> null)
+const store = new Map();
+const draftsCtx = {{
+  window: {{ crypto: {{ randomUUID: () => '00000000-0000-4000-8000-000000000099' }} }},
+  crypto: {{ randomUUID: () => '00000000-0000-4000-8000-000000000099' }},
+  localStorage: {{
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, v),
+  }},
+  URL, Date, Math, Set, JSON, Error, Number,
+}};
+vm.runInNewContext(fs.readFileSync({json.dumps(str(drafts_js))}, 'utf8'), draftsCtx);
+const D = draftsCtx.window.HTStudioDrafts;
+D.setOwner('owner-1');
+const basePayload = (scheduled_for) => ({{
+  master_text: 'خبر تجريبي',
+  target_platforms: ['facebook'],
+  scheduled_for,
+  media: {{
+    media_type: 'none',
+    asset_id: null,
+    mime_type: null,
+    size_mb: null,
+    duration_sec: null,
+    aspect_ratio: null,
+    has_public_url: false,
+    item_count: null,
+  }},
+  variants: {{
+    facebook: {{ message: 'خبر تجريبي', post_type: 'text', link_url: null, first_comment: null }},
+  }},
+}});
+const synced = D.markSynced({{
+  id: 'draft-1',
+  title: 'Test',
+  asset_url: null,
+  created_at: '2027-01-01T08:00:00Z',
+  updated_at: '2027-01-01T08:00:00Z',
+  payload_fingerprint: 'fp-abc',
+  payload: basePayload('2027-01-01T09:50:00Z'),
+}});
+const invalidDateSynced = D.markSynced({{
+  id: 'draft-2',
+  title: 'Invalid Date',
+  asset_url: null,
+  created_at: '2027-01-01T08:00:00Z',
+  updated_at: '2027-01-01T08:00:00Z',
+  payload_fingerprint: 'fp-invalid',
+  payload: basePayload('not-a-valid-date'),
+}});
+
+// 2. Verify preflight() in studio_composer.js compares server payload_fingerprint when both exist
+const composerSrc = fs.readFileSync({json.dumps(str(STUDIO_COMPOSER_JS))}, 'utf8');
+const pfStart = composerSrc.indexOf('async function preflight()');
+const pfEnd = composerSrc.indexOf('function renderPreflight(', pfStart);
+if (pfStart < 0 || pfEnd <= pfStart) throw new Error('preflight function not found');
+
+const payloadCtx = {{ window: {{}}, JSON }};
+vm.runInNewContext(fs.readFileSync({json.dumps(str(payload_js))}, 'utf8'), payloadCtx);
+
+async function runPreflightCase({{ savedScheduledFor, currentScheduledFor, savedFp, serverFp }}) {{
+  const notes = [];
+  let recorded = 0;
+  const resultHost = {{ textContent: '', appendChild: (n) => notes.push(n.textContent) }};
+  const pfBtn = {{ disabled: false }};
+  const ctx = {{
+    ownerId: 'owner-1',
+    requestEpoch: 1,
+    currentId: 'draft-1',
+    $: (id) => (id === 'studioPreflight' ? pfBtn : resultHost),
+    build: () => ({{ asset_url: '', payload: basePayload(currentScheduledFor) }}),
+    HTStudioPayload: payloadCtx.window.HTStudioPayload,
+    HTStudioDrafts: {{
+      list: () => [{{
+        id: 'draft-1',
+        asset_url: '',
+        updated_at: '2027-01-01T08:00:00Z',
+        payload_fingerprint: savedFp,
+        payload: basePayload(savedScheduledFor),
+      }}],
+    }},
+    currentAccessToken: async () => 'tok',
+    fetch: async () => ({{
+      ok: true,
+      json: async () => ({{ overall_status: 'ready_for_dry_run', payload_fingerprint: serverFp }}),
+    }}),
+    apiFailureMessage: () => 'err',
+    renderPreflight: () => {{}},
+    updatePreflightAvailability: () => {{}},
+    document: {{ createElement: () => ({{ className: '', textContent: '' }}) }},
+    window: {{ HTStudioWorkflow: {{ recordPreflight: () => {{ recorded += 1; return true; }} }} }},
+    JSON, TypeError, Error,
+  }};
+  vm.runInNewContext(composerSrc.slice(pfStart, pfEnd), ctx);
+  const res = await ctx.preflight();
+  return {{ ready: res.ready, recorded, notesCount: notes.length }};
+}}
+
+(async () => {{
+  const matchFp = await runPreflightCase({{
+    savedScheduledFor: '2027-01-01T09:50:00Z',
+    currentScheduledFor: '2027-01-01T09:50:00.000Z',
+    savedFp: 'fp-same',
+    serverFp: 'fp-same',
+  }});
+  const mismatchFp = await runPreflightCase({{
+    savedScheduledFor: '2027-01-01T09:50:00Z',
+    currentScheduledFor: '2027-01-01T09:50:00.000Z',
+    savedFp: 'fp-saved',
+    serverFp: 'fp-different',
+  }});
+  const localFallbackMatch = await runPreflightCase({{
+    savedScheduledFor: '2027-01-01T09:50:00.000Z',
+    currentScheduledFor: '2027-01-01T09:50:00.000Z',
+    savedFp: null,
+    serverFp: 'fp-server',
+  }});
+  const localFallbackMismatch = await runPreflightCase({{
+    savedScheduledFor: '2027-01-01T09:50:00Z',
+    currentScheduledFor: '2027-01-01T09:50:00.000Z',
+    savedFp: null,
+    serverFp: 'fp-server',
+  }});
+  console.log(JSON.stringify({{
+    syncedScheduledFor: synced.payload.scheduled_for,
+    invalidDateScheduledFor: invalidDateSynced.payload.scheduled_for,
+    matchFp,
+    mismatchFp,
+    localFallbackMatch,
+    localFallbackMismatch,
+  }}));
+}})();
+"""
+        out = run_node(script)
+        self.assertEqual(out["syncedScheduledFor"], "2027-01-01T09:50:00.000Z")
+        self.assertIsNone(out["invalidDateScheduledFor"])
+        self.assertEqual(out["matchFp"], {"ready": True, "recorded": 1, "notesCount": 0})
+        self.assertEqual(out["mismatchFp"], {"ready": False, "recorded": 0, "notesCount": 1})
+        self.assertEqual(out["localFallbackMatch"], {"ready": True, "recorded": 1, "notesCount": 0})
+        self.assertEqual(out["localFallbackMismatch"], {"ready": False, "recorded": 0, "notesCount": 1})
 
 
 if __name__ == "__main__":
