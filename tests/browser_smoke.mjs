@@ -270,11 +270,9 @@ async function testDraftDeleteFlows(browser, errors) {
   try {
     await page.goto(`${baseUrl}/#drafts`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => document.body.dataset.authState === 'authenticated', null, { timeout: 15_000 });
-    await page.waitForFunction(
-      () => document.querySelectorAll('#draftsGrid .draft-card').length === 3,
-      null,
-      { timeout: 10_000 },
-    );
+    await page.waitForFunction(() => document.querySelectorAll('#draftsGrid .draft-card').length === 3, null, {
+      timeout: 10_000,
+    });
 
     async function deleteDraftFromList(title) {
       await page.locator(`#draftsGrid button[aria-label="حذف المسودة ${title}"]`).click();
@@ -289,9 +287,7 @@ async function testDraftDeleteFlows(browser, errors) {
       () => {
         const list = document.getElementById('draftsGrid');
         return (
-          list &&
-          list.querySelectorAll('.draft-card').length === 2 &&
-          !list.textContent.includes('مسودة للحذف العادي')
+          list && list.querySelectorAll('.draft-card').length === 2 && !list.textContent.includes('مسودة للحذف العادي')
         );
       },
       null,
