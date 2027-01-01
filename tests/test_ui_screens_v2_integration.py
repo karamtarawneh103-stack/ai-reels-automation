@@ -58,7 +58,7 @@ class TestUiScreensV2Integration(unittest.TestCase):
 
     def test_dashboard_static_ui_v2_script_tags_and_order(self) -> None:
         html = DASHBOARD_HTML.read_text(encoding="utf-8")
-        prev_pos = html.index('/static/js/studio_analytics.js?v=2')
+        prev_pos = html.index('/static/js/studio_analytics.js?v=3')
 
         for name in UI_V2_JS:
             tag = f'<script src="/static/js/{name}?v=1"></script>'
