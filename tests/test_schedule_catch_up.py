@@ -220,5 +220,216 @@ class CatchUpMigrationTests(unittest.TestCase):
         self.assertEqual(lowered.count("grant "), 1)
 
 
+class GenerationSameDayCatchUpTests(unittest.TestCase):
+    def setUp(self):
+        env = patch.dict(
+            os.environ,
+            {"HT_STUDIO_ALLOWED_USER_IDS": OWNER, "HT_STUDIO_CATCH_UP_MINUTES": ""},
+            clear=False,
+        )
+        env.start()
+        self.addCleanup(env.stop)
+
+    def _gen_row(self, target="facebook_news_generate", times=("07:00",), **fields):
+        return row(
+            target=target,
+            times=times,
+            execution_mode="dry_run",
+            approval_mode="manual",
+            **fields,
+        )
+
+    def test_generation_targets_follow_same_amman_day_boundaries(self):
+        for target in ("facebook_news_generate", "instagram_reels_generate"):
+            sched = self._gen_row(
+                target=target,
+                times=("07:00",),
+                next_run_at="2026-12-31T04:00:00+00:00",
+                last_run_at=None,
+            )
+            # 06:59 before 07:00 -> not due
+            self.assertEqual(due([sched], datetime(2026, 12, 31, 6, 59, tzinfo=AMMAN)), [])
+            # 13:41 (> 6 hours after 07:00, same Amman day) -> due
+            self.assertEqual(due([sched], datetime(2026, 12, 31, 13, 41, tzinfo=AMMAN)), ["07:00"])
+            # 23:50 (late same Amman day) -> due
+            self.assertEqual(due([sched], datetime(2026, 12, 31, 23, 50, tzinfo=AMMAN)), ["07:00"])
+            # 00:10 next day -> not due for yesterday's slot
+            self.assertEqual(due([sched], datetime(2027, 1, 1, 0, 10, tzinfo=AMMAN)), [])
+
+    def test_publish_targets_stay_capped_at_six_hours_even_when_sharing_slot_with_generation(self):
+        class Repo:
+            def __init__(self, rows):
+                self.rows = rows
+
+            def list_schedules(self, _owner):
+                return self.rows
+
+        gen = self._gen_row(
+            target="facebook_news_generate",
+            times=("07:00",),
+            next_run_at="2026-12-31T04:00:00+00:00",
+        )
+        pub = row(
+            target="facebook_news_publish",
+            times=("07:00",),
+            next_run_at="2026-12-31T04:00:00+00:00",
+        )
+        # At 13:00 (exactly 6 hours late), both are due.
+        at_six_hours = check_due_gate(
+            Repo([gen, pub]),
+            OWNER,
+            allowed_owner_ids=(OWNER,),
+            now=datetime(2026, 12, 31, 13, 0, tzinfo=AMMAN),
+            execution_mode="scheduled",
+        )
+        self.assertTrue(at_six_hours["needs_run"])
+        self.assertEqual(
+            set(at_six_hours["due_targets"]),
+            {"facebook_news_generate", "facebook_news_publish"},
+        )
+
+        # At 13:41 (6h41m late), only generation remains due; publish is dropped.
+        at_1341 = check_due_gate(
+            Repo([gen, pub]),
+            OWNER,
+            allowed_owner_ids=(OWNER,),
+            now=datetime(2026, 12, 31, 13, 41, tzinfo=AMMAN),
+            execution_mode="scheduled",
+        )
+        self.assertTrue(at_1341["needs_run"])
+        self.assertEqual(at_1341["due_slots"], ["07:00"])
+        self.assertEqual(at_1341["due_targets"], ["facebook_news_generate"])
+
+    def test_generation_runs_at_1341_and_never_duplicates_on_later_same_day_runs(self):
+        repo = InMemoryStudioRepository()
+        slot_dt = datetime(2026, 12, 31, 7, 0, tzinfo=AMMAN)
+        at_1341 = datetime(2026, 12, 31, 13, 41, tzinfo=AMMAN)
+        repo._now = lambda: at_1341.astimezone(timezone.utc)
+        repo.save_schedule({
+            "p_owner_user_id": OWNER,
+            "p_target_key": "facebook_news_generate",
+            "p_enabled": True,
+            "p_execution_mode": "dry_run",
+            "p_approval_mode": "manual",
+            "p_require_approval": True,
+            "p_timezone": "Asia/Amman",
+            "p_schedule_slots": [{"local_time": "07:00", "weekdays": EVERY_DAY}],
+            "p_next_run_at": slot_dt.astimezone(timezone.utc).isoformat(),
+        })
+
+        calls = []
+
+        def fake_handlers(_repository, _owner_id, _due_targets):
+            return {
+                "facebook_news_generate": lambda job: (
+                    calls.append(job["id"]) or {"status": "dry_run_completed"}
+                )
+            }
+
+        def run_cli(now_dt, *args):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = main(
+                    [*args, "--mode", "dry_run", "--target-key", "facebook_news_generate"],
+                    repository_factory=lambda: repo,
+                    handlers_factory=fake_handlers,
+                    now=now_dt,
+                )
+            return code, json.loads(buf.getvalue())
+
+        code, result = run_cli(at_1341, "--run")
+        self.assertEqual((code, result["status"]), (0, "completed"))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(repo._jobs), 1)
+
+        # Later runs on the same day (15:39 and 23:50) must not regenerate the 07:00 slot.
+        for later in (
+            datetime(2026, 12, 31, 15, 39, tzinfo=AMMAN),
+            datetime(2026, 12, 31, 23, 50, tzinfo=AMMAN),
+        ):
+            repo._now = lambda dt=later: dt.astimezone(timezone.utc)
+            with patch.object(repo, "enqueue_scheduled_job", side_effect=AssertionError("generated twice")):
+                code, gate = run_cli(later, "--check-gate")
+                self.assertEqual(code, 0)
+                self.assertFalse(gate["needs_run"])
+                code, run_res = run_cli(later, "--run")
+                self.assertEqual(code, 0)
+                self.assertEqual(run_res["status"], "no_op")
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(repo._jobs), 1)
+
+    def test_in_memory_enqueue_allows_generation_until_amman_midnight_and_rejects_next_day(self):
+        repo = InMemoryStudioRepository()
+        schedule = repo.save_schedule({
+            "p_owner_user_id": OWNER,
+            "p_target_key": "instagram_reels_generate",
+            "p_enabled": True,
+            "p_execution_mode": "dry_run",
+            "p_approval_mode": "manual",
+            "p_require_approval": True,
+            "p_timezone": "Asia/Amman",
+            "p_schedule_slots": [{"local_time": "07:00", "weekdays": EVERY_DAY}],
+        })
+        day = datetime(2026, 12, 31, tzinfo=AMMAN).date()
+        slot = datetime(2026, 12, 31, 7, 0, tzinfo=AMMAN)
+
+        def status_at(moment):
+            repo._now = lambda: moment.astimezone(timezone.utc)
+            return repo.enqueue_scheduled_job(schedule["id"], day, "07:00", slot)["status"]
+
+        self.assertEqual(status_at(slot - timedelta(minutes=25, seconds=1)), "outside_dispatch_window")
+        self.assertEqual(status_at(datetime(2027, 1, 1, 0, 0, 0, tzinfo=AMMAN)), "outside_dispatch_window")
+        self.assertEqual(status_at(datetime(2027, 1, 1, 0, 10, 0, tzinfo=AMMAN)), "outside_dispatch_window")
+        self.assertEqual(status_at(datetime(2026, 12, 31, 13, 41, tzinfo=AMMAN)), "queued")
+        # Calling again at 23:50 on the same day is idempotent (1 job total).
+        self.assertEqual(status_at(datetime(2026, 12, 31, 23, 50, tzinfo=AMMAN)), "existing")
+        self.assertEqual(len(repo._jobs), 1)
+
+    def test_generation_day_catch_up_migration_changes_only_the_window(self):
+        def function_text(name):
+            sql = (MIGRATIONS / name).read_text(encoding="utf-8")
+            start = sql.index("create or replace function public.enqueue_scheduled_studio_job(")
+            return sql, sql[start:sql.index("$function$;", start)]
+
+        _prev_sql, previous = function_text("20261223000100_studio_schedule_catch_up.sql")
+        new_sql, current = function_text("20270101000400_studio_generation_day_catch_up.sql")
+
+        old_check = (
+            "    -- Up to 25 minutes early (scheduler jitter) and up to 6 hours late (catch-up).\n"
+            "    if pg_catalog.date_part('epoch', pg_catalog.now() - v_expected) < -1500\n"
+            "       or pg_catalog.date_part('epoch', pg_catalog.now() - v_expected) > 21600 then\n"
+            "        return pg_catalog.jsonb_build_object('status', 'outside_dispatch_window');\n"
+            "    end if;\n"
+        )
+        new_check = (
+            "    -- Up to 25 minutes early (scheduler jitter). Generation targets remain eligible\n"
+            "    -- through the end of the same Asia/Amman local day; publish targets stay capped at 6 hours.\n"
+            "    if pg_catalog.date_part('epoch', pg_catalog.now() - v_expected) < -1500 then\n"
+            "        return pg_catalog.jsonb_build_object('status', 'outside_dispatch_window');\n"
+            "    end if;\n"
+            "    if v_schedule.target_key in ('facebook_news_generate', 'instagram_reels_generate') then\n"
+            "        if pg_catalog.now() >= ((p_run_date + 1)::timestamp at time zone 'Asia/Amman') then\n"
+            "            return pg_catalog.jsonb_build_object('status', 'outside_dispatch_window');\n"
+            "        end if;\n"
+            "    elsif pg_catalog.date_part('epoch', pg_catalog.now() - v_expected) > 21600 then\n"
+            "        return pg_catalog.jsonb_build_object('status', 'outside_dispatch_window');\n"
+            "    end if;\n"
+        )
+        self.assertEqual(previous.count(old_check), 1)
+        self.assertEqual(current, previous.replace(old_check, new_check))
+
+        lowered = new_sql.lower()
+        self.assertTrue(lowered.lstrip().startswith("--"))
+        self.assertIn("\nbegin;\n", lowered)
+        self.assertTrue(lowered.rstrip().endswith("commit;"))
+        self.assertEqual(lowered.count("create or replace function"), 1)
+        self.assertNotRegex(lowered, r"\b(drop|truncate|delete\s+from|alter\s+table|create\s+table)\b")
+        signature = "public.enqueue_scheduled_studio_job(uuid, date, text, timestamptz)"
+        self.assertIn(f"alter function {signature} owner to postgres;", lowered)
+        self.assertIn(f"revoke all on function {signature} from public, anon, authenticated;", lowered)
+        self.assertIn(f"grant execute on function {signature} to service_role;", lowered)
+        self.assertEqual(lowered.count("grant "), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
