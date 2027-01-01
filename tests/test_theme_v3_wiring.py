@@ -18,7 +18,7 @@ class ThemeV3WiringTests(unittest.TestCase):
         head = DASHBOARD.split("</head>", 1)[0]
         last_screen = head.index("/static/css/accounts_screen_v2.css?v=1")
         fonts = head.index('<link rel="stylesheet" href="/static/css/fonts.css?v=1">')
-        theme_tag = '<link rel="stylesheet" href="/static/css/theme_v3.css?v=2">'
+        theme_tag = '<link rel="stylesheet" href="/static/css/theme_v3.css?v=3">'
         theme = head.index(theme_tag)
         orbital_tag = '<link rel="stylesheet" href="/static/css/auth_orbital.css?v=1">'
         orbital = head.index(orbital_tag)
@@ -51,6 +51,20 @@ class ThemeV3WiringTests(unittest.TestCase):
             self.assertTrue(any(covers(b, 0x0041) for b in blocks), f"{family}: Latin capital A")
             self.assertTrue(all("font-display: swap" in b for b in blocks), family)
 
+
+    def test_account_lights_in_header_and_updated_in_load_connections(self) -> None:
+        header = DASHBOARD.split('<header class="top">', 1)[1].split("</header>", 1)[0]
+        self.assertIn('<div id="accountLights" class="account-lights" aria-label="حالة الحسابات المرتبطة">', header)
+        for platform, label in (("youtube", "YouTube"), ("facebook", "Facebook"), ("instagram", "Instagram")):
+            self.assertIn(
+                f'<span class="account-light" data-platform="{platform}" data-state="missing">{label} · غير مرتبط</span>',
+                header,
+            )
+        app_js = (STATIC / "js" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("function renderAccountLights(latestByPlatform){", app_js)
+        self.assertIn("renderAccountLights(latestByPlatform);", app_js)
+        self.assertIn("el.dataset.state=state==='verified'?'connected':state==='disconnected'?'missing':'attention';", app_js)
+        self.assertIn("accountLightLabels={verified:'متصل'", app_js)
 
 if __name__ == "__main__":
     unittest.main()
