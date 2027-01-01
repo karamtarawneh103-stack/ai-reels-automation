@@ -43,6 +43,7 @@ def load_youtube_credential(
     repository: Any,
     owner_user_id: str,
     *,
+    expected_channel_id: str | None = None,
     allowed_owner_ids: Sequence[str] | None = None,
     vault: TokenVault | None = None,
     now: datetime | None = None,
@@ -54,18 +55,28 @@ def load_youtube_credential(
         raise YouTubeCredentialError("invalid_owner_id") from None
     if not allowed or owner not in allowed:
         raise YouTubeCredentialError("owner_not_allowed")
+    target_channel_id = str(expected_channel_id or "").strip()
+    if not target_channel_id:
+        raise YouTubeCredentialError("youtube_channel_id_required")
     try:
         rows = repository.get_youtube_credentials(owner)
     except Exception:
         raise YouTubeCredentialError("credential_repository_error", retryable=True) from None
-    if not isinstance(rows, list) or len(rows) != 1:
+    if not isinstance(rows, list) or not rows:
         raise YouTubeCredentialError("youtube_connection_unavailable")
-    row = rows[0]
-    if not isinstance(row, dict) or row.get("connection_status") != "connected":
-        raise YouTubeCredentialError("youtube_connection_unavailable")
+    matched = [
+        item for item in rows
+        if isinstance(item, dict)
+        and item.get("connection_status") == "connected"
+        and str(item.get("external_account_id") or "").strip() == target_channel_id
+    ]
+    if not matched:
+        raise YouTubeCredentialError("youtube_channel_mismatch")
+    row = matched[0]
     account_id = str(row.get("external_account_id") or "").strip()
     if not account_id or not row.get("id"):
         raise YouTubeCredentialError("youtube_connection_invalid")
+    account_name = str(row.get("account_name") or account_id).strip()
     scopes = row.get("granted_scopes")
     if not isinstance(scopes, (list, tuple, set)) or YOUTUBE_UPLOAD_SCOPE not in scopes:
         raise YouTubeCredentialError("youtube_upload_scope_missing")
@@ -105,6 +116,6 @@ def load_youtube_credential(
 
     return YouTubeCredential(
         external_account_id=account_id,
-        account_name=str(row.get("account_name") or account_id),
+        account_name=account_name,
         access_token=access_token,
     )

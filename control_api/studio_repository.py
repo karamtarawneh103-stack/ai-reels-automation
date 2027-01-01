@@ -627,7 +627,7 @@ class SupabaseStudioRepository:
             .eq("owner_user_id", owner_user_id)
             .eq("platform", "youtube")
             .eq("connection_status", "connected")
-            .limit(2)
+            .limit(50)
             .execute()
         )
         return [row for row in (getattr(result, "data", None) or []) if isinstance(row, dict)]

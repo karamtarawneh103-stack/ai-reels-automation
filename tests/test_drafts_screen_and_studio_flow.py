@@ -75,7 +75,7 @@ class TestDraftsScreenAndStudioFlow(unittest.TestCase):
             self.assertIn(step_id, self.html)
 
         for elem_id in (
-            'id="studioYoutubeChannelId"',
+            'id="studioYoutubeChannel"',
             'id="studioTitleNotNeededNote"',
             'id="studioYoutubeTitleFieldWrap"',
             'id="studioMsaStatus"',
@@ -308,7 +308,7 @@ const domIds = [
 ];
 const elements = {};
 domIds.forEach((id) => { elements[id] = makeEl(id); });
-elements.studioYoutubeChannelId = makeEl('studioYoutubeChannelId', 'select');
+elements.studioYoutubeChannel = makeEl('studioYoutubeChannel', 'select');
 elements.studioFacebookAccountId = makeEl('studioFacebookAccountId', 'select');
 elements.studioInstagramAccountId = makeEl('studioInstagramAccountId', 'select');
 

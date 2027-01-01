@@ -479,7 +479,7 @@
     state.capabilities = platforms;
 
     // YouTube multi-channel support using real channel_id / external_id
-    const ytSelect = $('studioYoutubeChannelId');
+    const ytSelect = $('studioYoutubeChannel');
     if (ytSelect) {
       const prev = ytSelect.value || ytSelect.dataset.pendingChannelId || '';
       const ytInfo = platforms.youtube || {};
@@ -639,7 +639,7 @@
       $('studioInstagramCaption')?.value.trim() ||
       $('studioYoutubeDescription')?.value.trim()
     );
-    const ytChannelOk = !hasYt || !($('studioYoutubeChannelId')?.options.length > 1) || !!$('studioYoutubeChannelId')?.value;
+    const ytChannelOk = !hasYt || !($('studioYoutubeChannel')?.options.length > 1) || !!$('studioYoutubeChannel')?.value;
 
     const doneMap = {
       1: targets.length > 0 && ytChannelOk,
@@ -682,7 +682,7 @@
     });
 
     if (hasYt) {
-      const chSel = $('studioYoutubeChannelId');
+      const chSel = $('studioYoutubeChannel');
       const chVal = chSel?.value || '';
       const chText = chSel?.selectedOptions?.[0]?.textContent || '';
       items.push({
@@ -898,7 +898,7 @@
       if ($('studioMediaValidation')) $('studioMediaValidation').hidden = true;
       syncStudioAdaptiveUI();
     });
-    $('studioYoutubeChannelId')?.addEventListener('change', () => {
+    $('studioYoutubeChannel')?.addEventListener('change', () => {
       document.dispatchEvent(new CustomEvent('htstudio:composer-change'));
     });
     $('studioFacebookAccountId')?.addEventListener('change', () => {

@@ -9,6 +9,7 @@
  *   outcome is unknown keeps its key, so pressing the button again asks the
  *   server for the recorded result instead of publishing twice.
  */
+// prettier-ignore
 (() => {
   'use strict';
 
@@ -47,7 +48,7 @@
    *   problems — reasons the request must not be sent (shown; the button stays disabled);
    *   notes    — things the editor holds that this path does not send;
    *   lines    — one plain-language line per platform for the summary and the confirmation. */
-  function buildPublishRequest(snapshot, mediaItems, libraryReady) {
+  function buildPublishRequest(snapshot, mediaItems, libraryReady, youtubeChannels) {
     const payload = (snapshot && snapshot.payload) || {};
     const variants = payload.variants || {};
     const media = payload.media || {};
@@ -90,27 +91,26 @@
 
     if (targets.includes('youtube')) {
       const youtube = variants.youtube || {};
+      const channelId = String(youtube.youtube_channel_id || '').trim();
+      const channels = Array.isArray(youtubeChannels) ? youtubeChannels : [];
+      const selectedChannel = channels.find((item) => item && item.channel_id === channelId) || null;
+      const channelLabel = selectedChannel ? (selectedChannel.account_name || channelId) : (channelId || 'غير محددة');
       const title = String(youtube.title || '').trim();
       const description = String(youtube.description || master).trim();
       const tags = (Array.isArray(youtube.tags) ? youtube.tags : []).map((tag) => String(tag).trim()).filter(Boolean);
       const privacy = PRIVACY_LABELS[youtube.privacy_status] ? youtube.privacy_status : 'private';
+      if (!channelId) problems.push('اختر قناة YouTube المستهدفة قبل النشر.');
       if (!title) problems.push('اكتب عنوان فيديو YouTube.');
       else if (title.length > 100) problems.push('عنوان YouTube يتجاوز 100 حرف.');
       if (description.length > 5000) problems.push('وصف YouTube يتجاوز 5000 حرف.');
       if (tags.reduce((total, tag) => total + tag.length, 0) > 500) problems.push('مجموع أطوال الكلمات المفتاحية لـYouTube يتجاوز 500 حرف.');
       needs('YouTube', 'video');
       request.title = title;
+      if (channelId) request.youtube_channel_id = channelId;
       request.youtube_privacy_status = privacy;
       request.youtube_description = description;
       if (tags.length) request.youtube_tags = tags;
-      const channelId = String(youtube.youtube_channel_id || '').trim();
-      if (channelId) request.youtube_channel_id = channelId;
-      const ytSelect = typeof document !== 'undefined' ? document.getElementById('studioYoutubeChannelId') : null;
-      const matchedOpt = ytSelect && channelId
-        ? Array.from(ytSelect.options || []).find((opt) => opt.value === channelId)
-        : null;
-      const channelLabel = (matchedOpt && matchedOpt.dataset && matchedOpt.dataset.channelName) || channelId || '';
-      lines.push(`YouTube${channelLabel ? ` (${channelLabel})` : ''} — فيديو ${PRIVACY_LABELS[privacy]} — العنوان «${title || '؟'}» — الوصف ${excerpt(description)}${tags.length ? ` — الكلمات المفتاحية: ${tags.length}` : ''}`);
+      lines.push(`YouTube (${channelLabel}) — فيديو ${PRIVACY_LABELS[privacy]} — العنوان «${title || '؟'}» — الوصف ${excerpt(description)}${tags.length ? ` — الكلمات المفتاحية: ${tags.length}` : ''}`);
     }
 
     if (targets.includes('facebook')) {
@@ -197,7 +197,8 @@
   function currentPlan() {
     const composer = window.HTStudioComposer;
     const snapshot = composer && typeof composer.snapshot === 'function' ? composer.snapshot() : null;
-    return buildPublishRequest(snapshot, mediaItems, libraryReady);
+    const ytChannels = composer && typeof composer.getYoutubeChannels === 'function' ? composer.getYoutubeChannels() : [];
+    return buildPublishRequest(snapshot, mediaItems, libraryReady, ytChannels);
   }
 
   function fillList(host, items) {

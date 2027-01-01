@@ -20,9 +20,12 @@ class ThemeV3WiringTests(unittest.TestCase):
         fonts = head.index('<link rel="stylesheet" href="/static/css/fonts.css?v=1">')
         theme_tag = '<link rel="stylesheet" href="/static/css/theme_v3.css?v=1">'
         theme = head.index(theme_tag)
+        orbital_tag = '<link rel="stylesheet" href="/static/css/auth_orbital.css?v=1">'
+        orbital = head.index(orbital_tag)
         self.assertLess(last_screen, fonts)
         self.assertLess(fonts, theme)
-        self.assertNotIn("/static/css/", head[theme + len(theme_tag) :])
+        self.assertLess(theme, orbital)
+        self.assertNotIn("/static/css/", head[orbital + len(orbital_tag) :])
 
     def test_every_typeface_file_is_in_the_repository_with_its_licence(self) -> None:
         urls = re.findall(r'url\("(/static/fonts/[^"]+)"\)', FONTS_CSS)
