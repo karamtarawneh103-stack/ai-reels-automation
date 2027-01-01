@@ -31,7 +31,6 @@ PROVIDER_SCOPES = {
         "pages_read_engagement",
         "pages_manage_posts",
         "pages_manage_engagement",
-        "read_insights",
     ),
     "instagram": (
         "pages_show_list",
