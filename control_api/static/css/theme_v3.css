@@ -3022,6 +3022,32 @@
   gap: var(--v3-space-2);
 }
 
+/* Pending approvals: one link in the top bar, shown only while a post waits for the owner */
+:root[data-ui="v3"] .approval-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 14px;
+  border: 1px solid var(--v3-gold-edge);
+  border-radius: var(--v3-radius-pill);
+  background: var(--v3-tint-warning);
+  color: var(--v3-gold);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+  text-decoration: none;
+}
+
+:root[data-ui="v3"] .approval-pill[hidden] {
+  display: none;
+}
+
+:root[data-ui="v3"] .approval-pill:hover,
+:root[data-ui="v3"] .approval-pill:focus-visible {
+  border-color: var(--v3-gold);
+  outline: none;
+  box-shadow: 0 0 0 2px var(--v3-gold-edge);
+}
+
 :root[data-ui="v3"] .account-light {
   display: inline-flex;
   align-items: center;
