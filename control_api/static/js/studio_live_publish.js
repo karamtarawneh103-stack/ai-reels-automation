@@ -406,7 +406,7 @@
     refresh();
   }
 
-  window.HTStudioLivePublish = { buildPlan: buildPublishRequest };
+  window.HTStudioLivePublish = { buildPlan: (snapshot, mediaItems, libraryReady, youtubeChannels) => buildPublishRequest(snapshot, mediaItems, libraryReady, Array.isArray(youtubeChannels) ? youtubeChannels : window.HTStudioComposer?.getYoutubeChannels?.()) };
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', mountPublishPanel);

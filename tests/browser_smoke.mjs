@@ -268,16 +268,16 @@ async function testDraftDeleteFlows(browser, errors) {
   });
 
   try {
-    await page.goto(`${baseUrl}/#studio`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${baseUrl}/#drafts`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => document.body.dataset.authState === 'authenticated', null, { timeout: 15_000 });
     await page.waitForFunction(
-      () => document.querySelectorAll('#studioDraftList .studio-draft-item').length === 3,
+      () => document.querySelectorAll('#draftsGrid .draft-card').length === 3,
       null,
       { timeout: 10_000 },
     );
 
     async function deleteDraftFromList(title) {
-      await page.locator(`#studioDraftList button[aria-label="حذف المسودة ${title}"]`).click();
+      await page.locator(`#draftsGrid button[aria-label="حذف المسودة ${title}"]`).click();
       const acceptButton = page.locator('.ht-confirm-accept');
       await acceptButton.waitFor({ state: 'visible', timeout: 5_000 });
       await acceptButton.click();
@@ -287,10 +287,10 @@ async function testDraftDeleteFlows(browser, errors) {
     await deleteDraftFromList('مسودة للحذف العادي');
     await page.waitForFunction(
       () => {
-        const list = document.getElementById('studioDraftList');
+        const list = document.getElementById('draftsGrid');
         return (
           list &&
-          list.querySelectorAll('.studio-draft-item').length === 2 &&
+          list.querySelectorAll('.draft-card').length === 2 &&
           !list.textContent.includes('مسودة للحذف العادي')
         );
       },
@@ -307,11 +307,11 @@ async function testDraftDeleteFlows(browser, errors) {
     await deleteDraftFromList('مسودة مؤرشفة مسبقاً');
     await page.waitForFunction(
       () => {
-        const list = document.getElementById('studioDraftList');
+        const list = document.getElementById('draftsGrid');
         const toasts = [...document.querySelectorAll('#htNotifyStack .ht-notify-toast.ht-notify-success')];
         return (
           list &&
-          list.querySelectorAll('.studio-draft-item').length === 1 &&
+          list.querySelectorAll('.draft-card').length === 1 &&
           !list.textContent.includes('مسودة مؤرشفة مسبقاً') &&
           toasts.some((el) => el.textContent.includes('كانت هذه المسودة محذوفة من الخادم؛ أزلناها من القائمة.'))
         );
@@ -335,9 +335,9 @@ async function testDraftDeleteFlows(browser, errors) {
       null,
       { timeout: 5_000 },
     );
-    const remainingText = await page.locator('#studioDraftList').textContent();
+    const remainingText = await page.locator('#draftsGrid').textContent();
     assert.equal(
-      await page.locator('#studioDraftList .studio-draft-item').count(),
+      await page.locator('#draftsGrid .draft-card').count(),
       1,
       'Draft must remain in the list when DELETE returns 500.',
     );
