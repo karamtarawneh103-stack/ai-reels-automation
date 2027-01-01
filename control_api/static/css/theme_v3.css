@@ -3016,6 +3016,42 @@
   background: var(--v3-warning);
 }
 
+/* Studio schedule box, timezone badge, and schedule result notice in warm gold look. */
+:root[data-ui="v3"] .studio-schedule-box {
+  background: var(--v3-raised);
+  border-color: var(--v3-line);
+}
+
+:root[data-ui="v3"] .studio-tz-badge {
+  background: var(--v3-surface);
+  color: var(--v3-gold);
+  border: 1px solid var(--v3-line);
+}
+
+:root[data-ui="v3"] .studio-schedule-result {
+  background: var(--v3-surface);
+  border-color: var(--v3-line);
+  color: var(--v3-text);
+}
+
+:root[data-ui="v3"] .studio-schedule-result.is-ok {
+  border-color: var(--v3-gold);
+  background: var(--v3-tint-warning);
+  color: var(--v3-text);
+}
+
+:root[data-ui="v3"] .studio-schedule-result.is-warn {
+  border-color: var(--v3-warning);
+  background: var(--v3-tint-warning);
+  color: var(--v3-warning);
+}
+
+:root[data-ui="v3"] .studio-schedule-result.is-error {
+  border-color: var(--v3-danger);
+  background: var(--v3-tint-danger);
+  color: var(--v3-danger);
+}
+
 @media (max-width: 680px) {
   :root[data-ui="v3"] main.wrap header.top {
     top: 77px;
