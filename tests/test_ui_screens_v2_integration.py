@@ -44,7 +44,7 @@ class TestUiScreensV2Integration(unittest.TestCase):
         tokens_pos = head_html.index('/static/css/tokens.css?v=1')
         app_pos = head_html.index('/static/css/app.css?v=46')
         analytics_pos = head_html.index('/static/css/analytics.css?v=1')
-        components_pos = head_html.index('/static/css/components.css?v=1')
+        components_pos = head_html.index('/static/css/components.css?v=2')
 
         self.assertLess(tokens_pos, app_pos)
         self.assertLess(analytics_pos, components_pos)

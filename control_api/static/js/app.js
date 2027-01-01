@@ -114,6 +114,17 @@ function tokenExpiryDaysLeft(row){
  return Math.max(1,Math.ceil(left/86400000));
 }
 function daysLabel(days){return days===1?'يوم واحد':days===2?'يومين':formatCount(days)+(days<=10?' أيام':' يوماً')}
+const accountLightNames={youtube:'YouTube',facebook:'Facebook',instagram:'Instagram'};
+const accountLightLabels={verified:'متصل',needs_reconnect:'يحتاج إعادة ربط',permission_missing:'صلاحيات ناقصة',asset_unavailable:'غير متاح',temp_error:'تعذّر التحقق',pending:'قيد الإعداد',stale:'يحتاج تحققاً',disconnected:'غير مرتبط'};
+function renderAccountLights(latestByPlatform){
+ const host=$('accountLights');if(!host)return;
+ Object.keys(accountLightNames).forEach(platform=>{
+  const el=host.querySelector('.account-light[data-platform="'+platform+'"]');if(!el)return;
+  const state=storedConnectionState(latestByPlatform[platform]||null);
+  el.dataset.state=state==='verified'?'connected':state==='disconnected'?'missing':'attention';
+  el.textContent=accountLightNames[platform]+' · '+(accountLightLabels[state]||'غير مرتبط');
+ });
+}
 function renderAccountNotices(latestByPlatform){
  const host=$('homeAccountsNotice');if(!host)return;const lines=[];
  Object.keys(platformNames).forEach(platform=>{const row=latestByPlatform[platform]||null,state=storedConnectionState(row),days=tokenExpiryDaysLeft(row);
@@ -237,6 +248,7 @@ async function loadConnections(token){
    if(verifyButton)verifyButton.disabled=!(row&&['connected','error'].includes(row.connection_status)&&!['needs_reconnect','disconnected','pending'].includes(state));
   }
   renderAccountNotices(latestByPlatform);
+  renderAccountLights(latestByPlatform);
   if(!allRows.length){
    $('connectionList').innerHTML='<div class="empty">\u0644\u0627 \u062a\u0648\u062c\u062f \u0627\u062a\u0635\u0627\u0644\u0627\u062a \u0645\u0633\u062c\u0644\u0629.</div>';
   }else{

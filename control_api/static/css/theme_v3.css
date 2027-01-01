@@ -3,14 +3,36 @@
  */
 
 :root[data-ui="v3"] {
-  --v3-canvas: #0D1524;
-  --v3-surface: #151F33;
-  --v3-raised: #1C2942;
-  --v3-line: #2A3A55;
-  --v3-text: #EEF2F8;
-  --v3-muted: #A7B4C8;
-  --v3-gold: #D8A956;
+  --v3-canvas: #16110C;
+  --v3-surface: #221A12;
+  --v3-raised: #2C2218;
+  --v3-line: #4A3B26;
+  --v3-text: #F5ECDD;
+  --v3-muted: #C2B19A;
+  --v3-gold: #E8C278;
   --v3-on-gold: #1A1304;
+  --v3-gold-hi: #F3D592;
+  --v3-gold-lo: #C4974A;
+  --v3-gold-edge: #8E6A26;
+  --v3-gold-deep: #C89B3C;
+  --v3-gold-shade: #B8892D;
+  --v3-light-idle: #6B5D4A;
+  --v3-depth: inset 0 1px 0 rgba(255, 236, 200, 0.07), 0 14px 30px rgba(0, 0, 0, 0.38);
+  /* The older stylesheets read these names; they follow the warm palette too. */
+  --bg: var(--v3-canvas);
+  --panel: var(--v3-surface);
+  --panel2: var(--v3-raised);
+  --line: var(--v3-line);
+  --muted: var(--v3-muted);
+  --text: var(--v3-text);
+  --ht-bg: var(--v3-canvas);
+  --ht-surface: var(--v3-surface);
+  --ht-surface-raised: var(--v3-raised);
+  --ht-text: var(--v3-text);
+  --ht-text-muted: var(--v3-muted);
+  --ht-accent: var(--v3-gold);
+  --ht-on-accent: var(--v3-on-gold);
+  --ht-border: var(--v3-line);
   --v3-success: #5FCFA4;
   --v3-warning: #F0C36A;
   --v3-danger: #FF8F8F;
@@ -32,7 +54,7 @@
   --v3-radius-control: 10px;
   --v3-radius-pill: 999px;
 
-  --v3-shadow-float: 0 10px 28px rgba(4, 9, 18, 0.42);
+  --v3-shadow-float: 0 14px 34px rgba(0, 0, 0, 0.5);
   --v3-tint-danger: rgba(255, 143, 143, 0.12);
   --v3-tint-warning: rgba(240, 195, 106, 0.12);
   --v3-tint-success: rgba(95, 207, 164, 0.12);
@@ -276,8 +298,8 @@
 @media (min-width: 681px) {
   :root[data-ui="v3"] aside.app-sidebar {
     border-inline-end: 1px solid var(--v3-line);
-    padding: var(--v3-space-5) var(--v3-space-4);
-    gap: var(--v3-space-4);
+    padding: var(--v3-space-4);
+    gap: var(--v3-space-3);
   }
 
   :root[data-ui="v3"] aside.app-sidebar a.sidebar-brand {
@@ -303,7 +325,7 @@
     display: flex;
     align-items: center;
     gap: var(--v3-space-3);
-    min-height: 44px;
+    min-height: 40px;
     padding: var(--v3-space-2) var(--v3-space-3);
     border: 1px solid transparent;
     border-inline-start: 3px solid transparent;
@@ -351,6 +373,28 @@
 }
 
 :root[data-ui="v3"] main.wrap header.top {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  min-height: 0;
+  margin: 0 0 var(--v3-space-4);
+  padding: var(--v3-space-2) 0;
+  border: 0;
+  background: var(--v3-canvas);
+  box-shadow: none;
+}
+
+/* Screens stop below the account lights when the menu jumps to them. */
+:root[data-ui="v3"] section.workspace-section {
+  scroll-margin-top: 64px;
+}
+
+/* The old top bar only carries the account lights now. */
+:root[data-ui="v3"] main.wrap header.top .brand,
+:root[data-ui="v3"] main.wrap header.top .pill {
   display: none;
 }
 
@@ -602,53 +646,169 @@
   border-color: var(--v3-muted);
 }
 
-/* Home screen (section#dashboard) */
+/* Home screen (section#dashboard) — Commercial Studio Dashboard Redesign (RTL Desktop + Mobile) */
+:root[data-ui="v3"] section#dashboard {
+  gap: var(--v3-space-6);
+  max-width: 1180px;
+  width: 100%;
+  margin-inline: auto;
+}
+
+:root[data-ui="v3"] section#dashboard div.section-head {
+  padding-block-end: var(--v3-space-4);
+  border-block-end: 1px solid var(--v3-line);
+  align-items: center;
+  gap: var(--v3-space-4);
+}
+
+:root[data-ui="v3"] section#dashboard div.section-head h2 {
+  font-size: 28px;
+  letter-spacing: 0.01em;
+}
+
+:root[data-ui="v3"] section#dashboard div.section-head h2::after {
+  display: none;
+}
+
+:root[data-ui="v3"] section#dashboard div.section-head p.sub {
+  font-size: 14px;
+  margin-block-start: var(--v3-space-1);
+}
+
+:root[data-ui="v3"] section#dashboard #userLabel {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: var(--v3-radius-pill);
+  border: 1px solid var(--v3-line);
+  background: var(--v3-surface);
+  color: var(--v3-muted);
+  font-size: 12.5px;
+  direction: ltr;
+}
+
+/* Hero Focus Card */
 :root[data-ui="v3"] section#dashboard section.card.home-focus-card {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: var(--v3-space-5);
-  padding: var(--v3-space-6);
-  background: var(--v3-raised);
-  border: 1px solid var(--v3-line);
-  border-radius: var(--v3-radius-panel);
-  box-shadow: none;
+  gap: var(--v3-space-6);
+  padding: var(--v3-space-7);
+  background:
+    radial-gradient(620px 240px at 0% 0%, rgba(216, 169, 86, 0.14), transparent 64%),
+    linear-gradient(135deg, var(--v3-raised) 0%, var(--v3-surface) 100%);
+  border: 1px solid rgba(216, 169, 86, 0.34);
+  border-inline-start: 4px solid var(--v3-gold);
+  border-radius: 20px;
+  box-shadow: 0 18px 40px rgba(4, 9, 18, 0.34);
 }
 
 :root[data-ui="v3"] section#dashboard .home-focus-copy {
   display: flex;
   flex-direction: column;
   gap: var(--v3-space-2);
-}
-
-:root[data-ui="v3"] section#dashboard .home-focus-copy span.home-local-note {
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  padding: 0;
-  color: var(--v3-muted);
-  font-family: var(--v3-font-ui);
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 1.6;
-  box-shadow: none;
+  min-width: 0;
 }
 
 :root[data-ui="v3"] section#dashboard h3#homeFocusTitle {
-  font-family: var(--v3-font-ui);
+  font-family: var(--v3-font-display);
+  font-size: 22px;
   font-weight: 600;
+  line-height: 1.3;
   color: var(--v3-text);
 }
 
 :root[data-ui="v3"] section#dashboard p#homeDraftSummary {
   margin: 0;
+  font-size: 15px;
+  line-height: 1.65;
+  color: var(--v3-text);
+  opacity: 0.92;
+}
+
+:root[data-ui="v3"] section#dashboard .home-focus-copy span.home-local-note {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  background: rgba(22, 17, 12, 0.55);
+  border: 1px solid var(--v3-line);
+  border-radius: var(--v3-radius-pill);
+  padding: 4px 12px;
+  margin-block-start: var(--v3-space-1);
+  color: var(--v3-muted);
+  font-family: var(--v3-font-ui);
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.5;
+  box-shadow: none;
+}
+
+:root[data-ui="v3"] section#dashboard button#homeDraftAction {
+  min-height: 46px;
+  padding: 12px 26px;
+  font-size: 15px;
+  font-weight: 600;
+  border-radius: 12px;
+  box-shadow: 0 10px 24px rgba(216, 169, 86, 0.24);
+  white-space: nowrap;
+}
+
+/* Quick Actions Launchpad (#homeQuickActions) */
+:root[data-ui="v3"] section#dashboard nav#homeQuickActions.ht-home-quick-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--v3-space-4);
+  margin: 0;
+}
+
+:root[data-ui="v3"] section#dashboard nav#homeQuickActions a.ht-home-action-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--v3-space-2);
+  min-height: 92px;
+  padding: var(--v3-space-5);
+  border-radius: var(--v3-radius-panel);
+  border: 1px solid var(--v3-line);
+  background: var(--v3-surface);
+  color: var(--v3-text);
+  text-decoration: none;
+  text-align: start;
+  box-shadow: 0 8px 22px rgba(4, 9, 18, 0.22);
+  transition: transform var(--v3-duration) ease, border-color var(--v3-duration) ease,
+    background-color var(--v3-duration) ease, box-shadow var(--v3-duration) ease;
+}
+
+:root[data-ui="v3"] section#dashboard nav#homeQuickActions a.ht-home-action-card:hover {
+  transform: translateY(-2px);
+  background: var(--v3-raised);
+  border-color: var(--v3-gold);
+  box-shadow: 0 14px 28px rgba(4, 9, 18, 0.34);
+}
+
+:root[data-ui="v3"] section#dashboard nav#homeQuickActions a.ht-home-action-card strong {
+  font-family: var(--v3-font-ui);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--v3-text);
+}
+
+:root[data-ui="v3"] section#dashboard nav#homeQuickActions a.ht-home-action-card span {
+  font-size: 13.5px;
+  line-height: 1.55;
   color: var(--v3-muted);
 }
 
+/* Connected Accounts Summary & Platform Strip */
 :root[data-ui="v3"] section#dashboard section.home-accounts {
   display: flex;
   flex-direction: column;
-  gap: var(--v3-space-3);
+  gap: var(--v3-space-4);
+  padding: var(--v3-space-5);
+  border: 1px solid var(--v3-line);
+  border-radius: 20px;
+  background: var(--v3-surface);
 }
 
 :root[data-ui="v3"] section#dashboard section.home-accounts .home-accounts-heading {
@@ -656,19 +816,59 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--v3-space-2);
+  gap: var(--v3-space-3);
 }
 
 :root[data-ui="v3"] section#dashboard section.home-accounts .home-accounts-heading strong {
-  font-family: var(--v3-font-ui);
-  font-size: 16px;
+  font-family: var(--v3-font-display);
+  font-size: 19px;
   font-weight: 600;
   color: var(--v3-text);
 }
 
-:root[data-ui="v3"] section#dashboard section.home-accounts .home-accounts-heading span {
+:root[data-ui="v3"] section#dashboard section.home-accounts .home-accounts-heading > span:not(#homeConnectionSummaryBadge) {
   font-size: 13px;
   color: var(--v3-muted);
+  flex: 0 1 auto;
+}
+
+:root[data-ui="v3"] section#dashboard #homeConnectionSummaryBadge.ht-home-summary-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--v3-space-2);
+  padding: 5px 14px;
+  border-radius: var(--v3-radius-pill);
+  border: 1px solid var(--v3-line);
+  background: var(--v3-raised);
+  color: var(--v3-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+:root[data-ui="v3"] section#dashboard #homeConnectionSummaryBadge[data-tone="success"] {
+  border-color: rgba(95, 207, 164, 0.42);
+  background: var(--v3-tint-success);
+  color: var(--v3-success);
+}
+
+:root[data-ui="v3"] section#dashboard #homeConnectionSummaryBadge[data-tone="warning"] {
+  border-color: rgba(240, 195, 106, 0.42);
+  background: var(--v3-tint-warning);
+  color: var(--v3-warning);
+}
+
+:root[data-ui="v3"] section#dashboard #homeConnectionSummaryBadge[data-tone="error"] {
+  border-color: rgba(255, 143, 143, 0.42);
+  background: var(--v3-tint-danger);
+  color: var(--v3-danger);
+}
+
+:root[data-ui="v3"] section#dashboard #homeConnectionSummaryBadge[data-tone="info"] {
+  border-color: rgba(134, 180, 255, 0.42);
+  background: var(--v3-tint-info);
+  color: var(--v3-info);
 }
 
 :root[data-ui="v3"] section#dashboard section.home-accounts .home-platform-strip {
@@ -682,93 +882,287 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--v3-space-3);
-  min-height: 56px;
-  padding: var(--v3-space-3) var(--v3-space-4);
+  min-height: 68px;
+  padding: var(--v3-space-4);
   border: 1px solid var(--v3-line);
-  border-radius: var(--v3-radius-panel);
-  background: var(--v3-surface);
+  border-radius: 14px;
+  background: var(--v3-canvas);
   color: var(--v3-text);
   text-decoration: none;
   box-shadow: none;
   font-variant-numeric: tabular-nums;
-  transition: background-color var(--v3-duration) ease, border-color var(--v3-duration) ease;
+  transition: background-color var(--v3-duration) ease, border-color var(--v3-duration) ease,
+    transform var(--v3-duration) ease;
 }
 
 :root[data-ui="v3"] section#dashboard section.home-accounts a.home-platform:hover {
   background: var(--v3-raised);
-  border-color: var(--v3-muted);
-}
-
-:root[data-ui="v3"] section#dashboard section.home-accounts a.home-platform strong,
-:root[data-ui="v3"] section#dashboard section.home-accounts a.home-platform span {
-  font-size: 13px;
+  border-color: var(--v3-gold);
+  transform: translateY(-1px);
 }
 
 :root[data-ui="v3"] section#dashboard section.home-accounts a.home-platform .home-platform-name {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--v3-text);
 }
 
+:root[data-ui="v3"] section#dashboard section.home-accounts a.home-platform strong {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 11px;
+  border-radius: var(--v3-radius-pill);
+  border: 1px solid var(--v3-line);
+  background: var(--v3-raised);
+  color: var(--v3-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+:root[data-ui="v3"] section#dashboard section.home-accounts a.home-platform strong[data-state="connected"],
+:root[data-ui="v3"] section#dashboard section.home-accounts a.home-platform strong[data-state="verified"],
+:root[data-ui="v3"] section#dashboard section.home-accounts a.home-platform strong[data-state="ready"] {
+  border-color: rgba(95, 207, 164, 0.38);
+  background: var(--v3-tint-success);
+  color: var(--v3-success);
+}
+
+:root[data-ui="v3"] section#dashboard section.home-accounts a.home-platform strong[data-state="warning"],
+:root[data-ui="v3"] section#dashboard section.home-accounts a.home-platform strong[data-state="pending"] {
+  border-color: rgba(240, 195, 106, 0.38);
+  background: var(--v3-tint-warning);
+  color: var(--v3-warning);
+}
+
+:root[data-ui="v3"] section#dashboard section.home-accounts a.home-platform strong[data-state="error"],
+:root[data-ui="v3"] section#dashboard section.home-accounts a.home-platform strong[data-state="disconnected"] {
+  border-color: rgba(255, 143, 143, 0.38);
+  background: var(--v3-tint-danger);
+  color: var(--v3-danger);
+}
+
+/* Upcoming Schedule Card */
 :root[data-ui="v3"] section#dashboard section.card.home-upcoming-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--v3-space-5);
   background: var(--v3-surface);
   border: 1px solid var(--v3-line);
-  border-radius: var(--v3-radius-panel);
-  padding: var(--v3-space-5);
+  border-radius: 20px;
+  padding: var(--v3-space-5) var(--v3-space-6);
   box-shadow: none;
 }
 
-:root[data-ui="v3"] section#dashboard section.card.home-upcoming-card a {
+:root[data-ui="v3"] section#dashboard section.card.home-upcoming-card > div h3 {
+  font-family: var(--v3-font-display);
+  font-size: 19px;
+  margin-block-end: var(--v3-space-2);
+}
+
+:root[data-ui="v3"] section#dashboard section.card.home-upcoming-card > div p {
+  margin: 0;
+  color: var(--v3-muted);
+  font-size: 14.5px;
+  line-height: 1.65;
+}
+
+:root[data-ui="v3"] section#dashboard section.card.home-upcoming-card > a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  padding: 8px 18px;
+  border-radius: var(--v3-radius-control);
+  border: 1px solid var(--v3-line);
+  background: var(--v3-raised);
   color: var(--v3-text);
   font-size: 14px;
   font-weight: 500;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: border-color var(--v3-duration) ease, background-color var(--v3-duration) ease;
+}
+
+:root[data-ui="v3"] section#dashboard section.card.home-upcoming-card > a:hover {
+  border-color: var(--v3-gold);
+  background: var(--v3-canvas);
+}
+
+/* Runtime Health & Scheduler Card */
+:root[data-ui="v3"] section#dashboard section.card.home-upcoming-card.home-runtime-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--v3-space-4);
+  padding: var(--v3-space-6);
 }
 
 :root[data-ui="v3"] section#dashboard section.card.home-upcoming-card.home-runtime-card .home-runtime-content {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
+  align-items: stretch;
   gap: var(--v3-space-4);
 }
 
+:root[data-ui="v3"] section#dashboard section.card.home-upcoming-card.home-runtime-card h3 {
+  font-family: var(--v3-font-display);
+  font-size: 19px;
+  margin: 0;
+}
+
 :root[data-ui="v3"] section#dashboard #homeSchedulerStatus {
-  font-size: 14px;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  padding: 6px 14px;
+  border-radius: var(--v3-radius-pill);
+  border: 1px solid var(--v3-line);
+  background: var(--v3-raised);
+  color: var(--v3-text);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+:root[data-ui="v3"] section#dashboard #homeSchedulerStatus[data-state="idle"],
+:root[data-ui="v3"] section#dashboard #homeSchedulerStatus[data-state="ok"],
+:root[data-ui="v3"] section#dashboard #homeSchedulerStatus[data-state="healthy"] {
+  border-color: rgba(95, 207, 164, 0.36);
+  background: var(--v3-tint-success);
+  color: var(--v3-success);
+}
+
+:root[data-ui="v3"] section#dashboard #homeSchedulerStatus[data-state="warning"] {
+  border-color: rgba(240, 195, 106, 0.36);
+  background: var(--v3-tint-warning);
+  color: var(--v3-warning);
+}
+
+:root[data-ui="v3"] section#dashboard #homeSchedulerStatus[data-state="error"] {
+  border-color: rgba(255, 143, 143, 0.36);
+  background: var(--v3-tint-danger);
+  color: var(--v3-danger);
 }
 
 :root[data-ui="v3"] section#dashboard section.card.home-upcoming-card.home-runtime-card .home-runtime-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--v3-space-3);
+  font-size: 13.5px;
+}
+
+:root[data-ui="v3"] section#dashboard section.card.home-upcoming-card.home-runtime-card .home-runtime-details > span {
   display: flex;
   flex-direction: column;
-  gap: var(--v3-space-2);
-  font-size: 13px;
+  gap: 4px;
+  padding: var(--v3-space-3) var(--v3-space-4);
+  border-radius: 12px;
+  border: 1px solid var(--v3-line);
+  background: var(--v3-canvas);
+  color: var(--v3-muted);
+}
+
+:root[data-ui="v3"] section#dashboard section.card.home-upcoming-card.home-runtime-card .home-runtime-details > span strong {
+  color: var(--v3-text);
+  font-size: 14px;
+  font-weight: 600;
 }
 
 :root[data-ui="v3"] section#dashboard section.card.home-upcoming-card.home-runtime-card .home-runtime-actions {
   display: flex;
+  flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--v3-space-2);
+  justify-content: space-between;
+  width: 100%;
+  gap: var(--v3-space-3);
+  padding-block-start: var(--v3-space-4);
+  border-block-start: 1px solid var(--v3-line);
 }
 
 :root[data-ui="v3"] section#dashboard section.card.home-upcoming-card.home-runtime-card .home-runtime-actions small {
   font-size: 13px;
+  color: var(--v3-muted);
 }
 
-/* Responsive layout at or below 680px */
+/* Responsive layout at or below 900px and 680px */
+@media (max-width: 900px) {
+  :root[data-ui="v3"] section#dashboard nav#homeQuickActions.ht-home-quick-actions {
+    grid-template-columns: 1fr;
+  }
+
+  :root[data-ui="v3"] section#dashboard section.home-accounts .home-platform-strip {
+    grid-template-columns: 1fr;
+  }
+
+  :root[data-ui="v3"] section#dashboard section.card.home-upcoming-card.home-runtime-card .home-runtime-details {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 680px) {
   :root[data-ui="v3"] main.wrap {
     padding: var(--v3-space-4);
   }
 
+  :root[data-ui="v3"] section#dashboard {
+    gap: var(--v3-space-4);
+  }
+
+  :root[data-ui="v3"] section#dashboard div.section-head {
+    align-items: flex-start;
+  }
+
+  :root[data-ui="v3"] section#dashboard div.section-head div.row {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  :root[data-ui="v3"] section#dashboard #userLabel {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
   :root[data-ui="v3"] section#dashboard section.card.home-focus-card {
     grid-template-columns: 1fr;
+    padding: var(--v3-space-5);
+    gap: var(--v3-space-4);
+  }
+
+  :root[data-ui="v3"] section#dashboard button#homeDraftAction {
+    width: 100%;
+  }
+
+  :root[data-ui="v3"] section#dashboard section.home-accounts {
     padding: var(--v3-space-4);
   }
 
-  :root[data-ui="v3"] section#dashboard section.home-accounts .home-platform-strip {
+  :root[data-ui="v3"] section#dashboard section.home-accounts .home-accounts-heading {
+    flex-direction: column;
+    align-items: flex-start;
+    text-align: start;
+    gap: var(--v3-space-2);
+  }
+
+  :root[data-ui="v3"] section#dashboard #homeSchedulerStatus {
+    border-radius: 14px;
+  }
+
+  :root[data-ui="v3"] section#dashboard section.card.home-upcoming-card {
     grid-template-columns: 1fr;
+    padding: var(--v3-space-4);
+    gap: var(--v3-space-4);
+  }
+
+  :root[data-ui="v3"] section#dashboard section.card.home-upcoming-card > a {
+    width: 100%;
+  }
+
+  :root[data-ui="v3"] section#dashboard section.card.home-upcoming-card.home-runtime-card {
+    padding: var(--v3-space-4);
   }
 
   :root[data-ui="v3"] #newPostFab {
@@ -1721,6 +2115,931 @@
 }
 
 /* Respect reduced motion */
+
+/* ==========================================================================
+   SECTION: CALENDAR & SCHEDULING WORKSPACE (#calendar) — Stage 3 Redesign
+   Strictly isolated under :root[data-ui="v3"] section#calendar
+   ========================================================================== */
+
+:root[data-ui="v3"] section#calendar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--v3-space-5);
+}
+
+:root[data-ui="v3"] section#calendar .section-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--v3-space-4);
+  flex-wrap: wrap;
+  margin-bottom: var(--v3-space-1);
+}
+
+:root[data-ui="v3"] section#calendar .section-head .eyebrow {
+  color: var(--v3-gold);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  margin-bottom: var(--v3-space-1);
+}
+
+:root[data-ui="v3"] section#calendar .section-head .sub {
+  color: var(--v3-muted);
+  font-size: 14px;
+  margin: var(--v3-space-1) 0 0;
+}
+
+:root[data-ui="v3"] section#calendar .phase-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--v3-space-2);
+  padding: 7px 14px;
+  border-radius: var(--v3-radius-pill);
+  border: 1px solid rgba(216, 169, 86, 0.35);
+  background: rgba(216, 169, 86, 0.1);
+  color: var(--v3-gold);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* Primary 2-column calendar + upcoming schedule layout */
+:root[data-ui="v3"] section#calendar .calendar-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.85fr) minmax(290px, 0.8fr);
+  gap: var(--v3-space-5);
+  align-items: start;
+}
+
+:root[data-ui="v3"] section#calendar .calendar-card,
+:root[data-ui="v3"] section#calendar .calendar-upcoming,
+:root[data-ui="v3"] section#calendar .automation-schedules-card {
+  background: var(--v3-surface);
+  border: 1px solid var(--v3-line);
+  border-radius: var(--v3-radius-panel);
+  padding: var(--v3-space-5);
+  box-shadow: var(--v3-shadow-float);
+  min-width: 0;
+}
+
+:root[data-ui="v3"] section#calendar .calendar-upcoming {
+  position: sticky;
+  top: var(--v3-space-5);
+}
+
+/* Calendar month navigation toolbar */
+:root[data-ui="v3"] section#calendar .calendar-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--v3-space-3);
+  margin-bottom: var(--v3-space-4);
+  padding-bottom: var(--v3-space-3);
+  border-bottom: 1px solid var(--v3-line);
+}
+
+:root[data-ui="v3"] section#calendar .calendar-toolbar h3 {
+  margin: 0;
+  font-family: var(--v3-font-display);
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--v3-gold);
+  text-align: center;
+  flex: 1;
+}
+
+:root[data-ui="v3"] section#calendar .calendar-toolbar #calendarPrev,
+:root[data-ui="v3"] section#calendar .calendar-toolbar #calendarNext {
+  min-width: 42px;
+  min-height: 42px;
+  padding: 0;
+  border-radius: var(--v3-radius-control);
+  border: 1px solid var(--v3-line);
+  background: var(--v3-raised);
+  color: var(--v3-text);
+  font-size: 20px;
+  line-height: 1;
+  transition: border-color var(--v3-duration) ease, background var(--v3-duration) ease, color var(--v3-duration) ease;
+}
+
+:root[data-ui="v3"] section#calendar .calendar-toolbar #calendarPrev:hover,
+:root[data-ui="v3"] section#calendar .calendar-toolbar #calendarNext:hover {
+  border-color: var(--v3-gold);
+  color: var(--v3-gold);
+  background: rgba(216, 169, 86, 0.12);
+}
+
+/* Weekday header bar */
+:root[data-ui="v3"] section#calendar .calendar-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: var(--v3-space-2);
+}
+
+:root[data-ui="v3"] section#calendar .calendar-weekdays span {
+  text-align: center;
+  padding: 8px 4px;
+  border-radius: var(--v3-radius-control);
+  background: var(--v3-raised);
+  color: var(--v3-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* Monthly calendar grid and day cells */
+:root[data-ui="v3"] section#calendar .calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+}
+
+:root[data-ui="v3"] section#calendar .calendar-day {
+  min-height: 108px;
+  min-width: 0;
+  padding: 10px 8px;
+  border-radius: 12px;
+  border: 1px solid var(--v3-line);
+  background: var(--v3-canvas);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  overflow: hidden;
+  transition: border-color var(--v3-duration) ease, background var(--v3-duration) ease;
+}
+
+:root[data-ui="v3"] section#calendar .calendar-day:hover {
+  border-color: rgba(216, 169, 86, 0.45);
+}
+
+:root[data-ui="v3"] section#calendar .calendar-day-empty {
+  background: rgba(22, 17, 12, 0.35);
+  border-color: rgba(74, 59, 38, 0.28);
+  pointer-events: none;
+}
+
+:root[data-ui="v3"] section#calendar .calendar-day-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-start;
+  min-width: 24px;
+  height: 24px;
+  margin-bottom: 2px;
+  color: var(--v3-text);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-ui="v3"] section#calendar .calendar-day-today {
+  border-color: var(--v3-gold);
+  background: linear-gradient(180deg, rgba(216, 169, 86, 0.14) 0%, var(--v3-canvas) 100%);
+  box-shadow: 0 0 0 1px rgba(216, 169, 86, 0.25);
+}
+
+:root[data-ui="v3"] section#calendar .calendar-day-today .calendar-day-number {
+  background: var(--v3-gold);
+  color: var(--v3-on-gold);
+  border-radius: var(--v3-radius-pill);
+  padding: 0 7px;
+  font-weight: 800;
+}
+
+/* Calendar event chips with platform-aware visual accents */
+:root[data-ui="v3"] section#calendar .calendar-event-chip {
+  padding: 4px 6px;
+  margin: 0;
+  border-radius: 7px;
+  border: 1px solid rgba(216, 169, 86, 0.24);
+  border-inline-start: 3px solid var(--v3-gold);
+  background: rgba(216, 169, 86, 0.12);
+  color: var(--v3-text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-ui="v3"] section#calendar .calendar-event-chip[title*="Facebook" i],
+:root[data-ui="v3"] section#calendar .calendar-event-chip[title*="فيسبوك"] {
+  border-color: rgba(134, 180, 255, 0.26);
+  border-inline-start-color: var(--v3-info);
+  background: var(--v3-tint-info);
+}
+
+:root[data-ui="v3"] section#calendar .calendar-event-chip[title*="Instagram" i],
+:root[data-ui="v3"] section#calendar .calendar-event-chip[title*="إنستغرام"] {
+  border-color: rgba(244, 114, 182, 0.3);
+  border-inline-start-color: rgba(244, 114, 182, 0.95);
+  background: rgba(244, 114, 182, 0.14);
+}
+
+:root[data-ui="v3"] section#calendar .calendar-event-chip[title*="YouTube" i],
+:root[data-ui="v3"] section#calendar .calendar-event-chip[title*="يوتيوب"] {
+  border-color: rgba(255, 143, 143, 0.3);
+  border-inline-start-color: var(--v3-danger);
+  background: var(--v3-tint-danger);
+}
+
+/* Multi-platform posts get signature HT STUDIO gold accent */
+:root[data-ui="v3"] section#calendar .calendar-event-chip[title*="·"],
+:root[data-ui="v3"] section#calendar .calendar-event-chip[title*="،"] {
+  border-color: rgba(216, 169, 86, 0.34);
+  border-inline-start-color: var(--v3-gold);
+  background: rgba(216, 169, 86, 0.15);
+}
+
+:root[data-ui="v3"] section#calendar .calendar-more {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  margin-top: auto;
+  padding: 2px 8px;
+  border-radius: var(--v3-radius-pill);
+  background: rgba(216, 169, 86, 0.16);
+  border: 1px solid rgba(216, 169, 86, 0.32);
+  color: var(--v3-gold);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Upcoming schedule sidebar */
+:root[data-ui="v3"] section#calendar .calendar-upcoming .eyebrow {
+  color: var(--v3-gold);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+:root[data-ui="v3"] section#calendar .calendar-upcoming h3 {
+  margin: var(--v3-space-1) 0 var(--v3-space-4);
+  font-size: 18px;
+  color: var(--v3-text);
+}
+
+:root[data-ui="v3"] section#calendar #calendarUpcoming {
+  display: flex;
+  flex-direction: column;
+  gap: var(--v3-space-3);
+}
+
+:root[data-ui="v3"] section#calendar .upcoming-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--v3-line);
+  background: var(--v3-canvas);
+  transition: border-color var(--v3-duration) ease;
+}
+
+:root[data-ui="v3"] section#calendar .upcoming-item:hover {
+  border-color: rgba(216, 169, 86, 0.42);
+}
+
+:root[data-ui="v3"] section#calendar .upcoming-item strong {
+  color: var(--v3-text);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+:root[data-ui="v3"] section#calendar .upcoming-date {
+  color: var(--v3-gold);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-ui="v3"] section#calendar .upcoming-platforms {
+  color: var(--v3-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+:root[data-ui="v3"] section#calendar .workflow-hint {
+  margin: 2px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(240, 195, 106, 0.28);
+  border-inline-start: 3px solid var(--v3-warning);
+  background: var(--v3-tint-warning);
+  color: var(--v3-text);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+:root[data-ui="v3"] section#calendar .upcoming-item .secondary {
+  align-self: flex-start;
+  min-height: 38px;
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: var(--v3-radius-control);
+  border: 1px solid rgba(216, 169, 86, 0.4);
+  background: rgba(216, 169, 86, 0.12);
+  color: var(--v3-gold);
+}
+
+:root[data-ui="v3"] section#calendar .upcoming-item .secondary:hover {
+  background: rgba(216, 169, 86, 0.22);
+}
+
+/* Unified semantic workflow status pills */
+:root[data-ui="v3"] section#calendar .workflow-status {
+  display: inline-flex;
+  align-items: center;
+  width: max-content;
+  max-width: 100%;
+  padding: 4px 11px;
+  border-radius: var(--v3-radius-pill);
+  border: 1px solid rgba(216, 169, 86, 0.38);
+  background: rgba(216, 169, 86, 0.12);
+  color: var(--v3-gold);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+:root[data-ui="v3"] section#calendar .workflow-status.status-approved,
+:root[data-ui="v3"] section#calendar .workflow-status.status-published {
+  color: var(--v3-success);
+  background: var(--v3-tint-success);
+  border-color: rgba(95, 207, 164, 0.45);
+}
+
+:root[data-ui="v3"] section#calendar .workflow-status.status-dry_run_completed {
+  color: var(--v3-info);
+  background: var(--v3-tint-info);
+  border-color: rgba(134, 180, 255, 0.45);
+}
+
+:root[data-ui="v3"] section#calendar .workflow-status.status-pending,
+:root[data-ui="v3"] section#calendar .workflow-status.status-queued,
+:root[data-ui="v3"] section#calendar .workflow-status.status-running,
+:root[data-ui="v3"] section#calendar .workflow-status.status-draft {
+  color: var(--v3-warning);
+  background: var(--v3-tint-warning);
+  border-color: rgba(240, 195, 106, 0.45);
+}
+
+:root[data-ui="v3"] section#calendar .workflow-status.status-failed,
+:root[data-ui="v3"] section#calendar .workflow-status.status-rejected,
+:root[data-ui="v3"] section#calendar .workflow-status.status-cancelled,
+:root[data-ui="v3"] section#calendar .workflow-status.status-superseded {
+  color: var(--v3-danger);
+  background: var(--v3-tint-danger);
+  border-color: rgba(255, 143, 143, 0.48);
+}
+
+/* Automation schedules & publish jobs panel */
+:root[data-ui="v3"] section#calendar .automation-schedules-card {
+  margin-top: 0;
+}
+
+:root[data-ui="v3"] section#calendar .automation-schedules-card .studio-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--v3-space-4);
+  flex-wrap: wrap;
+  margin-bottom: var(--v3-space-4);
+  padding-bottom: var(--v3-space-3);
+  border-bottom: 1px solid var(--v3-line);
+}
+
+:root[data-ui="v3"] section#calendar .automation-schedules-card .eyebrow {
+  color: var(--v3-gold);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+:root[data-ui="v3"] section#calendar .automation-schedules-card .sub {
+  color: var(--v3-muted);
+  font-size: 13px;
+  margin: 4px 0 0;
+}
+
+:root[data-ui="v3"] section#calendar .automation-status-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--v3-space-4);
+}
+
+:root[data-ui="v3"] section#calendar .automation-status-item,
+:root[data-ui="v3"] section#calendar .automation-job-row {
+  min-width: 0;
+  padding: var(--v3-space-4);
+  border-radius: 14px;
+  border: 1px solid var(--v3-line);
+  background: var(--v3-canvas);
+}
+
+:root[data-ui="v3"] section#calendar .automation-status-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--v3-space-2);
+  flex-wrap: wrap;
+}
+
+:root[data-ui="v3"] section#calendar .automation-status-head strong {
+  color: var(--v3-text);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+:root[data-ui="v3"] section#calendar .automation-schedule-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--v3-space-3);
+}
+
+:root[data-ui="v3"] section#calendar .automation-schedule-toggle,
+:root[data-ui="v3"] section#calendar .automation-schedule-field {
+  display: flex;
+  align-items: center;
+  gap: var(--v3-space-3);
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: var(--v3-radius-control);
+  border: 1px solid var(--v3-line);
+  background: var(--v3-surface);
+  color: var(--v3-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+:root[data-ui="v3"] section#calendar .automation-schedule-field {
+  justify-content: space-between;
+}
+
+:root[data-ui="v3"] section#calendar .automation-schedule-toggle input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--v3-gold);
+  flex: 0 0 auto;
+}
+
+:root[data-ui="v3"] section#calendar .automation-schedule-field select {
+  min-width: 130px;
+  max-width: 60%;
+  min-height: 38px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--v3-line);
+  background: var(--v3-raised);
+  color: var(--v3-text);
+  font-size: 13px;
+  font-weight: 600;
+  color-scheme: dark;
+}
+
+:root[data-ui="v3"] section#calendar .automation-slot-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--v3-space-2);
+  align-items: center;
+}
+
+:root[data-ui="v3"] section#calendar .automation-slot-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: var(--v3-radius-control);
+  border: 1px solid var(--v3-line);
+  background: var(--v3-surface);
+}
+
+:root[data-ui="v3"] section#calendar .automation-slot-row input[type="time"] {
+  min-width: 112px;
+  min-height: 36px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--v3-line);
+  background: var(--v3-raised);
+  color: var(--v3-text);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color-scheme: dark;
+}
+
+:root[data-ui="v3"] section#calendar .automation-slot-remove {
+  min-height: 36px;
+  padding: 5px 11px;
+  font-size: 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 143, 143, 0.35);
+  background: var(--v3-tint-danger);
+  color: var(--v3-danger);
+}
+
+:root[data-ui="v3"] section#calendar .automation-slot-add {
+  align-self: flex-start;
+  min-height: 38px;
+  padding: 6px 14px;
+  font-size: 13px;
+  border-radius: var(--v3-radius-control);
+  border: 1px solid var(--v3-line);
+  background: var(--v3-raised);
+  color: var(--v3-text);
+}
+
+:root[data-ui="v3"] section#calendar .automation-schedule-save {
+  align-self: stretch;
+  min-height: 42px;
+  padding: 8px 18px;
+  border-radius: var(--v3-radius-control);
+  border: 1px solid var(--v3-gold);
+  background: var(--v3-gold);
+  color: var(--v3-on-gold);
+  font-size: 14px;
+  font-weight: 800;
+}
+
+:root[data-ui="v3"] section#calendar .automation-schedule-save:hover {
+  filter: brightness(1.06);
+}
+
+:root[data-ui="v3"] section#calendar .automation-status-meta {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--v3-muted);
+}
+
+:root[data-ui="v3"] section#calendar .automation-job-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--v3-space-3);
+  margin-top: var(--v3-space-6);
+  padding-top: var(--v3-space-4);
+  border-top: 1px solid var(--v3-line);
+}
+
+:root[data-ui="v3"] section#calendar .automation-job-heading h4 {
+  margin: 0;
+  font-size: 16px;
+  color: var(--v3-text);
+}
+
+:root[data-ui="v3"] section#calendar .automation-job-heading .muted {
+  color: var(--v3-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+:root[data-ui="v3"] section#calendar #publishJobList {
+  display: grid;
+  gap: var(--v3-space-3);
+  margin-top: var(--v3-space-3);
+}
+
+:root[data-ui="v3"] section#calendar .automation-error {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border-radius: var(--v3-radius-control);
+  border: 1px solid rgba(255, 143, 143, 0.35);
+  border-inline-start: 3px solid var(--v3-danger);
+  background: var(--v3-tint-danger);
+  color: var(--v3-danger);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+:root[data-ui="v3"] section#calendar .automation-job-warning {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border-radius: var(--v3-radius-control);
+  border: 1px solid rgba(240, 195, 106, 0.35);
+  border-inline-start: 3px solid var(--v3-warning);
+  background: var(--v3-tint-warning);
+  color: var(--v3-text);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+/* Footer disclaimer notice */
+:root[data-ui="v3"] section#calendar .workflow-disclaimer {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--v3-line);
+  border-inline-start: 3px solid var(--v3-gold);
+  background: var(--v3-surface);
+  color: var(--v3-muted);
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+/* Calendar responsive adjustments (tablet <= 960px) */
+@media (max-width: 960px) {
+  :root[data-ui="v3"] section#calendar .calendar-layout {
+    grid-template-columns: 1fr;
+  }
+
+  :root[data-ui="v3"] section#calendar .calendar-upcoming {
+    position: static;
+  }
+
+  :root[data-ui="v3"] section#calendar .automation-status-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Calendar responsive adjustments (mobile <= 680px) */
+@media (max-width: 680px) {
+  :root[data-ui="v3"] section#calendar .calendar-card,
+  :root[data-ui="v3"] section#calendar .calendar-upcoming,
+  :root[data-ui="v3"] section#calendar .automation-schedules-card {
+    padding: var(--v3-space-4);
+  }
+
+  :root[data-ui="v3"] section#calendar .calendar-weekdays,
+  :root[data-ui="v3"] section#calendar .calendar-grid {
+    gap: 4px;
+  }
+
+  :root[data-ui="v3"] section#calendar .calendar-weekdays span {
+    padding: 6px 2px;
+    font-size: 10px;
+  }
+
+  :root[data-ui="v3"] section#calendar .calendar-day {
+    min-height: 76px;
+    padding: 6px 4px;
+    gap: 4px;
+    border-radius: 9px;
+  }
+
+  :root[data-ui="v3"] section#calendar .calendar-day-number {
+    min-width: 20px;
+    height: 20px;
+    font-size: 11px;
+  }
+
+  :root[data-ui="v3"] section#calendar .calendar-event-chip {
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 3px 4px;
+    font-size: 10px;
+    line-height: 1.35;
+    border-inline-start-width: 2px;
+  }
+
+  :root[data-ui="v3"] section#calendar .calendar-more {
+    padding: 1px 6px;
+    font-size: 10px;
+  }
+
+  :root[data-ui="v3"] section#calendar .automation-status-grid {
+    grid-template-columns: 1fr;
+  }
+
+  :root[data-ui="v3"] section#calendar .automation-schedule-field {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--v3-space-2);
+  }
+
+  :root[data-ui="v3"] section#calendar .automation-schedule-field select {
+    max-width: 100%;
+    width: 100%;
+  }
+
+  :root[data-ui="v3"] section#calendar .automation-slot-list {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--v3-space-2);
+  }
+
+  :root[data-ui="v3"] section#calendar .automation-slot-row {
+    width: 100%;
+  }
+
+  :root[data-ui="v3"] section#calendar .automation-slot-row input[type="time"] {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  :root[data-ui="v3"] section#calendar .upcoming-item .secondary,
+  :root[data-ui="v3"] section#calendar .automation-slot-add {
+    width: 100%;
+    text-align: center;
+  }
+}
+
+/* ============================================================================
+   WARM GOLD LOOK — the inner screens share the sign-in screen's palette:
+   warm dark surfaces, depth under every card, and raised gold buttons.
+   ============================================================================ */
+:root[data-ui="v3"] .card,
+:root[data-ui="v3"] .draft-card,
+:root[data-ui="v3"] .studio-step-card,
+:root[data-ui="v3"] .ht-home-action-card,
+:root[data-ui="v3"] .ht-live-card,
+:root[data-ui="v3"] .mini-stat,
+:root[data-ui="v3"] .drafts-kpi {
+  box-shadow: var(--v3-depth);
+}
+
+:root[data-ui="v3"] .studio-stepper {
+  background: rgba(34, 26, 18, 0.9);
+  border-color: var(--v3-line);
+}
+
+:root[data-ui="v3"] .studio-step-card {
+  background: rgba(34, 26, 18, 0.82);
+  border-color: var(--v3-line);
+}
+
+:root[data-ui="v3"] .studio-platform-tile,
+:root[data-ui="v3"] .draft-card {
+  background: rgba(44, 34, 24, 0.92);
+  border-color: var(--v3-line);
+}
+
+:root[data-ui="v3"] .ht-live-card {
+  background: rgba(34, 26, 18, 0.95);
+  border-color: var(--v3-line);
+}
+
+:root[data-ui="v3"] #draftsSearch,
+:root[data-ui="v3"] #draftsPlatformFilter,
+:root[data-ui="v3"] #draftsStatusFilter,
+:root[data-ui="v3"] #draftsSort {
+  background: rgba(22, 17, 12, 0.92);
+  border-color: var(--v3-line);
+  color: var(--v3-text);
+}
+
+:root[data-ui="v3"] .state-label {
+  border-color: var(--v3-line);
+}
+
+:root[data-ui="v3"] .ht-home-action-card,
+:root[data-ui="v3"] .draft-card,
+:root[data-ui="v3"] .studio-platform-tile {
+  transition: transform var(--v3-duration) ease, box-shadow var(--v3-duration) ease,
+    border-color var(--v3-duration) ease;
+}
+
+:root[data-ui="v3"] .ht-home-action-card:hover,
+:root[data-ui="v3"] .draft-card:hover,
+:root[data-ui="v3"] .studio-platform-tile:hover {
+  transform: translateY(-2px);
+  border-color: rgba(243, 213, 146, 0.45);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 200, 0.1), 0 18px 36px rgba(0, 0, 0, 0.46);
+}
+
+/* Raised gold buttons: a lit top, a darker edge underneath, and a light that
+   crosses the face on hover. */
+:root[data-ui="v3"] button#homeDraftAction,
+:root[data-ui="v3"] #newPostFab,
+:root[data-ui="v3"] .ht-button--primary,
+:root[data-ui="v3"] section#queue .approval-actions button:not(.secondary),
+:root[data-ui="v3"] section#accounts .platform-actions button:not(.secondary),
+:root[data-ui="v3"] #htLivePublishBtn:not(:disabled) {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(180deg, var(--v3-gold-hi) 0%, var(--v3-gold) 52%, var(--v3-gold-lo) 100%);
+  border: 1px solid var(--v3-gold-lo);
+  color: var(--v3-on-gold);
+  box-shadow: 0 3px 0 var(--v3-gold-edge), 0 12px 22px rgba(0, 0, 0, 0.34);
+}
+
+:root[data-ui="v3"] button#homeDraftAction::after,
+:root[data-ui="v3"] #newPostFab::after,
+:root[data-ui="v3"] .ht-button--primary::after,
+:root[data-ui="v3"] section#queue .approval-actions button:not(.secondary)::after,
+:root[data-ui="v3"] section#accounts .platform-actions button:not(.secondary)::after,
+:root[data-ui="v3"] #htLivePublishBtn:not(:disabled)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(112deg, transparent 38%, rgba(255, 253, 245, 0.55) 50%, transparent 62%);
+  transform: translateX(-120%);
+  transition: transform 520ms ease;
+  pointer-events: none;
+}
+
+:root[data-ui="v3"] button#homeDraftAction:hover::after,
+:root[data-ui="v3"] #newPostFab:hover::after,
+:root[data-ui="v3"] .ht-button--primary:hover::after,
+:root[data-ui="v3"] section#queue .approval-actions button:not(.secondary):hover::after,
+:root[data-ui="v3"] section#accounts .platform-actions button:not(.secondary):hover::after,
+:root[data-ui="v3"] #htLivePublishBtn:not(:disabled):hover::after {
+  transform: translateX(120%);
+}
+
+:root[data-ui="v3"] button#homeDraftAction:active,
+:root[data-ui="v3"] #newPostFab:active,
+:root[data-ui="v3"] .ht-button--primary:active,
+:root[data-ui="v3"] section#queue .approval-actions button:not(.secondary):active,
+:root[data-ui="v3"] section#accounts .platform-actions button:not(.secondary):active,
+:root[data-ui="v3"] #htLivePublishBtn:not(:disabled):active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--v3-gold-edge), 0 6px 14px rgba(0, 0, 0, 0.3);
+}
+
+/* Screen titles carry the gold of the sign-in title. */
+:root[data-ui="v3"] section.workspace-section div.section-head h1,
+:root[data-ui="v3"] section.workspace-section div.section-head h2 {
+  background: linear-gradient(100deg, var(--v3-gold-deep) 0%, var(--v3-gold-hi) 50%, var(--v3-gold-shade) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+:root[data-ui="v3"] .owner-menu-actions label,
+:root[data-ui="v3"] .mobile-owner-actions label {
+  background: var(--v3-raised);
+  border-color: var(--v3-line);
+  color: var(--v3-text);
+}
+
+/* Account lights: one quiet chip per linked account at the top of every screen. */
+:root[data-ui="v3"] .account-lights {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--v3-space-2);
+}
+
+:root[data-ui="v3"] .account-light {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--v3-space-2);
+  padding: 6px 12px;
+  border: 1px solid var(--v3-line);
+  border-radius: var(--v3-radius-pill);
+  background: rgba(44, 34, 24, 0.7);
+  color: var(--v3-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+:root[data-ui="v3"] .account-light::before {
+  content: "";
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--v3-light-idle);
+}
+
+:root[data-ui="v3"] .account-light[data-state="connected"] {
+  color: var(--v3-text);
+}
+
+:root[data-ui="v3"] .account-light[data-state="connected"]::before {
+  background: var(--v3-success);
+  animation: v3-light-pulse 2.4s ease-out infinite;
+}
+
+:root[data-ui="v3"] .account-light[data-state="attention"]::before {
+  background: var(--v3-warning);
+}
+
+@media (max-width: 680px) {
+  :root[data-ui="v3"] main.wrap header.top {
+    top: 77px;
+    padding: 6px 0;
+  }
+
+  :root[data-ui="v3"] .account-lights {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    width: 100%;
+  }
+
+  :root[data-ui="v3"] .account-light {
+    flex: none;
+    padding: 4px 10px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  :root[data-ui="v3"] section.workspace-section {
+    scroll-margin-top: 132px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root[data-ui="v3"] *,
   :root[data-ui="v3"] *::before,
