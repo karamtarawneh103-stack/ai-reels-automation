@@ -777,6 +777,949 @@
   }
 }
 
+
+/* ==========================================================================
+   SECTION: OPERATIONS, QUEUE & APPROVALS WORKSPACE (#queue) — Stage 4 Redesign
+   Strictly isolated under :root[data-ui="v3"] section#queue
+   ========================================================================== */
+
+:root[data-ui="v3"] section#queue {
+  display: flex;
+  flex-direction: column;
+  gap: var(--v3-space-5);
+}
+
+:root[data-ui="v3"] section#queue .ht-workspace-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--v3-space-2);
+}
+
+:root[data-ui="v3"] section#queue .section-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--v3-space-4);
+  flex-wrap: wrap;
+}
+
+:root[data-ui="v3"] section#queue .section-head .sub {
+  color: var(--v3-muted);
+  font-size: 14px;
+  margin: var(--v3-space-1) 0 0;
+}
+
+:root[data-ui="v3"] section#queue .phase-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--v3-space-2);
+  padding: 7px 14px;
+  border-radius: var(--v3-radius-pill);
+  border: 1px solid rgba(216, 169, 86, 0.36);
+  background: rgba(216, 169, 86, 0.1);
+  color: var(--v3-gold);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* Operational KPI counters strip */
+:root[data-ui="v3"] section#queue .workflow-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--v3-space-4);
+  margin: 0;
+}
+
+:root[data-ui="v3"] section#queue .workflow-stat {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--v3-space-2);
+  padding: var(--v3-space-4) var(--v3-space-5);
+  border-radius: var(--v3-radius-panel);
+  border: 1px solid var(--v3-line);
+  border-inline-start: 4px solid var(--v3-gold);
+  background: var(--v3-surface);
+  box-shadow: var(--v3-shadow-float);
+}
+
+:root[data-ui="v3"] section#queue .workflow-stat:nth-child(1) {
+  border-inline-start-color: var(--v3-warning);
+}
+
+:root[data-ui="v3"] section#queue .workflow-stat:nth-child(2) {
+  border-inline-start-color: var(--v3-success);
+}
+
+:root[data-ui="v3"] section#queue .workflow-stat:nth-child(3) {
+  border-inline-start-color: var(--v3-info);
+}
+
+:root[data-ui="v3"] section#queue .workflow-stat span {
+  color: var(--v3-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+:root[data-ui="v3"] section#queue .workflow-stat strong {
+  font-family: var(--v3-font-display);
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--v3-text);
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-ui="v3"] section#queue .workflow-stat:nth-child(1) strong {
+  color: var(--v3-warning);
+}
+
+:root[data-ui="v3"] section#queue .workflow-stat:nth-child(2) strong {
+  color: var(--v3-success);
+}
+
+:root[data-ui="v3"] section#queue .workflow-stat:nth-child(3) strong {
+  color: var(--v3-info);
+}
+
+/* Main queue & audit log containers */
+:root[data-ui="v3"] section#queue .workflow-queue-card,
+:root[data-ui="v3"] section#queue .workflow-events-card {
+  margin: 0;
+  padding: var(--v3-space-5);
+  border-radius: var(--v3-radius-panel);
+  border: 1px solid var(--v3-line);
+  background: var(--v3-surface);
+  box-shadow: var(--v3-shadow-float);
+  min-width: 0;
+}
+
+:root[data-ui="v3"] section#queue .workflow-queue-card .studio-card-head {
+  padding-bottom: var(--v3-space-3);
+  margin-bottom: var(--v3-space-4);
+  border-bottom: 1px solid var(--v3-line);
+}
+
+:root[data-ui="v3"] section#queue .workflow-queue-card .studio-card-head .sub {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--v3-muted);
+}
+
+:root[data-ui="v3"] section#queue #workflowStorageNotice.workflow-storage-notice {
+  margin: 0 0 var(--v3-space-4);
+  padding: 12px 14px;
+  border-radius: var(--v3-radius-control);
+  border: 1px solid rgba(240, 195, 106, 0.32);
+  border-inline-start: 3px solid var(--v3-warning);
+  background: var(--v3-tint-warning);
+  color: var(--v3-text);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+:root[data-ui="v3"] section#queue #workflowStorageNotice.workflow-storage-notice:empty {
+  display: none;
+}
+
+/* Approval queue cards list */
+:root[data-ui="v3"] section#queue #approvalQueue {
+  display: flex;
+  flex-direction: column;
+  gap: var(--v3-space-4);
+}
+
+:root[data-ui="v3"] section#queue .approval-item {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: var(--v3-space-4) var(--v3-space-5);
+  border-radius: 14px;
+  border: 1px solid var(--v3-line);
+  border-inline-start: 4px solid var(--v3-line);
+  background: var(--v3-canvas);
+  transition: border-color var(--v3-duration) ease;
+}
+
+:root[data-ui="v3"] section#queue .approval-item:hover {
+  border-color: rgba(216, 169, 86, 0.42);
+}
+
+/* Priority card edge indicators paired with text+icon status pills */
+:root[data-ui="v3"] section#queue .approval-item:has(.status-pending) {
+  border-inline-start-color: var(--v3-warning);
+}
+
+:root[data-ui="v3"] section#queue .approval-item:has(.status-approved) {
+  border-inline-start-color: var(--v3-success);
+}
+
+:root[data-ui="v3"] section#queue .approval-item:has(.status-dry_run_completed) {
+  border-inline-start-color: var(--v3-info);
+}
+
+:root[data-ui="v3"] section#queue .approval-item:has(.status-rejected),
+:root[data-ui="v3"] section#queue .approval-item:has(.status-cancelled),
+:root[data-ui="v3"] section#queue .approval-item:has(.status-superseded),
+:root[data-ui="v3"] section#queue .approval-item:has(.status-schedule_expired),
+:root[data-ui="v3"] section#queue .approval-item:has(.status-failed) {
+  border-inline-start-color: var(--v3-danger);
+}
+
+:root[data-ui="v3"] section#queue .approval-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--v3-space-3);
+}
+
+:root[data-ui="v3"] section#queue .approval-head strong {
+  color: var(--v3-text);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+:root[data-ui="v3"] section#queue .approval-item .upcoming-date {
+  color: var(--v3-gold);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-ui="v3"] section#queue .approval-item .upcoming-platforms {
+  color: var(--v3-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Status badges with non-color glyph prefixes + high contrast */
+:root[data-ui="v3"] section#queue .workflow-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 5px 12px;
+  border-radius: var(--v3-radius-pill);
+  border: 1px solid rgba(216, 169, 86, 0.4);
+  background: rgba(216, 169, 86, 0.12);
+  color: var(--v3-gold);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+:root[data-ui="v3"] section#queue .workflow-status.status-pending {
+  color: var(--v3-warning);
+  background: var(--v3-tint-warning);
+  border-color: rgba(240, 195, 106, 0.48);
+}
+
+:root[data-ui="v3"] section#queue .workflow-status.status-pending::before {
+  content: "●";
+  font-size: 9px;
+}
+
+:root[data-ui="v3"] section#queue .workflow-status.status-approved,
+:root[data-ui="v3"] section#queue .workflow-status.status-published {
+  color: var(--v3-success);
+  background: var(--v3-tint-success);
+  border-color: rgba(95, 207, 164, 0.48);
+}
+
+:root[data-ui="v3"] section#queue .workflow-status.status-approved::before,
+:root[data-ui="v3"] section#queue .workflow-status.status-published::before {
+  content: "✓";
+  font-size: 12px;
+  font-weight: 800;
+}
+
+:root[data-ui="v3"] section#queue .workflow-status.status-dry_run_completed {
+  color: var(--v3-info);
+  background: var(--v3-tint-info);
+  border-color: rgba(134, 180, 255, 0.48);
+}
+
+:root[data-ui="v3"] section#queue .workflow-status.status-dry_run_completed::before {
+  content: "◎";
+  font-size: 12px;
+}
+
+:root[data-ui="v3"] section#queue .workflow-status.status-rejected,
+:root[data-ui="v3"] section#queue .workflow-status.status-cancelled,
+:root[data-ui="v3"] section#queue .workflow-status.status-superseded,
+:root[data-ui="v3"] section#queue .workflow-status.status-schedule_expired,
+:root[data-ui="v3"] section#queue .workflow-status.status-failed {
+  color: var(--v3-danger);
+  background: var(--v3-tint-danger);
+  border-color: rgba(255, 143, 143, 0.48);
+}
+
+:root[data-ui="v3"] section#queue .workflow-status.status-schedule_expired::before,
+:root[data-ui="v3"] section#queue .workflow-status.status-failed::before {
+  content: "!";
+  font-size: 12px;
+  font-weight: 800;
+}
+
+:root[data-ui="v3"] section#queue .workflow-status.status-rejected::before,
+:root[data-ui="v3"] section#queue .workflow-status.status-cancelled::before,
+:root[data-ui="v3"] section#queue .workflow-status.status-superseded::before {
+  content: "✕";
+  font-size: 11px;
+  font-weight: 800;
+}
+
+/* Action buttons inside approval cards */
+:root[data-ui="v3"] section#queue .approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--v3-space-2);
+  margin-top: 2px;
+}
+
+:root[data-ui="v3"] section#queue .approval-actions button:not(.secondary) {
+  min-height: 40px;
+  padding: 8px 18px;
+  border-radius: var(--v3-radius-control);
+  border: 1px solid var(--v3-gold);
+  background: var(--v3-gold);
+  color: var(--v3-on-gold);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+:root[data-ui="v3"] section#queue .approval-actions button:not(.secondary):hover {
+  filter: brightness(1.06);
+}
+
+:root[data-ui="v3"] section#queue .approval-actions button.secondary {
+  min-height: 40px;
+  padding: 8px 16px;
+  border-radius: var(--v3-radius-control);
+  border: 1px solid rgba(255, 143, 143, 0.4);
+  background: var(--v3-tint-danger);
+  color: var(--v3-danger);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+:root[data-ui="v3"] section#queue .approval-actions button.secondary:hover {
+  background: rgba(255, 143, 143, 0.22);
+}
+
+/* Safe Dry Run CTA button directly inside .approval-item */
+:root[data-ui="v3"] section#queue .approval-item > button.secondary {
+  align-self: flex-start;
+  min-height: 40px;
+  padding: 8px 18px;
+  border-radius: var(--v3-radius-control);
+  border: 1px solid rgba(134, 180, 255, 0.45);
+  background: var(--v3-tint-info);
+  color: var(--v3-info);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+:root[data-ui="v3"] section#queue .approval-item > button.secondary:hover {
+  background: rgba(134, 180, 255, 0.22);
+}
+
+/* Hints, simulation details & idempotency references */
+:root[data-ui="v3"] section#queue .approval-item span.workflow-hint {
+  display: block;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--v3-line);
+  border-inline-start: 3px solid var(--v3-info);
+  background: var(--v3-surface);
+  color: var(--v3-text);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+:root[data-ui="v3"] section#queue .approval-item:has(.status-schedule_expired) span.workflow-hint,
+:root[data-ui="v3"] section#queue .approval-item:has(.status-failed) span.workflow-hint {
+  border-color: rgba(255, 143, 143, 0.32);
+  border-inline-start-color: var(--v3-danger);
+  background: var(--v3-tint-danger);
+}
+
+:root[data-ui="v3"] section#queue .approval-item small.workflow-hint {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--v3-line);
+  background: var(--v3-surface);
+  color: var(--v3-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* Audit / Event Log timeline */
+:root[data-ui="v3"] section#queue .workflow-events-card h3 {
+  margin: 0 0 var(--v3-space-4);
+  padding-bottom: var(--v3-space-3);
+  border-bottom: 1px solid var(--v3-line);
+}
+
+:root[data-ui="v3"] section#queue #workflowEventLog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--v3-space-3);
+}
+
+:root[data-ui="v3"] section#queue .event-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 0.6fr) minmax(160px, 0.65fr) minmax(0, 1.6fr);
+  gap: var(--v3-space-3);
+  padding: 13px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--v3-line);
+  background: var(--v3-canvas);
+  align-items: start;
+}
+
+:root[data-ui="v3"] section#queue .event-row .event-time {
+  color: var(--v3-gold);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+}
+
+:root[data-ui="v3"] section#queue .event-row strong {
+  color: var(--v3-text);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.55;
+}
+
+:root[data-ui="v3"] section#queue .event-row .event-message {
+  color: var(--v3-muted);
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+/* Footer disclaimer notice */
+:root[data-ui="v3"] section#queue .workflow-disclaimer {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--v3-line);
+  border-inline-start: 3px solid var(--v3-gold);
+  background: var(--v3-surface);
+  color: var(--v3-muted);
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+/* Queue responsive adjustments (mobile <= 680px) */
+@media (max-width: 680px) {
+  :root[data-ui="v3"] section#queue .workflow-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--v3-space-2);
+  }
+
+  :root[data-ui="v3"] section#queue .workflow-stat {
+    padding: 12px 10px;
+    border-inline-start-width: 3px;
+  }
+
+  :root[data-ui="v3"] section#queue .workflow-stat span {
+    font-size: 11px;
+  }
+
+  :root[data-ui="v3"] section#queue .workflow-stat strong {
+    font-size: 24px;
+  }
+
+  :root[data-ui="v3"] section#queue .workflow-queue-card,
+  :root[data-ui="v3"] section#queue .workflow-events-card {
+    padding: var(--v3-space-4);
+  }
+
+  :root[data-ui="v3"] section#queue .approval-item {
+    padding: var(--v3-space-4);
+  }
+
+  :root[data-ui="v3"] section#queue .approval-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  :root[data-ui="v3"] section#queue .approval-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+  }
+
+  :root[data-ui="v3"] section#queue .approval-actions button,
+  :root[data-ui="v3"] section#queue .approval-item > button.secondary {
+    width: 100%;
+    text-align: center;
+  }
+
+  :root[data-ui="v3"] section#queue .event-row {
+    grid-template-columns: 1fr;
+    gap: 6px;
+    padding: 12px 14px;
+  }
+}
+
+
+/* ==========================================================================
+   SECTION: CONNECTED ACCOUNTS & INTEGRATIONS (#accounts) — Stage 5 Redesign
+   Strictly isolated under :root[data-ui="v3"] section#accounts
+   ========================================================================== */
+
+:root[data-ui="v3"] section#accounts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--v3-space-5);
+}
+
+:root[data-ui="v3"] section#accounts .ht-workspace-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--v3-space-2);
+}
+
+:root[data-ui="v3"] section#accounts .section-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--v3-space-4);
+  flex-wrap: wrap;
+}
+
+:root[data-ui="v3"] section#accounts .section-head .sub {
+  color: var(--v3-muted);
+  font-size: 14px;
+  margin: var(--v3-space-1) 0 0;
+}
+
+:root[data-ui="v3"] section#accounts .readonly-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 14px;
+  border-radius: var(--v3-radius-pill);
+  border: 1px solid rgba(216, 169, 86, 0.36);
+  background: rgba(216, 169, 86, 0.1);
+  color: var(--v3-gold);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* Reactive connected accounts summary toolbar */
+:root[data-ui="v3"] section#accounts .ht-accounts-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--v3-space-3);
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--v3-line);
+  background: var(--v3-surface);
+}
+
+:root[data-ui="v3"] section#accounts .ht-accounts-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: var(--v3-radius-pill);
+  border: 1px solid var(--v3-line);
+  background: var(--v3-raised);
+  color: var(--v3-text);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-ui="v3"] section#accounts .ht-accounts-status-badge.is-ok {
+  border-color: rgba(95, 207, 164, 0.5);
+  background: var(--v3-tint-success);
+  color: var(--v3-success);
+}
+
+:root[data-ui="v3"] section#accounts .ht-accounts-status-badge.is-ok::before {
+  content: "✓";
+  font-weight: 800;
+}
+
+:root[data-ui="v3"] section#accounts .ht-accounts-status-badge.is-warn {
+  border-color: rgba(240, 195, 106, 0.5);
+  background: var(--v3-tint-warning);
+  color: var(--v3-warning);
+}
+
+:root[data-ui="v3"] section#accounts .ht-accounts-status-badge.is-warn::before {
+  content: "!";
+  font-weight: 800;
+}
+
+/* 3-platform cards grid */
+:root[data-ui="v3"] section#accounts .grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--v3-space-5);
+  align-items: stretch;
+}
+
+:root[data-ui="v3"] section#accounts article.card.platform {
+  display: flex;
+  flex-direction: column;
+  gap: var(--v3-space-3);
+  padding: var(--v3-space-5);
+  border-radius: var(--v3-radius-panel);
+  border: 1px solid var(--v3-line);
+  border-top: 3px solid var(--v3-gold);
+  background: var(--v3-surface);
+  box-shadow: var(--v3-shadow-float);
+  min-width: 0;
+}
+
+:root[data-ui="v3"] section#accounts article.card.platform.platform-youtube {
+  border-top-color: var(--v3-danger);
+}
+
+:root[data-ui="v3"] section#accounts article.card.platform.platform-facebook {
+  border-top-color: var(--v3-info);
+}
+
+:root[data-ui="v3"] section#accounts article.card.platform.platform-instagram {
+  border-top-color: rgba(244, 114, 182, 0.95);
+}
+
+:root[data-ui="v3"] section#accounts .platform-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--v3-space-3);
+}
+
+:root[data-ui="v3"] section#accounts .platform .logo {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+:root[data-ui="v3"] section#accounts .platform .logo svg {
+  width: 22px;
+  height: 22px;
+}
+
+:root[data-ui="v3"] section#accounts .platform.platform-youtube .logo {
+  background: var(--v3-tint-danger);
+  border: 1px solid rgba(255, 143, 143, 0.35);
+  color: var(--v3-danger);
+}
+
+:root[data-ui="v3"] section#accounts .platform.platform-facebook .logo {
+  background: var(--v3-tint-info);
+  border: 1px solid rgba(134, 180, 255, 0.35);
+  color: var(--v3-info);
+}
+
+:root[data-ui="v3"] section#accounts .platform.platform-instagram .logo {
+  background: rgba(244, 114, 182, 0.14);
+  border: 1px solid rgba(244, 114, 182, 0.38);
+  color: rgba(244, 114, 182, 0.95);
+}
+
+:root[data-ui="v3"] section#accounts .platform h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--v3-text);
+}
+
+:root[data-ui="v3"] section#accounts .platform > p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--v3-muted);
+}
+
+/* Semantic platform status pills (color + non-color glyph) */
+:root[data-ui="v3"] section#accounts .platform .status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: var(--v3-radius-pill);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+:root[data-ui="v3"] section#accounts .platform .status[data-state="verified"],
+:root[data-ui="v3"] section#accounts .platform .status[data-state="connected"] {
+  border-color: rgba(95, 207, 164, 0.48);
+  background: var(--v3-tint-success);
+  color: var(--v3-success);
+}
+
+:root[data-ui="v3"] section#accounts .platform .status[data-state="verified"]::before,
+:root[data-ui="v3"] section#accounts .platform .status[data-state="connected"]::before {
+  content: "✓";
+  font-weight: 800;
+}
+
+:root[data-ui="v3"] section#accounts .platform .status[data-state="needs_reconnect"],
+:root[data-ui="v3"] section#accounts .platform .status[data-state="permission_missing"],
+:root[data-ui="v3"] section#accounts .platform .status[data-state="asset_unavailable"],
+:root[data-ui="v3"] section#accounts .platform .status[data-state="stale"] {
+  border-color: rgba(240, 195, 106, 0.5);
+  background: var(--v3-tint-warning);
+  color: var(--v3-warning);
+}
+
+:root[data-ui="v3"] section#accounts .platform .status[data-state="needs_reconnect"]::before,
+:root[data-ui="v3"] section#accounts .platform .status[data-state="permission_missing"]::before,
+:root[data-ui="v3"] section#accounts .platform .status[data-state="asset_unavailable"]::before,
+:root[data-ui="v3"] section#accounts .platform .status[data-state="stale"]::before {
+  content: "!";
+  font-weight: 800;
+}
+
+:root[data-ui="v3"] section#accounts .platform .status[data-state="disconnected"],
+:root[data-ui="v3"] section#accounts .platform .status[data-state="temp_error"] {
+  border-color: rgba(255, 143, 143, 0.48);
+  background: var(--v3-tint-danger);
+  color: var(--v3-danger);
+}
+
+:root[data-ui="v3"] section#accounts .platform .status[data-state="disconnected"]::before,
+:root[data-ui="v3"] section#accounts .platform .status[data-state="temp_error"]::before {
+  content: "✕";
+  font-weight: 800;
+}
+
+/* Metadata + actions stacked cleanly so Arabic status text is never truncated */
+:root[data-ui="v3"] section#accounts .platform-foot {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--v3-space-3);
+  margin-top: 2px;
+}
+
+:root[data-ui="v3"] section#accounts .platform-foot > .muted {
+  display: block;
+  padding: 10px 12px;
+  border-radius: var(--v3-radius-control);
+  border: 1px solid var(--v3-line);
+  background: var(--v3-canvas);
+  color: var(--v3-text);
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+}
+
+:root[data-ui="v3"] section#accounts .platform-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--v3-space-2);
+}
+
+:root[data-ui="v3"] section#accounts .platform-actions button {
+  min-height: 38px;
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: var(--v3-radius-control);
+}
+
+:root[data-ui="v3"] section#accounts .platform-actions button:not(.secondary) {
+  background: var(--v3-gold);
+  color: var(--v3-on-gold);
+  border: 1px solid var(--v3-gold);
+}
+
+:root[data-ui="v3"] section#accounts .platform-actions button:not(.secondary):hover {
+  filter: brightness(1.06);
+}
+
+:root[data-ui="v3"] section#accounts .platform-actions button.secondary {
+  background: var(--v3-raised);
+  color: var(--v3-text);
+  border: 1px solid var(--v3-line);
+}
+
+:root[data-ui="v3"] section#accounts .platform-actions button.secondary:hover {
+  border-color: var(--v3-gold);
+}
+
+/* Balanced mini-stats grid (2 columns + full-width 3rd stat for handles/views) */
+:root[data-ui="v3"] section#accounts .mini-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--v3-space-2);
+  margin-top: auto;
+  padding-top: var(--v3-space-2);
+}
+
+:root[data-ui="v3"] section#accounts .mini-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--v3-line);
+  background: var(--v3-canvas);
+  min-width: 0;
+}
+
+:root[data-ui="v3"] section#accounts .mini-stat:nth-child(3) {
+  grid-column: 1 / -1;
+}
+
+:root[data-ui="v3"] section#accounts .mini-stat span {
+  font-size: 12px;
+  color: var(--v3-muted);
+  font-weight: 600;
+}
+
+:root[data-ui="v3"] section#accounts .mini-stat strong {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--v3-text);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+}
+
+/* Connection management & disconnect panel */
+:root[data-ui="v3"] section#accounts details.card.connections {
+  background: var(--v3-surface);
+  border: 1px solid var(--v3-line);
+  border-radius: var(--v3-radius-panel);
+  padding: var(--v3-space-5);
+  box-shadow: var(--v3-shadow-float);
+}
+
+:root[data-ui="v3"] section#accounts details.card.connections summary {
+  color: var(--v3-text);
+  font-size: 16px;
+  font-weight: 700;
+  list-style-position: inside;
+}
+
+:root[data-ui="v3"] section#accounts #connectionList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--v3-space-3);
+  margin-top: var(--v3-space-3);
+}
+
+:root[data-ui="v3"] section#accounts #connectionList .connection {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--v3-space-4);
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--v3-line);
+  background: var(--v3-canvas);
+}
+
+:root[data-ui="v3"] section#accounts #connectionList .connection strong {
+  display: block;
+  color: var(--v3-text);
+  font-size: 14px;
+  font-weight: 700;
+  margin-bottom: 3px;
+}
+
+:root[data-ui="v3"] section#accounts #connectionList .connection .muted {
+  color: var(--v3-muted);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+:root[data-ui="v3"] section#accounts #connectionList .connection button[data-disconnect] {
+  flex-shrink: 0;
+  white-space: nowrap;
+  min-height: 38px;
+  padding: 7px 14px;
+  border-radius: var(--v3-radius-control);
+  border: 1px solid rgba(255, 143, 143, 0.42);
+  background: var(--v3-tint-danger);
+  color: var(--v3-danger);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+:root[data-ui="v3"] section#accounts #connectionList .connection button[data-disconnect]:hover {
+  background: rgba(255, 143, 143, 0.22);
+}
+
+/* Accounts responsive adjustments (tablet <= 1024px) */
+@media (max-width: 1024px) {
+  :root[data-ui="v3"] section#accounts .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Accounts responsive adjustments (mobile <= 680px) */
+@media (max-width: 680px) {
+  :root[data-ui="v3"] section#accounts .grid {
+    grid-template-columns: 1fr;
+    gap: var(--v3-space-4);
+  }
+
+  :root[data-ui="v3"] section#accounts article.card.platform,
+  :root[data-ui="v3"] section#accounts details.card.connections {
+    padding: var(--v3-space-4);
+  }
+
+  :root[data-ui="v3"] section#accounts .platform-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  :root[data-ui="v3"] section#accounts .platform-actions button {
+    width: 100%;
+    text-align: center;
+  }
+
+  :root[data-ui="v3"] section#accounts #connectionList .connection {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--v3-space-3);
+  }
+
+  :root[data-ui="v3"] section#accounts #connectionList .connection button[data-disconnect] {
+    width: 100%;
+    text-align: center;
+  }
+}
+
 /* Respect reduced motion */
 @media (prefers-reduced-motion: reduce) {
   :root[data-ui="v3"] *,
