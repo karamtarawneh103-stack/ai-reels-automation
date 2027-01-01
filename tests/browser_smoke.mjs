@@ -240,7 +240,7 @@ async function testAuthMotionUnderReducedMotion(browser, errors) {
   try {
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#authView', { state: 'visible', timeout: 15_000 });
-    await page.waitForFunction(() => document.body.dataset.authState === 'signed_out', null, { timeout: 15_000 });
+    await page.waitForFunction(() => document.body.dataset.authState === 'unauthenticated', null, { timeout: 15_000 });
 
     const motion = await page.evaluate(() => {
       const read = (selector, pseudo) => {

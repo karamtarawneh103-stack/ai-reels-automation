@@ -133,7 +133,7 @@ async function saveAutomationSchedule(targetKey,card){
  return true;
 }
 function parseSlotTime24(value){
- const match=/^(\d{1,2}):(\d{2})$/.exec(String(value||'').trim());
+ const match=/^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(String(value||'').trim());
  if(!match)return null;
  const h24=Number(match[1]),min=Number(match[2]);
  if(!Number.isInteger(h24)||!Number.isInteger(min)||h24<0||h24>23||min<0||min>59)return null;
@@ -175,7 +175,8 @@ function appendCustomScheduleSlot(host,value){
  hourSelect.addEventListener('change',()=>syncHidden('hour'));
  minuteSelect.addEventListener('change',()=>syncHidden('minute'));
  periodSelect.addEventListener('change',()=>syncHidden('period'));
- picker.append(hourSelect,minuteSelect,periodSelect);
+ const separator=node('span','automation-slot-sep',':');separator.setAttribute('aria-hidden','true');
+ picker.append(hourSelect,separator,minuteSelect,periodSelect);
  const remove=node('button','secondary automation-slot-remove','حذف');remove.type='button';remove.dataset.removeScheduleSlot='true';
  row.append(hidden,picker,remove);host.appendChild(row);return row;
 }
