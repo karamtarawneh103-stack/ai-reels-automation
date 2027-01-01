@@ -187,7 +187,7 @@ class DashboardUiTests(unittest.TestCase):
   html=self.client.get('/').text
   css=self.client.get('/static/css/app.css').text
   orbital_css=self.client.get('/static/css/auth_orbital.css').text
-  self.assertIn('/static/css/auth_orbital.css?v=1',html)
+  self.assertIn('/static/css/auth_orbital.css?v=2',html)
   for platform in ('facebook','instagram','youtube'):
    self.assertIn(f'/static/assets/auth-orbit-{platform}.webp',html)
    asset=self.client.get(f'/static/assets/auth-orbit-{platform}.webp')
@@ -201,7 +201,7 @@ class DashboardUiTests(unittest.TestCase):
   self.assertIn('.auth-title-sheen{',orbital_css)
   self.assertNotIn('animation-play-state:paused',orbital_css)
   self.assertNotIn('animation-play-state: paused',orbital_css)
-  self.assertIn('@media (prefers-reduced-motion:reduce)',orbital_css)
+  self.assertNotIn('@media (prefers-reduced-motion:reduce)',orbital_css)
   self.assertIn('body:not(.authenticated) .app-shell{display:none!important}',css)
   js=self.client.get('/static/js/app.js').text
   self.assertNotIn('setAuthSlide',js)

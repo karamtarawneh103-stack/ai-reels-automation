@@ -29,7 +29,7 @@ class TestStudioUXV2(unittest.TestCase):
         self.assertIn('data-library-cols="4"', html)
         self.assertIn("studio_nav_v2.js?v=5", html)
         head_html = html.split("</head>", 1)[0]
-        app_css = head_html.index('<link rel="stylesheet" href="/static/css/app.css?v=46">')
+        app_css = head_html.index('<link rel="stylesheet" href="/static/css/app.css?v=47">')
         live_publish_css = head_html.index('<link rel="stylesheet" href="/static/css/live_publish.css?v=3">')
         ux_css = head_html.index('<link rel="stylesheet" href="/static/css/studio_ux_v2.css?v=5">')
         analytics_css = head_html.index('<link rel="stylesheet" href="/static/css/analytics.css?v=1">')
