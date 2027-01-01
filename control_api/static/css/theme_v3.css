@@ -879,9 +879,11 @@
 
 :root[data-ui="v3"] section#dashboard section.home-accounts a.home-platform {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--v3-space-3);
+  min-width: 0;
   min-height: 68px;
   padding: var(--v3-space-4);
   border: 1px solid var(--v3-line);
@@ -910,6 +912,8 @@
 :root[data-ui="v3"] section#dashboard section.home-accounts a.home-platform strong {
   display: inline-flex;
   align-items: center;
+  max-width: 100%;
+  min-width: 0;
   padding: 4px 11px;
   border-radius: var(--v3-radius-pill);
   border: 1px solid var(--v3-line);
@@ -918,6 +922,15 @@
   font-size: 12.5px;
   font-weight: 600;
   line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+:root[data-ui="v3"] section#dashboard section.home-accounts a.home-platform strong[data-state="stale"] {
+  border-color: var(--v3-line);
+  background: var(--v3-raised);
+  color: var(--v3-text);
 }
 
 :root[data-ui="v3"] section#dashboard section.home-accounts a.home-platform strong[data-state="connected"],
@@ -1801,6 +1814,7 @@
 
 :root[data-ui="v3"] section#accounts .platform-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--v3-space-3);
@@ -1858,11 +1872,16 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  max-width: 100%;
+  min-width: 0;
   padding: 5px 12px;
   border-radius: var(--v3-radius-pill);
   font-size: 12px;
   font-weight: 700;
-  white-space: nowrap;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
 }
 
 :root[data-ui="v3"] section#accounts .platform .status[data-state="verified"],
@@ -1878,10 +1897,15 @@
   font-weight: 800;
 }
 
+:root[data-ui="v3"] section#accounts .platform .status[data-state="stale"] {
+  border-color: var(--v3-line);
+  background: var(--v3-raised);
+  color: var(--v3-text);
+}
+
 :root[data-ui="v3"] section#accounts .platform .status[data-state="needs_reconnect"],
 :root[data-ui="v3"] section#accounts .platform .status[data-state="permission_missing"],
-:root[data-ui="v3"] section#accounts .platform .status[data-state="asset_unavailable"],
-:root[data-ui="v3"] section#accounts .platform .status[data-state="stale"] {
+:root[data-ui="v3"] section#accounts .platform .status[data-state="asset_unavailable"] {
   border-color: rgba(240, 195, 106, 0.5);
   background: var(--v3-tint-warning);
   color: var(--v3-warning);
@@ -1889,8 +1913,7 @@
 
 :root[data-ui="v3"] section#accounts .platform .status[data-state="needs_reconnect"]::before,
 :root[data-ui="v3"] section#accounts .platform .status[data-state="permission_missing"]::before,
-:root[data-ui="v3"] section#accounts .platform .status[data-state="asset_unavailable"]::before,
-:root[data-ui="v3"] section#accounts .platform .status[data-state="stale"]::before {
+:root[data-ui="v3"] section#accounts .platform .status[data-state="asset_unavailable"]::before {
   content: "!";
   font-weight: 800;
 }
@@ -3010,6 +3033,14 @@
 :root[data-ui="v3"] .account-light[data-state="connected"]::before {
   background: var(--v3-success);
   animation: v3-light-pulse 2.4s ease-out infinite;
+}
+
+:root[data-ui="v3"] .account-light[data-state="linked"] {
+  color: var(--v3-text);
+}
+
+:root[data-ui="v3"] .account-light[data-state="linked"]::before {
+  background: var(--v3-gold);
 }
 
 :root[data-ui="v3"] .account-light[data-state="attention"]::before {
