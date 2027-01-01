@@ -56,7 +56,8 @@
   // Videos with a rate first, best rate on top; the rest follow by views.
   function orderVideos(videos) {
     const list = Array.isArray(videos) ? videos.slice() : [];
-    const rated = (video) => Boolean(video && video.enough_data && Number.isFinite(Number(video.subscribers_per_1000_views)));
+    const rated = (video) =>
+      Boolean(video && video.enough_data && Number.isFinite(Number(video.subscribers_per_1000_views)));
     return list.sort((a, b) => {
       if (rated(a) !== rated(b)) return rated(a) ? -1 : 1;
       if (rated(a)) {
@@ -84,18 +85,34 @@
       const available = videos.filter((video) => video.enough_data).length;
       return {
         ready: false,
-        text: 'لا تكفي بيانات الفترة للمقارنة بين المقاطع. المطلوب: ' + minimumVideos + ' مقاطع على الأقل، لكل منها '
-          + formatCount(minimumViews) + ' مشاهدة فأكثر. المتوفر: ' + available + '.',
+        text:
+          'لا تكفي بيانات الفترة للمقارنة بين المقاطع. المطلوب: ' +
+          minimumVideos +
+          ' مقاطع على الأقل، لكل منها ' +
+          formatCount(minimumViews) +
+          ' مشاهدة فأكثر. المتوفر: ' +
+          available +
+          '.',
       };
     }
     const ordered = orderVideos(videos);
     const best = ordered[0];
-    const mostViewed = videos.filter((video) => video.enough_data)
+    const mostViewed = videos
+      .filter((video) => video.enough_data)
       .sort((a, b) => (Number(b.views) || 0) - (Number(a.views) || 0))[0];
-    let text = 'الأعلى جلباً للمشتركين: «' + videoName(best) + '». معدل المشتركين الجدد لكل 1000 مشاهدة: '
-      + formatRate(best.subscribers_per_1000_views) + '.';
+    let text =
+      'الأعلى جلباً للمشتركين: «' +
+      videoName(best) +
+      '». معدل المشتركين الجدد لكل 1000 مشاهدة: ' +
+      formatRate(best.subscribers_per_1000_views) +
+      '.';
     if (mostViewed && mostViewed.video_id !== best.video_id) {
-      text += ' الأكثر مشاهدة «' + videoName(mostViewed) + '» معدله ' + formatRate(mostViewed.subscribers_per_1000_views) + '.';
+      text +=
+        ' الأكثر مشاهدة «' +
+        videoName(mostViewed) +
+        '» معدله ' +
+        formatRate(mostViewed.subscribers_per_1000_views) +
+        '.';
     }
     return { ready: true, text };
   }
@@ -113,10 +130,21 @@
       return { text: 'لا يوجد حساب ' + label + ' مرتبط. اربطه من «الحسابات».', accounts: true };
     }
     if (status === 'needs_permission') {
+      if (
+        platform === 'facebook' &&
+        (state.grant_via === 'meta_app' || (Array.isArray(state.missing) && state.missing.includes('read_insights')))
+      ) {
+        return {
+          text: 'الحساب مرتبط، لكن إحصاءات صفحة Facebook غير متاحة: صلاحية read_insights غير مفعّلة في تطبيق Meta، وإعادة الربط لا تضيفها.',
+          accounts: false,
+        };
+      }
       const lead = 'الحساب مرتبط، لكن صلاحية الإحصاءات (' + missing + ') غير ممنوحة.';
       if (state.grant_via === 'login_configuration') {
         return {
-          text: lead + ' تُضاف هذه الصلاحية أولاً إلى إعداد تسجيل الدخول في لوحة تطبيق Meta، ثم يُعاد ربط الحساب من «الحسابات».',
+          text:
+            lead +
+            ' تُضاف هذه الصلاحية أولاً إلى إعداد تسجيل الدخول في لوحة تطبيق Meta، ثم يُعاد ربط الحساب من «الحسابات».',
           accounts: false,
         };
       }
@@ -124,8 +152,9 @@
     }
     if (status === 'setup_required') {
       return {
-        text: 'خدمة YouTube Analytics API غير مفعّلة في مشروع Google Cloud الذي تسجّل المنصة الدخول إلى YouTube من خلاله. '
-          + 'تُفعَّل من Google Cloud Console: APIs & Services ← Library ← YouTube Analytics API ← Enable، ثم اضغط «تحديث» هنا بعد دقائق.',
+        text:
+          'خدمة YouTube Analytics API غير مفعّلة في مشروع Google Cloud الذي تسجّل المنصة الدخول إلى YouTube من خلاله. ' +
+          'تُفعَّل من Google Cloud Console: APIs & Services ← Library ← YouTube Analytics API ← Enable، ثم اضغط «تحديث» هنا بعد دقائق.',
         accounts: false,
       };
     }
@@ -139,7 +168,10 @@
       return { text: 'انتهت صلاحية اتصال ' + label + ' وتعذر تجديده. أعد ربط الحساب من «الحسابات».', accounts: true };
     }
     if (status === 'not_built') {
-      return { text: 'صلاحية الإحصاءات ممنوحة. أرقام ' + label + ' تُضاف إلى هذه الصفحة في خطوة لاحقة.', accounts: false };
+      return {
+        text: 'صلاحية الإحصاءات ممنوحة. أرقام ' + label + ' تُضاف إلى هذه الصفحة في خطوة لاحقة.',
+        accounts: false,
+      };
     }
     return { text: 'تعذر جلب أرقام ' + label + ' الآن. أعد المحاولة بعد قليل.', accounts: false };
   }
@@ -213,7 +245,8 @@
     if (video.enough_data) {
       const track = el('span', 'analytics-bar');
       const share = rateShare(video, best);
-      if (share > 0) {   // a rate of zero draws no mark
+      if (share > 0) {
+        // a rate of zero draws no mark
         const fill = el('span', 'analytics-bar-fill');
         fill.style.inlineSize = (share * 100).toFixed(1) + '%';
         track.append(fill);
@@ -271,8 +304,15 @@
 
     const kpis = el('div', 'analytics-kpis');
     kpis.append(
-      kpi('مشتركون جدد', compactCount(summary.subscribers_gained),
-        'الصافي ' + signedCount(summary.net_subscribers) + ' · إلغاءات الاشتراك ' + formatCount(summary.subscribers_lost), true),
+      kpi(
+        'مشتركون جدد',
+        compactCount(summary.subscribers_gained),
+        'الصافي ' +
+          signedCount(summary.net_subscribers) +
+          ' · إلغاءات الاشتراك ' +
+          formatCount(summary.subscribers_lost),
+        true,
+      ),
       kpi('المشاهدات', compactCount(summary.views)),
       kpi('دقائق المشاهدة', compactCount(summary.watch_minutes)),
     );
@@ -284,9 +324,14 @@
     if (Array.isArray(state.videos) && state.videos.length) {
       card.append(
         videoTable(state),
-        el('p', 'analytics-footnote', 'YouTube ينسب المشترك الجديد إلى المقطع الذي اشترك المشاهد من صفحته فقط، '
-          + 'فمجموع المقاطع قد يقلّ عن إجمالي القناة. تُعرض أعلى 50 مقطعاً مشاهدةً في الفترة، ولا يظهر المعدل لمقطع دون '
-          + formatCount(state.minimum_views_for_rate) + ' مشاهدة.'),
+        el(
+          'p',
+          'analytics-footnote',
+          'YouTube ينسب المشترك الجديد إلى المقطع الذي اشترك المشاهد من صفحته فقط، ' +
+            'فمجموع المقاطع قد يقلّ عن إجمالي القناة. تُعرض أعلى 50 مقطعاً مشاهدةً في الفترة، ولا يظهر المعدل لمقطع دون ' +
+            formatCount(state.minimum_views_for_rate) +
+            ' مشاهدة.',
+        ),
       );
     }
     return card;
@@ -310,7 +355,10 @@
     if (!body) return;
     const platforms = (entry.result && entry.result.platforms) || {};
     const stamp = el('p', 'analytics-stamp', 'قُرئت الأرقام من المنصات الساعة ');
-    stamp.append(ltr(entry.at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })), document.createTextNode('.'));
+    stamp.append(
+      ltr(entry.at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })),
+      document.createTextNode('.'),
+    );
     body.replaceChildren(
       youtubeCard(platforms.youtube),
       statusCard('facebook', platforms.facebook),
@@ -322,7 +370,10 @@
   async function load(force) {
     const body = $('analyticsBody');
     if (!body || !window.HTStudioComposer || typeof window.HTStudioComposer.requestApi !== 'function') return;
-    if (!force && cache.has(days)) { render(cache.get(days)); return; }
+    if (!force && cache.has(days)) {
+      render(cache.get(days));
+      return;
+    }
     if (!force && loadingDays === days) return;
     const mine = ++requestToken;
     const wanted = days;
@@ -341,7 +392,10 @@
       failure.textContent = (error && error.message) || 'تعذر تحميل التحليلات.';
       body.replaceChildren(failure);
     } finally {
-      if (mine === requestToken) { loadingDays = null; setBusy(false); }
+      if (mine === requestToken) {
+        loadingDays = null;
+        setBusy(false);
+      }
     }
   }
 
@@ -361,7 +415,8 @@
     loadingDays = null;
     cache.clear();
     setBusy(false);
-    if ($('analyticsBody')) $('analyticsBody').replaceChildren(el('div', 'empty', 'تظهر الأرقام هنا بعد تسجيل الدخول.'));
+    if ($('analyticsBody'))
+      $('analyticsBody').replaceChildren(el('div', 'empty', 'تظهر الأرقام هنا بعد تسجيل الدخول.'));
   }
 
   function init() {
@@ -375,12 +430,20 @@
     });
     document.addEventListener('htstudio:session-cleared', reset);
     const section = $('analytics');
-    const signedIn = typeof window.HTStudioAuthStatus === 'function' && window.HTStudioAuthStatus().state === 'authenticated';
+    const signedIn =
+      typeof window.HTStudioAuthStatus === 'function' && window.HTStudioAuthStatus().state === 'authenticated';
     if (section && !section.classList.contains('hidden') && signedIn) load(false);
   }
 
   window.HTStudioAnalytics = {
-    formatCount, compactCount, signedCount, formatRate, orderVideos, rateShare, leadFinding, platformMessage,
+    formatCount,
+    compactCount,
+    signedCount,
+    formatRate,
+    orderVideos,
+    rateShare,
+    leadFinding,
+    platformMessage,
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

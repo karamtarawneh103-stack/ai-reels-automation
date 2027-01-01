@@ -30,6 +30,8 @@
     previewDraftId: null,
     execMode: 'now',
     capabilities: {},
+    selectedIds: new Set(),
+    bulkDeleting: false,
   };
 
   function normalizeArabicWord(word) {
@@ -278,6 +280,69 @@
     window.HTStudioNavV2?.syncWorkspaceLinks?.(document, 'studio');
   }
 
+  function syncBulkBar(filteredRows) {
+    const bar = $('draftsBulkBar');
+    const selectAll = $('draftsSelectAll');
+    const delBtn = $('draftsBulkDelete');
+    const list = Array.isArray(filteredRows) ? filteredRows : filterAndSortDrafts(allDrafts());
+    if (bar) bar.hidden = list.length === 0;
+    const selectedCount = state.selectedIds.size;
+    if (selectAll) {
+      selectAll.disabled = state.bulkDeleting || list.length === 0;
+      selectAll.checked = list.length > 0 && list.every((row) => state.selectedIds.has(row.id));
+      selectAll.indeterminate = selectedCount > 0 && !selectAll.checked;
+    }
+    if (delBtn) {
+      delBtn.textContent = `حذف المحدد (${selectedCount})`;
+      delBtn.disabled = state.bulkDeleting || selectedCount === 0;
+    }
+  }
+
+  async function bulkDeleteSelected() {
+    const ids = Array.from(state.selectedIds);
+    if (!ids.length || state.bulkDeleting) return;
+    const accepted =
+      typeof window.htConfirm === 'function' &&
+      (await window.htConfirm(
+        `حذف ${ids.length} مسودة محددة؟ لن تُحذف سجلات الموافقات أو الوسائط المرتبطة بها.`,
+        {
+          title: 'تأكيد الحذف الجماعي للمسودات',
+          confirmText: `حذف المحدد (${ids.length})`,
+          cancelText: 'إلغاء',
+          danger: true,
+        },
+      ));
+    if (accepted !== true) return;
+    state.bulkDeleting = true;
+    syncBulkBar();
+    let deletedCount = 0;
+    let failedCount = 0;
+    try {
+      for (const id of ids) {
+        const ok = await window.HTStudioComposer?.deleteDraftById?.(id, {
+          skipConfirm: true,
+          silent: true,
+        });
+        if (ok) {
+          deletedCount += 1;
+          state.selectedIds.delete(id);
+        } else {
+          failedCount += 1;
+        }
+      }
+    } finally {
+      state.bulkDeleting = false;
+      renderDraftsScreen();
+    }
+    if (failedCount === 0) {
+      window.htNotify?.(`تم حذف ${deletedCount} مسودة بنجاح.`, { type: 'success' });
+    } else if (deletedCount > 0) {
+      window.htNotify?.(`تم حذف ${deletedCount} مسودة، وتعذر حذف ${failedCount} مسودة.`, { type: 'warning' });
+    } else {
+      window.htNotify?.(`تعذر حذف ${failedCount} مسودة.`, { type: 'error' });
+    }
+  }
+
   function renderDraftsScreen() {
     const rows = allDrafts();
     renderKpis(rows);
@@ -294,7 +359,12 @@
     }
 
     const filtered = filterAndSortDrafts(rows);
+    const visibleIdSet = new Set(filtered.map((row) => row.id));
+    Array.from(state.selectedIds).forEach((id) => {
+      if (!visibleIdSet.has(id)) state.selectedIds.delete(id);
+    });
     const total = filtered.length;
+    syncBulkBar(filtered);
     const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
     if (state.page > totalPages) state.page = totalPages;
 
@@ -355,13 +425,27 @@
       const st = getDraftStatus(row);
       const top = document.createElement('div');
       top.className = 'draft-card-top';
+      const selectWrap = document.createElement('label');
+      selectWrap.className = 'draft-card-select';
+      const selectBox = document.createElement('input');
+      selectBox.type = 'checkbox';
+      selectBox.className = 'draft-select-checkbox';
+      selectBox.checked = state.selectedIds.has(row.id);
+      selectBox.disabled = state.bulkDeleting;
+      selectBox.setAttribute('aria-label', 'تحديد المسودة ' + (row.title || 'بدون عنوان'));
+      selectBox.addEventListener('change', () => {
+        if (selectBox.checked) state.selectedIds.add(row.id);
+        else state.selectedIds.delete(row.id);
+        syncBulkBar(filtered);
+      });
+      selectWrap.appendChild(selectBox);
       const title = document.createElement('h4');
       title.className = 'draft-card-title';
       title.textContent = row.title || 'مسودة بدون عنوان';
       const badge = document.createElement('span');
       badge.className = 'draft-status-badge is-' + st;
       badge.textContent = statusLabel(st);
-      top.append(title, badge);
+      top.append(selectWrap, title, badge);
 
       const badges = document.createElement('div');
       badges.className = 'draft-card-badges';
@@ -804,6 +888,18 @@
     $('draftsLoadMore')?.addEventListener('click', () => {
       state.visibleLimit += PAGE_SIZE;
       renderDraftsScreen();
+    });
+    $('draftsSelectAll')?.addEventListener('change', (e) => {
+      const filtered = filterAndSortDrafts(allDrafts());
+      if (e.target.checked) {
+        filtered.forEach((row) => state.selectedIds.add(row.id));
+      } else {
+        filtered.forEach((row) => state.selectedIds.delete(row.id));
+      }
+      renderDraftsScreen();
+    });
+    $('draftsBulkDelete')?.addEventListener('click', () => {
+      bulkDeleteSelected();
     });
     $('draftsNewBtn')?.addEventListener('click', () => {
       $('studioNewDraft')?.click();

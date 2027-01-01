@@ -771,3 +771,26 @@
   color: #334155;
   border-color: rgba(100, 116, 139, 0.28);
 }
+
+.drafts-bulk-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.drafts-select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: 0.88rem;
+}
+.draft-card-select {
+  display: inline-flex;
+  align-items: center;
+  padding-top: 2px;
+  cursor: pointer;
+}
+.draft-card-top .draft-card-title {
+  flex: 1;
+}

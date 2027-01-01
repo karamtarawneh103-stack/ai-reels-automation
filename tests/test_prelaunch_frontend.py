@@ -104,7 +104,7 @@ class PrelaunchFrontendTests(unittest.TestCase):
         for field in ("studioMediaType", "studioMediaUrl", "studioMediaMime", "studioMediaSize",
                       "studioMediaDuration", "studioMediaAspect", "studioMediaItems"):
             self.assertIn(f'id="{field}"', manual)
-        self.assertIn("studio_composer.js?v=32", html)
+        self.assertIn("studio_composer.js?v=33", html)
         self.assertIn("studio_ux_v2.css?v=5", html)
         self.assertIn("select.addEventListener('click',()=>useMediaAsset(asset));", js)
         self.assertIn("'/properties',{method:'POST'}", js)
