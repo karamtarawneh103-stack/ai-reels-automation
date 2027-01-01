@@ -118,20 +118,12 @@
 
   function formatDate(iso) {
     if (!iso) return '—';
+    if (window.HTStudioDate && typeof window.HTStudioDate.format === 'function') {
+      return window.HTStudioDate.format(iso);
+    }
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return '—';
-    try {
-      return d.toLocaleString('ar-JO', {
-        timeZone: 'Asia/Amman',
-        year: 'numeric',
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-    } catch (_) {
-      return d.toLocaleString('ar');
-    }
+    return d.toLocaleString('ar');
   }
 
   function draftExcerpt(row) {
@@ -651,7 +643,9 @@
     renderReadinessChecklist(targets, hasYt, hasMedia);
 
     // Step 6: Formatted schedule preview
-    renderSchedulePreview();
+    const currentHidden = ($('studioScheduleFor')?.value || '').trim();
+    const externalChange = currentHidden !== lastHiddenScheduleVal;
+    syncSchedulePicker({ fromHidden: externalChange });
 
     // Update stepper completion states
     const ytTitleVal = $('studioYoutubeTitle')?.value.trim() || '';
@@ -753,6 +747,234 @@
     });
   }
 
+  const DEFAULT_PUBLISH_SLOTS = ['09:00', '17:00', '21:00'];
+  const MONTH_NAMES_AR = [
+    'يناير (01)',
+    'فبراير (02)',
+    'مارس (03)',
+    'أبريل (04)',
+    'مايو (05)',
+    'يونيو (06)',
+    'يوليو (07)',
+    'أغسطس (08)',
+    'سبتمبر (09)',
+    'أكتوبر (10)',
+    'نوفمبر (11)',
+    'ديسمبر (12)',
+  ];
+  let lastHiddenScheduleVal = '';
+
+  function pad2(n) {
+    return String(n).padStart(2, '0');
+  }
+
+  function daysInMonth(year, month) {
+    return new Date(Date.UTC(year, month, 0)).getUTCDate();
+  }
+
+  function getPublishScheduleSlots(targets) {
+    const remoteSchedules = window.HTStudioWorkflow?.remoteState?.()?.schedules;
+    if (!Array.isArray(remoteSchedules) || !remoteSchedules.length) {
+      return { loaded: false, slots: DEFAULT_PUBLISH_SLOTS.slice() };
+    }
+    const schedulable = targets.filter((t) => t === 'facebook' || t === 'instagram');
+    const wantedKeys = [];
+    if (!schedulable.length || schedulable.includes('facebook')) wantedKeys.push('facebook_news_publish');
+    if (!schedulable.length || schedulable.includes('instagram')) wantedKeys.push('instagram_reels_publish');
+    const slotSet = new Set();
+    remoteSchedules.forEach((sched) => {
+      if (!sched || !sched.enabled || !wantedKeys.includes(sched.target_key)) return;
+      (Array.isArray(sched.schedule_slots) ? sched.schedule_slots : []).forEach((entry) => {
+        const t = typeof entry === 'string' ? entry : entry?.local_time;
+        if (typeof t === 'string' && /^\d{2}:\d{2}$/.test(t.trim())) {
+          slotSet.add(t.trim());
+        }
+      });
+    });
+    return { loaded: true, slots: Array.from(slotSet).sort() };
+  }
+
+  function formatSlotOptionLabel(hhmm) {
+    if (window.HTStudioDate && typeof window.HTStudioDate.formatSlotTime === 'function') {
+      return window.HTStudioDate.formatSlotTime(hhmm);
+    }
+    return hhmm;
+  }
+
+  function localAmmanToIso(localVal) {
+    if (!localVal) return null;
+    if (window.HTStudioDate && typeof window.HTStudioDate.ammanLocalToIso === 'function') {
+      return window.HTStudioDate.ammanLocalToIso(localVal);
+    }
+    const d = new Date(localVal);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  }
+
+  function nowAmman(nowMs = Date.now()) {
+    if (window.HTStudioDate && typeof window.HTStudioDate.nowAmmanParts === 'function') {
+      return window.HTStudioDate.nowAmmanParts(nowMs);
+    }
+    const shifted = new Date(nowMs + 3 * 3600 * 1000);
+    return {
+      year: shifted.getUTCFullYear(),
+      month: shifted.getUTCMonth() + 1,
+      day: shifted.getUTCDate(),
+      hour24: shifted.getUTCHours(),
+      minute: shifted.getUTCMinutes(),
+    };
+  }
+
+  function syncSchedulePicker(options = {}) {
+    const dayEl = $('studioScheduleDay');
+    const monthEl = $('studioScheduleMonth');
+    const yearEl = $('studioScheduleYear');
+    const timeEl = $('studioScheduleTime');
+    const hiddenEl = $('studioScheduleFor');
+    const ytNoteEl = $('studioScheduleYoutubeNote');
+    const targets = selectedPlatforms();
+
+    if (ytNoteEl) {
+      const hasYt = targets.includes('youtube');
+      const hasSchedulable = targets.includes('facebook') || targets.includes('instagram');
+      if (hasYt) {
+        ytNoteEl.textContent = hasSchedulable
+          ? 'ملاحظة: الجدولة التلقائية متاحة لـ Facebook وInstagram فقط؛ لنشر YouTube استخدم «النشر الآن».'
+          : 'الجدولة التلقائية متاحة حالياً لـ Facebook وInstagram فقط؛ يُنشر محتوى YouTube عبر «النشر الآن».';
+        ytNoteEl.hidden = false;
+      } else {
+        ytNoteEl.hidden = true;
+      }
+    }
+
+    if (!dayEl || !monthEl || !yearEl || !timeEl || !hiddenEl) {
+      renderSchedulePreview();
+      return;
+    }
+
+    const nowMs = typeof options.nowMs === 'number' ? options.nowMs : Date.now();
+    const nowParts = nowAmman(nowMs);
+    const hiddenVal = (hiddenEl.value || '').trim();
+    const parsedHidden = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})$/.exec(hiddenVal);
+
+    const fromHidden = Boolean(options.fromHidden);
+    let selYear = fromHidden && parsedHidden ? Number(parsedHidden[1]) : Number(yearEl.value) || nowParts.year;
+    let selMonth = fromHidden && parsedHidden ? Number(parsedHidden[2]) : Number(monthEl.value) || nowParts.month;
+    let selDay = fromHidden && parsedHidden ? Number(parsedHidden[3]) : Number(dayEl.value) || nowParts.day;
+    let selTime = fromHidden && parsedHidden ? parsedHidden[4] : timeEl.value || '';
+
+    const years = [nowParts.year, nowParts.year + 1];
+    if (fromHidden && parsedHidden && !years.includes(selYear)) years.unshift(selYear);
+    yearEl.replaceChildren();
+    years.forEach((y) => {
+      const opt = document.createElement('option');
+      opt.value = String(y);
+      opt.textContent = String(y);
+      if (y < nowParts.year) opt.disabled = true;
+      yearEl.appendChild(opt);
+    });
+    if (!fromHidden && selYear < nowParts.year) selYear = nowParts.year;
+    yearEl.value = String(selYear);
+
+    monthEl.replaceChildren();
+    for (let m = 1; m <= 12; m++) {
+      const opt = document.createElement('option');
+      opt.value = pad2(m);
+      opt.textContent = MONTH_NAMES_AR[m - 1];
+      if (selYear === nowParts.year && m < nowParts.month) opt.disabled = true;
+      monthEl.appendChild(opt);
+    }
+    if (!fromHidden && selYear === nowParts.year && selMonth < nowParts.month) {
+      selMonth = nowParts.month;
+    }
+    monthEl.value = pad2(selMonth);
+
+    const maxDay = daysInMonth(selYear, selMonth);
+    if (selDay > maxDay) selDay = maxDay;
+    if (!fromHidden && selYear === nowParts.year && selMonth === nowParts.month && selDay < nowParts.day) {
+      selDay = nowParts.day;
+    }
+
+    const { slots } = getPublishScheduleSlots(targets);
+    const slotList = slots.slice();
+    if (fromHidden && parsedHidden && selTime && !slotList.includes(selTime)) {
+      slotList.push(selTime);
+      slotList.sort();
+    }
+
+    // If initializing and today has no remaining future slots, advance to tomorrow.
+    if (!fromHidden && !options.userChanged && selYear === nowParts.year && selMonth === nowParts.month && selDay === nowParts.day && slotList.length) {
+      const anyFutureToday = slotList.some((slot) => {
+        const iso = localAmmanToIso(`${selYear}-${pad2(selMonth)}-${pad2(selDay)}T${slot}`);
+        return iso && Date.parse(iso) > nowMs;
+      });
+      if (!anyFutureToday) {
+        const tomorrow = nowAmman(nowMs + 24 * 3600 * 1000);
+        selYear = tomorrow.year;
+        selMonth = tomorrow.month;
+        selDay = tomorrow.day;
+        if (years.includes(selYear)) yearEl.value = String(selYear);
+        monthEl.value = pad2(selMonth);
+      }
+    }
+
+    const finalMaxDay = daysInMonth(selYear, selMonth);
+    if (selDay > finalMaxDay) selDay = finalMaxDay;
+    dayEl.replaceChildren();
+    for (let d = 1; d <= finalMaxDay; d++) {
+      const opt = document.createElement('option');
+      opt.value = pad2(d);
+      opt.textContent = pad2(d);
+      if (selYear === nowParts.year && selMonth === nowParts.month && d < nowParts.day) {
+        opt.disabled = true;
+      }
+      dayEl.appendChild(opt);
+    }
+    dayEl.value = pad2(selDay);
+
+    timeEl.replaceChildren();
+    if (!slotList.length) {
+      const emptyOpt = document.createElement('option');
+      emptyOpt.value = '';
+      emptyOpt.textContent = 'لا توجد أوقات نشر مفعّلة في الجدول';
+      timeEl.appendChild(emptyOpt);
+      timeEl.disabled = true;
+      hiddenEl.value = '';
+      lastHiddenScheduleVal = '';
+      renderSchedulePreview();
+      return;
+    }
+
+    timeEl.disabled = false;
+    let firstEnabledSlot = '';
+    slotList.forEach((slot) => {
+      const opt = document.createElement('option');
+      opt.value = slot;
+      opt.textContent = formatSlotOptionLabel(slot);
+      const iso = localAmmanToIso(`${selYear}-${pad2(selMonth)}-${pad2(selDay)}T${slot}`);
+      const isPast = !iso || Date.parse(iso) <= nowMs;
+      if (isPast) opt.disabled = true;
+      else if (!firstEnabledSlot) firstEnabledSlot = slot;
+      timeEl.appendChild(opt);
+    });
+
+    const chosenOpt = Array.from(timeEl.options).find((o) => o.value === selTime && !o.disabled);
+    if (chosenOpt) {
+      timeEl.value = selTime;
+    } else if (firstEnabledSlot) {
+      timeEl.value = firstEnabledSlot;
+    } else {
+      timeEl.value = '';
+    }
+
+    if (timeEl.value) {
+      hiddenEl.value = `${selYear}-${pad2(selMonth)}-${pad2(selDay)}T${timeEl.value}`;
+    } else {
+      hiddenEl.value = '';
+    }
+    lastHiddenScheduleVal = hiddenEl.value;
+    renderSchedulePreview();
+  }
+
   function renderSchedulePreview() {
     const out = $('studioSchedulePreview');
     const val = $('studioScheduleFor')?.value || '';
@@ -761,12 +983,112 @@
       out.textContent = 'لم يُحدّد موعد بعد — اختر التاريخ والوقت للجدولة.';
       return;
     }
-    const d = new Date(val);
-    if (Number.isNaN(d.getTime())) {
+    const iso = localAmmanToIso(val);
+    if (!iso) {
       out.textContent = 'صيغة الموعد غير صالحة.';
       return;
     }
-    out.textContent = 'الموعد المختار: ' + formatDate(d.toISOString()) + ' (توقيت عمّان · Asia/Amman)';
+    out.textContent = 'الموعد المختار: ' + formatDate(iso) + ' (توقيت عمّان · Asia/Amman)';
+  }
+
+  function setScheduleResult(message, level = '') {
+    const box = $('studioScheduleResult');
+    if (!box) return;
+    box.className = 'studio-schedule-result' + (level ? ' is-' + level : '');
+    box.textContent = message;
+    box.hidden = !message;
+  }
+
+  function extractPreflightReasons(report) {
+    const reasons = [];
+    const results = Array.isArray(report?.results) ? report.results : [];
+    results.forEach((res) => {
+      (Array.isArray(res.checks) ? res.checks : []).forEach((chk) => {
+        if (chk && chk.severity === 'error' && chk.code !== 'publish_permission_missing') {
+          const msg = window.htLocalizeStudioMessage?.(chk.message || chk.code) || chk.message || chk.code;
+          if (msg) reasons.push(`${res.platform || ''}: ${msg}`.replace(/^:\s*/, ''));
+        }
+      });
+    });
+    return reasons;
+  }
+
+  async function handleScheduleSave() {
+    const btn = $('studioScheduleSaveBtn');
+    const targets = selectedPlatforms();
+    if (!targets.length) {
+      setScheduleResult('اختر منصة واحدة على الأقل قبل الجدولة.', 'error');
+      return false;
+    }
+    const schedulable = targets.filter((t) => t === 'facebook' || t === 'instagram');
+    if (!schedulable.length) {
+      setScheduleResult(
+        'الجدولة التلقائية متاحة حالياً لـ Facebook وInstagram فقط؛ استخدم «النشر الآن» لـ YouTube.',
+        'error'
+      );
+      return false;
+    }
+    const val = $('studioScheduleFor')?.value || '';
+    const iso = localAmmanToIso(val);
+    if (!iso || Date.parse(iso) <= Date.now()) {
+      setScheduleResult('اختر تاريخاً ووقتاً قادماً بتوقيت عمّان للجدولة.', 'error');
+      $('studioScheduleTime')?.focus();
+      return false;
+    }
+
+    const originalLabel = btn ? btn.textContent : 'حفظ الموعد وجدولة المسودة';
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'جارٍ الحفظ والجدولة…';
+    }
+    setScheduleResult('جارٍ حفظ المسودة ومزامنتها وفحص الجاهزية…');
+    try {
+      const saveFn = window.HTStudioComposer?.saveDraft;
+      if (typeof saveFn !== 'function') {
+        throw new Error('خدمة حفظ المسودة غير متاحة حالياً.');
+      }
+      const saveRes = await saveFn();
+      if (!saveRes?.ok || !saveRes.draft?.id) {
+        throw new Error(saveRes?.error || 'تعذر حفظ المسودة ومزامنتها مع الخادم.');
+      }
+      const preflightFn = window.HTStudioComposer?.runPreflight;
+      if (typeof preflightFn !== 'function') {
+        throw new Error('خدمة فحص جاهزية المنشور غير متاحة حالياً.');
+      }
+      const pfRes = await preflightFn();
+      if (!pfRes?.ok) {
+        throw new Error(pfRes?.error || 'تعذر إكمال فحص جاهزية المنشور.');
+      }
+      if (!pfRes.ready) {
+        const reasons = extractPreflightReasons(pfRes.report);
+        throw new Error(
+          reasons.length
+            ? 'تعذر الجدولة — فشل فحص الجاهزية: ' + reasons.join(' · ')
+            : 'تعذر الجدولة — لم تجتز المسودة فحص الجاهزية.'
+        );
+      }
+      const reqApproval = window.HTStudioWorkflow?.requestApproval;
+      if (typeof reqApproval !== 'function') {
+        throw new Error('خدمة طلب الموافقة للجدولة غير متاحة حالياً.');
+      }
+      await reqApproval(saveRes.draft.id);
+      const platNames = schedulable.map((p) => PLATFORM_LABELS[p] || p).join(' و');
+      const dateStr = window.HTStudioDate?.formatDate?.(iso) || formatDate(iso);
+      const timeStr = window.HTStudioDate?.formatTime?.(iso) || '';
+      const confirmation = timeStr
+        ? `تمت الجدولة: يُنشر على ${platNames} يوم ${dateStr} الساعة ${timeStr}`
+        : `تمت الجدولة: يُنشر على ${platNames} في ${dateStr}`;
+      setScheduleResult(confirmation, 'ok');
+      return true;
+    } catch (error) {
+      setScheduleResult(error?.message || 'تعذر إكمال جدولة المسودة.', 'error');
+      return false;
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = originalLabel;
+      }
+    }
   }
 
   function setExecMode(mode) {
@@ -916,13 +1238,14 @@
     // Studio 6-step events
     $('studioExecModeNow')?.addEventListener('click', () => setExecMode('now'));
     $('studioExecModeSchedule')?.addEventListener('click', () => setExecMode('schedule'));
+    ['studioScheduleDay', 'studioScheduleMonth', 'studioScheduleYear', 'studioScheduleTime'].forEach((id) => {
+      $(id)?.addEventListener('change', () => {
+        setScheduleResult('');
+        syncSchedulePicker({ fromHidden: false, userChanged: true });
+      });
+    });
     $('studioScheduleSaveBtn')?.addEventListener('click', () => {
-      if (!$('studioScheduleFor')?.value) {
-        window.htNotify?.('اختر تاريخاً ووقتاً للجدولة أولاً.', { type: 'warning' });
-        $('studioScheduleFor')?.focus();
-        return;
-      }
-      $('studioSaveDraft')?.click();
+      void handleScheduleSave();
     });
     $('studioCheckMsaBtn')?.addEventListener('click', runMsaCheck);
     $('studioMediaFile')?.addEventListener('change', (e) => {
@@ -954,6 +1277,9 @@
       populateTargetSelectors(e.detail || {});
     });
     document.addEventListener('htstudio:drafts-updated', renderDraftsScreen);
+    document.addEventListener('htstudio:workflow-updated', () => {
+      syncSchedulePicker({ fromHidden: false });
+    });
     document.addEventListener('htstudio:session-cleared', () => {
       state.errorMessage = '';
       renderDraftsScreen();
@@ -973,6 +1299,8 @@
       renderDraftsScreen();
     },
     setExecMode,
+    syncSchedulePicker,
+    handleScheduleSave,
     detectEgyptianMarkers,
     isEgyptianDialectAllowed,
     validateMsaText,
