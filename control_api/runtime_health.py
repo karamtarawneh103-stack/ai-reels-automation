@@ -22,7 +22,6 @@ ACCOUNT_LABELS = {
     "facebook": "Facebook",
     "instagram": "Instagram",
 }
-EXPECTED_DISPLAY_NAMES = {"youtube": "HT STUDIO DESIGN"}
 APPROVED_META_IDS = {
     "facebook": "1626432154290530",
     "instagram": "17841403590067206",
@@ -297,14 +296,7 @@ def build_account_health(
         account_name = str((row or {}).get("account_name") or "") or None
         status_value = "connected" if connection_status == "connected" else "attention" if row else "missing"
         attention_reason = None
-        expected_name = EXPECTED_DISPLAY_NAMES.get(platform)
-        if status_value == "connected" and expected_name and account_name != expected_name:
-            status_value = "needs_review"
-            attention_reason = (
-                "اسم القناة المحفوظ لا يطابق الاسم المستهدف "
-                f"{expected_name}؛ تحقّق من هوية القناة قبل النشر الفعلي."
-            )
-        elif status_value == "attention":
+        if status_value == "attention":
             attention_reason = "حالة الاتصال المسجلة تحتاج متابعة."
         elif status_value == "missing":
             attention_reason = "لا يوجد اتصال محفوظ لهذا الحساب."

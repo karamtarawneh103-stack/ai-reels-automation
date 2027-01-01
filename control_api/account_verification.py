@@ -17,6 +17,7 @@ from .provider_verification import (
     verify_youtube_identity,
 )
 from .token_vault import TokenVault
+from .youtube_auth import YouTubeTokenRefreshError, ensure_fresh_youtube_access_token
 
 FACEBOOK_PAGE_ID = "1626432154290530"
 VERIFICATION_TTL_SECONDS = 900
@@ -376,52 +377,93 @@ async def verify_account_connection(
             _cache_result(key, result, VERIFICATION_TTL_SECONDS)
             return result
 
+        access_token: str | None = None
         expiry = _parse_timestamp(row.get("token_expires_at"))
         if expiry is not None and expiry <= now + timedelta(seconds=TOKEN_EXPIRY_SAFETY_SECONDS):
             has_refresh = bool(row.get("refresh_token_ciphertext"))
-            error_code = (
-                "youtube_token_expired_refresh_unsupported"
-                if platform == "youtube" and has_refresh
-                else "invalid_or_expired_token"
-            )
-            persisted = _persist_result(
-                supabase, row, connection_state="needs_reconnect",
-                error_code=error_code, checked_at=now,
-            )
-            result = _build_result(
-                platform, "needs_reconnect", checked_at=now, cached=False,
-                error_code=error_code, external_account_id=external_id,
-                account_name=account_name, persisted=persisted,
-            )
-            _cache_result(key, result, VERIFICATION_TTL_SECONDS)
-            return result
+            if platform == "youtube" and has_refresh:
+                try:
+                    vault = TokenVault()
+                    access_token = await ensure_fresh_youtube_access_token(
+                        supabase=supabase,
+                        vault=vault,
+                        connection=row,
+                        owner_user_id=owner_id,
+                        require_refresh_token=True,
+                    )
+                except YouTubeTokenRefreshError as exc:
+                    if exc.retryable or exc.error_code == "provider_config_missing":
+                        result = _build_result(
+                            platform, "temp_error", checked_at=now, cached=False,
+                            ttl_seconds=TEMP_ERROR_TTL_SECONDS,
+                            error_code=exc.error_code,
+                            external_account_id=external_id, account_name=account_name,
+                            persisted=False,
+                        )
+                        _cache_result(key, result, TEMP_ERROR_TTL_SECONDS)
+                        return result
+                    persisted = _persist_result(
+                        supabase, row, connection_state="needs_reconnect",
+                        error_code=exc.error_code, checked_at=now,
+                    )
+                    result = _build_result(
+                        platform, "needs_reconnect", checked_at=now, cached=False,
+                        error_code=exc.error_code, external_account_id=external_id,
+                        account_name=account_name, persisted=persisted,
+                    )
+                    _cache_result(key, result, VERIFICATION_TTL_SECONDS)
+                    return result
+                except Exception:
+                    result = _build_result(
+                        platform, "temp_error", checked_at=now, cached=False,
+                        ttl_seconds=TEMP_ERROR_TTL_SECONDS,
+                        error_code="token_decryption_unavailable",
+                        external_account_id=external_id, account_name=account_name,
+                        persisted=False,
+                    )
+                    _cache_result(key, result, TEMP_ERROR_TTL_SECONDS)
+                    return result
+            else:
+                error_code = "invalid_or_expired_token"
+                persisted = _persist_result(
+                    supabase, row, connection_state="needs_reconnect",
+                    error_code=error_code, checked_at=now,
+                )
+                result = _build_result(
+                    platform, "needs_reconnect", checked_at=now, cached=False,
+                    error_code=error_code, external_account_id=external_id,
+                    account_name=account_name, persisted=persisted,
+                )
+                _cache_result(key, result, VERIFICATION_TTL_SECONDS)
+                return result
 
-        ciphertext = str(row.get("access_token_ciphertext") or "")
-        if not ciphertext:
-            persisted = _persist_result(
-                supabase, row, connection_state="needs_reconnect",
-                error_code="missing_access_token", checked_at=now,
-            )
-            result = _build_result(
-                platform, "needs_reconnect", checked_at=now, cached=False,
-                error_code="missing_access_token", external_account_id=external_id,
-                account_name=account_name, persisted=persisted,
-            )
-            _cache_result(key, result, VERIFICATION_TTL_SECONDS)
-            return result
+        if access_token is None:
+            ciphertext = str(row.get("access_token_ciphertext") or "")
+            if not ciphertext:
+                persisted = _persist_result(
+                    supabase, row, connection_state="needs_reconnect",
+                    error_code="missing_access_token", checked_at=now,
+                )
+                result = _build_result(
+                    platform, "needs_reconnect", checked_at=now, cached=False,
+                    error_code="missing_access_token", external_account_id=external_id,
+                    account_name=account_name, persisted=persisted,
+                )
+                _cache_result(key, result, VERIFICATION_TTL_SECONDS)
+                return result
 
-        try:
-            access_token = TokenVault().decrypt(ciphertext)
-        except Exception:
-            result = _build_result(
-                platform, "temp_error", checked_at=now, cached=False,
-                ttl_seconds=TEMP_ERROR_TTL_SECONDS,
-                error_code="token_decryption_unavailable",
-                external_account_id=external_id, account_name=account_name,
-                persisted=False,
-            )
-            _cache_result(key, result, TEMP_ERROR_TTL_SECONDS)
-            return result
+            try:
+                access_token = TokenVault().decrypt(ciphertext)
+            except Exception:
+                result = _build_result(
+                    platform, "temp_error", checked_at=now, cached=False,
+                    ttl_seconds=TEMP_ERROR_TTL_SECONDS,
+                    error_code="token_decryption_unavailable",
+                    external_account_id=external_id, account_name=account_name,
+                    persisted=False,
+                )
+                _cache_result(key, result, TEMP_ERROR_TTL_SECONDS)
+                return result
 
         try:
             provider_result = await _provider_check(platform, row, access_token)

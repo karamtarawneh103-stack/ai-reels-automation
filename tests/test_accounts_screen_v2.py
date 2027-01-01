@@ -118,8 +118,8 @@ accounts.mountAccountsToolbar(doc);
 const badge = doc.getElementById('accountsConnectionBadge');
 assert.ok(badge, 'accountsConnectionBadge must be mounted');
 assert.equal(accounts.countConnected(doc), 0);
-assert.equal(badge.textContent, 'الحسابات المتصلة: 0 من 3');
-assert.equal(badge.classList.contains('is-warn'), true);
+assert.equal(badge.textContent, 'الحسابات المرتبطة: 0 من 3');
+assert.equal(badge.classList.contains('is-warn'), false);
 assert.equal(badge.classList.contains('is-ok'), false);
 assert.equal(observers.length, 1, 'MutationObserver must be registered on status elements');
 assert.equal(observers[0].observed.length, 3);
@@ -137,7 +137,18 @@ accounts.STATUS_IDS.forEach((statusId, index) => {
 observers[0].trigger();
 
 assert.equal(accounts.countConnected(doc), 3);
-assert.equal(badge.textContent, 'الحسابات المتصلة: 3 من 3');
+assert.equal(badge.textContent, 'الحسابات المرتبطة: 3 من 3');
+assert.equal(badge.classList.contains('is-ok'), true);
+assert.equal(badge.classList.contains('is-warn'), false);
+
+// Stale linked accounts stay calm (counted as linked, no warning class).
+for (const statusId of accounts.STATUS_IDS) {
+  doc.getElementById(statusId).setAttribute('data-state', 'stale');
+}
+observers[0].trigger();
+
+assert.equal(accounts.countConnected(doc), 3);
+assert.equal(badge.textContent, 'الحسابات المرتبطة: 3 من 3');
 assert.equal(badge.classList.contains('is-ok'), true);
 assert.equal(badge.classList.contains('is-warn'), false);
 
@@ -150,7 +161,7 @@ for (const statusId of accounts.STATUS_IDS) {
 observers[0].trigger();
 
 assert.equal(accounts.countConnected(doc), 0);
-assert.equal(badge.textContent, 'الحسابات المتصلة: 0 من 3');
+assert.equal(badge.textContent, 'الحسابات المرتبطة: 0 من 3');
 assert.equal(badge.classList.contains('is-warn'), true);
 
 process.stdout.write(JSON.stringify({ ok: true }));

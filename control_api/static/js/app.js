@@ -1,4 +1,4 @@
-﻿(()=>{'use strict';
+(()=>{ 'use strict';
 const SUPABASE_URL='https://tegpimletlqpubxkzqap.supabase.co';
 const SUPABASE_ANON_KEY='sb_publishable_APrHmvHOJBMnpX9ADpWSqw_mP8lYnda';
 const client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
@@ -22,8 +22,8 @@ function isCurrentAuthEpoch(epoch){return epoch===authEpoch&&authState==='authen
 function setAuthState(state){authState=state;document.body.dataset.authState=state}
 function alertBox(id,msg){const el=$(id);el.textContent=msg;el.style.display='block'}
 function clearAlert(id){const el=$(id);if(el)el.style.display='none'}
-const workspaceIds=new Set(['dashboard','studio','contentLibrary','analytics','calendar','queue','accounts','platformInfo']);
-const workspaceTitles={dashboard:'الرئيسية',studio:'الاستوديو',contentLibrary:'المكتبة',analytics:'التحليلات',calendar:'التقويم',queue:'العمليات',accounts:'الحسابات',platformInfo:'عن المنصة'};
+const workspaceIds=new Set(['dashboard','studio','drafts','contentLibrary','analytics','calendar','queue','accounts','platformInfo']);
+const workspaceTitles={dashboard:'الرئيسية',studio:'الاستوديو',drafts:'المسودات',contentLibrary:'المكتبة',analytics:'التحليلات',calendar:'التقويم',queue:'العمليات',accounts:'الحسابات',platformInfo:'عن المنصة'};
 let contentLoadState='idle';
 function isAuthCallbackHash(hash){const value=String(hash||'');return /(?:^|[&#])(?:access_token|refresh_token|error|error_description)=/i.test(value)||/(?:^|[&#])type=recovery(?:&|$)/i.test(value)}
 const workspaceAliases={about:'platformInfo',contact:'platformInfo'};
@@ -45,7 +45,7 @@ function renderHomeFocus(){
  const rows=(window.HTStudioDrafts?.list?.()||[]).slice().sort((a,b)=>String(b.updated_at||'').localeCompare(String(a.updated_at||'')));
  const latest=rows[0]||null;
  if(latest){
-  summary.textContent='آخر مسودة: '+(latest.title||'مسودة بدون عنوان')+' · '+(latest.updated_at?new Date(latest.updated_at).toLocaleString('ar-JO'):'تاريخ الحفظ غير متاح');
+  summary.textContent='آخر مسودة: '+(latest.title||'مسودة بدون عنوان')+' · '+(latest.updated_at?(window.HTStudioDate?window.HTStudioDate.format(latest.updated_at):new Date(latest.updated_at).toLocaleString('ar-JO')):'تاريخ الحفظ غير متاح');
   action.textContent='متابعة آخر مسودة';
   action.onclick=()=>{window.HTStudioComposer?.openDraft?.(latest.id);activateWorkspace('studio')};
  }else{
@@ -54,7 +54,7 @@ function renderHomeFocus(){
   action.onclick=()=>activateWorkspace('studio');
  }
  const now=Date.now(),future=rows.map(row=>({row,time:Date.parse(row.payload?.scheduled_for||'')})).filter(item=>Number.isFinite(item.time)&&item.time>now).sort((a,b)=>a.time-b.time)[0];
- if(upcoming)upcoming.textContent=future?'مسودة «'+(future.row.title||'بدون عنوان')+'» · '+new Date(future.time).toLocaleString('ar-JO')+' · موعد محلي فقط.':'لا توجد مواعيد محلية محفوظة.';
+ if(upcoming)upcoming.textContent=future?'مسودة «'+(future.row.title||'بدون عنوان')+'» · '+(window.HTStudioDate?window.HTStudioDate.format(future.time):new Date(future.time).toLocaleString('ar-JO'))+' · موعد محلي فقط.':'لا توجد مواعيد محلية محفوظة.';
 }
 window.HTStudioHome={refresh:renderHomeFocus};
 function renderHomePlatformStatuses(){
@@ -103,7 +103,7 @@ function filteredContent(){let rows=contentState.items.filter(x=>x.platform===co
 function renderContent(){const tabs=$('contentPlatformTabs'),box=$('contentItems'),pager=$('contentPager');const platforms=[['youtube','YouTube'],['facebook','Facebook · نشمي أونلاين'],['instagram','Instagram']];tabs.innerHTML=platforms.map(([id,label])=>'<button class="secondary '+(contentState.platform===id?'active':'')+'" data-platform="'+id+'">'+label+'</button>').join('');tabs.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{contentState.platform=b.dataset.platform;contentState.page=1;renderContent()}));renderContentSources();const filtered=filteredContent();const pages=Math.max(1,Math.ceil(filtered.length/10));contentState.page=Math.min(contentState.page,pages);const shown=filtered.slice((contentState.page-1)*10,contentState.page*10);if(!shown.length){const issue=contentState.sources.some(x=>x.platform===contentState.platform&&x.status!=='available');box.innerHTML='<div class="empty">'+(issue?'لا توجد عناصر قابلة للعرض من المصدر الحالي. راجع حالة الاتصال أو الصلاحيات أعلاه.':'لا توجد منشورات فعلية تطابق عوامل البحث الحالية.')+'</div>';pager.innerHTML='';return}box.innerHTML='<div class="content-grid">'+shown.map(item=>{const rawBody=String(item.text||item.description||'').split(/\r?\n\s*Footage credits\s*:/i)[0].split(/\r?\n/).filter(l=>!/pixabay\.com\/videos\/|pixabay content license/i.test(l)).join('\n').trim();const body=escapeHtml(rawBody);const metrics=[];if(item.view_count!=null)metrics.push('<span>👁 '+formatCount(item.view_count)+'</span>');if(item.like_count!=null)metrics.push('<span>❤ '+formatCount(item.like_count)+'</span>');if(item.comments_count!=null)metrics.push('<span>💬 '+formatCount(item.comments_count)+'</span>');if(item.shares_count!=null)metrics.push('<span>↗ '+formatCount(item.shares_count)+'</span>');const metricsHtml=metrics.length?'<div class="content-metrics">'+metrics.join('')+'</div>':'';const date=escapeHtml(item.created_at||'');const url=typeof item.permalink==='string'&&item.permalink.startsWith('https://')?item.permalink:'';const raw=item.media_url||item.thumbnail_url||'';const mediaUrl=typeof raw==='string'&&raw.startsWith('https://')?escapeHtml(raw):'';const type=String(item.media_type||'').toLowerCase();let media='';if(contentState.platform==='youtube'&&/^[a-zA-Z0-9_-]{11}$/.test(String(item.id||'')))media='<iframe src="https://www.youtube-nocookie.com/embed/'+encodeURIComponent(item.id)+'?enablejsapi=1&origin='+encodeURIComponent(location.origin)+'" title="فيديو YouTube" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>';else if(type.includes('video')&&contentState.platform==='facebook'&&item.media_embed_url)media='<iframe src="https://www.facebook.com/plugins/video.php?href='+encodeURIComponent(item.media_embed_url)+'&show_text=false&width=560" title="فيديو Facebook" loading="lazy" allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share" allowfullscreen></iframe>';else if(mediaUrl&&type.includes('video'))media='<video controls playsinline preload="metadata" poster="'+mediaUrl+'" src="'+mediaUrl+'"></video>';else if(mediaUrl)media='<img src="'+mediaUrl+'" alt="معاينة المحتوى" loading="lazy" referrerpolicy="no-referrer">';else if(type.includes('video'))media='<div class="media-fallback"><strong>معاينة الفيديو غير متاحة</strong><span>لم يوفّر المصدر رابط تشغيل أو تضمين صالحاً لهذا العنصر.</span></div>';return '<article class="content-item"><div class="row" style="justify-content:space-between"><strong>'+escapeHtml(item.account_name||platformNames[item.platform]||item.platform)+'</strong><span class="muted">'+date+'</span></div>'+media+'<p>'+body+'</p>'+metricsHtml+(url?'<a href="'+url+'" target="_blank" rel="noopener noreferrer" style="color:var(--blue)">فتح المنشور الأصلي</a>':'')+'</article>'}).join('')+'</div>';pager.innerHTML='<button class="secondary" id="contentPrev" '+(contentState.page<=1?'disabled':'')+'>السابق</button><span class="muted">صفحة '+contentState.page+' من '+pages+' · '+filtered.length+' منشور</span><button class="secondary" id="contentNext" '+(contentState.page>=pages?'disabled':'')+'>التالي</button>';initializeYoutubePlayers();box.querySelectorAll('video').forEach(v=>v.addEventListener('play',()=>pauseOtherPlayers(v)));if($('contentPrev'))$('contentPrev').onclick=()=>{contentState.page--;renderContent()};if($('contentNext'))$('contentNext').onclick=()=>{contentState.page++;renderContent()}}
 async function loadContent(token){const epoch=authSnapshot(),box=$('contentItems');if(!isCurrentAuthEpoch(epoch))return;contentLoadState='loading';box.innerHTML='<div class="skeleton-list"><div class="skeleton-card"></div><div class="skeleton-card"></div></div>';if($('contentSources'))$('contentSources').innerHTML='';try{if(!token){const {data,error}=await client.auth.getSession();if(error)throw error;if(!isCurrentAuthEpoch(epoch))return;token=data.session?.access_token}const r=await fetch('/api/v1/content',{headers:{Authorization:'Bearer '+token}});const data=await r.json();if(!isCurrentAuthEpoch(epoch))return;if(!r.ok)throw new Error(r.status===403?'هذا الحساب غير مخوّل بالدخول إلى HT STUDIO.':data.detail||'تعذر تحميل مكتبة المحتوى');contentState.items=Array.isArray(data.items)?data.items:[];contentState.sources=Array.isArray(data.sources)?data.sources:[];contentLoadState='loaded';renderContent()}catch(e){if(!isCurrentAuthEpoch(epoch))return;contentLoadState='idle';box.innerHTML='<div class="empty">تعذر تحميل المحتوى: '+escapeHtml(e.message||'خطأ غير معروف')+'</div>'}}
 async function loadPlatformStats(token){const epoch=authSnapshot();try{if(!isCurrentAuthEpoch(epoch))return;if(!token){const {data,error}=await client.auth.getSession();if(error)throw error;if(!isCurrentAuthEpoch(epoch))return;token=data.session?.access_token}const r=await fetchWithCurrentSession('/api/v1/platform-stats',token,epoch);const data=await r.json();if(!isCurrentAuthEpoch(epoch))return;if(!r.ok)throw new Error(data.detail||'stats');const s=data.stats||{},fb=s.facebook||{},ig=s.instagram||{};setProfileImage("facebook",fb.profile_image_url);setProfileImage("instagram",ig.profile_image_url);$('facebookFollowers').textContent=fb.followers==null?'غير متاح':formatCount(fb.followers);$('facebookPageName').textContent=fb.name||'غير متاح';$('facebookStatsStatus').textContent=fb.status==='available'?'متاحة':'غير متاحة';$('instagramFollowers').textContent=ig.followers==null?'غير متاح':formatCount(ig.followers);$('instagramMediaCount').textContent=ig.media_count==null?'غير متاح':formatCount(ig.media_count);$('instagramName').textContent=ig.name||'غير متاح'}catch(e){if(!isCurrentAuthEpoch(epoch))return;['facebookFollowers','facebookPageName','facebookStatsStatus','instagramFollowers','instagramMediaCount','instagramName'].forEach(id=>$(id).textContent='غير متاح')}}
-const connectionStateLabels={verified:'\u0645\u0631\u062a\u0628\u0637 \u2014 \u062a\u0645 \u0627\u0644\u062a\u062d\u0642\u0642',stale:'\u062d\u0627\u0644\u0629 \u0627\u0644\u0627\u062a\u0635\u0627\u0644 \u063a\u064a\u0631 \u0645\u0624\u0643\u062f\u0629 \u2014 \u0622\u062e\u0631 \u0641\u062d\u0635 \u0623\u0642\u062f\u0645 \u0645\u0646 15 \u062f\u0642\u064a\u0642\u0629 \u0623\u0648 \u063a\u064a\u0631 \u0645\u0633\u062c\u0644\u060c \u0623\u0639\u062f \u0627\u0644\u062a\u062d\u0642\u0642.',needs_reconnect:'\u064a\u062d\u062a\u0627\u062c \u0625\u0639\u0627\u062f\u0629 \u0631\u0628\u0637',permission_missing:'\u0645\u0631\u062a\u0628\u0637 \u2014 \u0635\u0644\u0627\u062d\u064a\u0627\u062a \u0627\u0644\u0642\u0631\u0627\u0621\u0629 \u063a\u064a\u0631 \u0643\u0627\u0641\u064a\u0629.',asset_unavailable:'\u0627\u0644\u062d\u0633\u0627\u0628 \u0627\u0644\u0645\u0631\u062a\u0628\u0637 \u063a\u064a\u0631 \u0645\u062a\u0627\u062d.',temp_error:'\u062a\u0639\u0630\u0651\u0631 \u0627\u0644\u062a\u062d\u0642\u0642 \u0645\u0624\u0642\u062a\u0627\u064b \u2014 \u0623\u0639\u062f \u0627\u0644\u0645\u062d\u0627\u0648\u0644\u0629.',disconnected:'\u063a\u064a\u0631 \u0645\u0631\u062a\u0628\u0637',pending:'\u0642\u064a\u062f \u0627\u0644\u0625\u0639\u062f\u0627\u062f',loading:'جارٍ التحميل…'};
+const connectionStateLabels={verified:'\u0645\u0631\u062a\u0628\u0637 \u2014 \u062a\u0645 \u0627\u0644\u062a\u062d\u0642\u0642',stale:'مرتبط — لم يُتحقق منه خلال آخر 15 دقيقة',needs_reconnect:'\u064a\u062d\u062a\u0627\u062c \u0625\u0639\u0627\u062f\u0629 \u0631\u0628\u0637',permission_missing:'\u0645\u0631\u062a\u0628\u0637 \u2014 \u0635\u0644\u0627\u062d\u064a\u0627\u062a \u0627\u0644\u0642\u0631\u0627\u0621\u0629 \u063a\u064a\u0631 \u0643\u0627\u0641\u064a\u0629.',asset_unavailable:'\u0627\u0644\u062d\u0633\u0627\u0628 \u0627\u0644\u0645\u0631\u062a\u0628\u0637 \u063a\u064a\u0631 \u0645\u062a\u0627\u062d.',temp_error:'\u062a\u0639\u0630\u0651\u0631 \u0627\u0644\u062a\u062d\u0642\u0642 \u0645\u0624\u0642\u062a\u0627\u064b \u2014 \u0623\u0639\u062f \u0627\u0644\u0645\u062d\u0627\u0648\u0644\u0629.',disconnected:'\u063a\u064a\u0631 \u0645\u0631\u062a\u0628\u0637',pending:'\u0642\u064a\u062f \u0627\u0644\u0625\u0639\u062f\u0627\u062f',loading:'جارٍ التحميل…'};
 const connectionVerificationTtlMs=900000;
 const tokenExpiryWarningMs=10*86400000;
 // Days left before a stored, non-refreshable connection token expires; null when there is nothing to warn about.
@@ -114,6 +114,25 @@ function tokenExpiryDaysLeft(row){
  return Math.max(1,Math.ceil(left/86400000));
 }
 function daysLabel(days){return days===1?'يوم واحد':days===2?'يومين':formatCount(days)+(days<=10?' أيام':' يوماً')}
+const accountLightNames={youtube:'YouTube',facebook:'Facebook',instagram:'Instagram'};
+const accountLightLabels={verified:'متصل',needs_reconnect:'يحتاج إعادة ربط',permission_missing:'صلاحيات ناقصة',asset_unavailable:'غير متاح',temp_error:'تعذّر التحقق',pending:'قيد الإعداد',stale:'مرتبط',disconnected:'غير مرتبط'};
+function renderAccountLights(latestByPlatform){
+ const host=$('accountLights');if(!host)return;
+ Object.keys(accountLightNames).forEach(platform=>{
+  const el=host.querySelector('.account-light[data-platform="'+platform+'"]');if(!el)return;
+  const row=latestByPlatform[platform]||null;
+  const state=storedConnectionState(row);
+  el.dataset.state=state==='verified'?'connected':state==='stale'?'linked':state==='disconnected'?'missing':'attention';
+  el.textContent=accountLightNames[platform]+' · '+(accountLightLabels[state]||'غير مرتبط');
+  if(state==='stale'){
+   const checked=Date.parse(row?.last_verified_at||'');
+   const formatted=Number.isFinite(checked)?((typeof window!=='undefined'&&window.HTStudioDate)?window.HTStudioDate.format(checked):new Date(checked).toLocaleString('ar-JO')):'لم يُسجَّل بعد';
+   el.title='آخر تحقق: '+formatted;
+  }else{
+   el.title='';
+  }
+ });
+}
 function renderAccountNotices(latestByPlatform){
  const host=$('homeAccountsNotice');if(!host)return;const lines=[];
  Object.keys(platformNames).forEach(platform=>{const row=latestByPlatform[platform]||null,state=storedConnectionState(row),days=tokenExpiryDaysLeft(row);
@@ -141,13 +160,15 @@ function storedConnectionState(row){
 function connectionMetaText(row,state){
  const name=row?.account_name||row?.external_account_id||'';
  const checked=Date.parse(row?.last_verified_at||'');
- const checkedLabel=Number.isFinite(checked)?'\u0622\u062e\u0631 \u062a\u062d\u0642\u0642: '+new Date(checked).toLocaleString('ar-JO'):'\u0644\u0645 \u064a\u064f\u0633\u062c\u0644 \u0641\u062d\u0635 \u062d\u062f\u064a\u062b';
+ const formatDate=ts=>(typeof window!=='undefined'&&window.HTStudioDate)?window.HTStudioDate.format(ts):new Date(ts).toLocaleString('ar-JO');
+ const checkedLabel=Number.isFinite(checked)?'\u0622\u062e\u0631 \u062a\u062d\u0642\u0642: '+formatDate(checked):'\u0644\u0645 \u064a\u064f\u0633\u062c\u0644 \u0641\u062d\u0635 \u062d\u062f\u064a\u062b';
+ const staleCheckedLabel=Number.isFinite(checked)?'آخر تحقق: '+formatDate(checked):'لم يُسجَّل تحقق بعد';
  const days=tokenExpiryDaysLeft(row),capability=days===null?'':'ينتهي خلال '+daysLabel(days);
  if(state==='verified')return [name,checkedLabel,capability].filter(Boolean).join(' \u00b7 ');
  if(state==='needs_reconnect')return [name,'\u0623\u0639\u062f \u0627\u0644\u0631\u0628\u0637 \u0644\u062a\u062c\u062f\u064a\u062f \u0627\u0644\u0627\u062a\u0635\u0627\u0644',capability].filter(Boolean).join(' \u00b7 ');
  if(state==='permission_missing')return [name,'\u062a\u0639\u0630\u0651\u0631 \u0627\u0644\u0648\u0635\u0648\u0644 \u0628\u0633\u0628\u0628 \u0635\u0644\u0627\u062d\u064a\u0627\u062a \u0627\u0644\u0642\u0631\u0627\u0621\u0629',capability].filter(Boolean).join(' \u00b7 ');
  if(state==='asset_unavailable')return [name,'\u062a\u0639\u0630\u0651\u0631 \u0627\u0644\u0648\u0635\u0648\u0644 \u0625\u0644\u0649 \u0627\u0644\u062d\u0633\u0627\u0628 \u0627\u0644\u0645\u0631\u062a\u0628\u0637',capability].filter(Boolean).join(' \u00b7 ');
- if(state==='stale')return [name,'آخر فحص أقدم من 15 دقيقة أو غير مسجل',checkedLabel,capability].filter(Boolean).join(' \u00b7 ');
+ if(state==='stale')return [name,staleCheckedLabel,'اضغط «تحقق الآن» للتأكد',capability].filter(Boolean).join(' \u00b7 ');
  return name||'\u0644\u0627 \u062a\u0648\u062c\u062f \u0628\u064a\u0627\u0646\u0627\u062a \u0627\u062a\u0635\u0627\u0644 \u0628\u0639\u062f';
 }
 function setPlatformConnectionState(platform,state,metaText){
@@ -156,12 +177,16 @@ function setPlatformConnectionState(platform,state,metaText){
  if(metaEl&&metaText!==undefined)metaEl.textContent=metaText;
  document.querySelectorAll('[data-connection-platform="'+platform+'"] .status').forEach(node=>{node.textContent=connectionStateLabels[state]||'\u062d\u0627\u0644\u0629 \u063a\u064a\u0631 \u0645\u0639\u0631\u0648\u0641\u0629';node.dataset.state=state;node.classList.toggle('ok',state==='verified')});
  const suffix=platform[0].toUpperCase()+platform.slice(1),verifyButton=$('verify'+suffix),connectButton=$('connect'+suffix);
- if(verifyButton)verifyButton.disabled=state==='disconnected'||state==='needs_reconnect'||state==='pending'||state==='loading';
+ if(verifyButton){
+  verifyButton.disabled=state==='disconnected'||state==='needs_reconnect'||state==='pending'||state==='loading';
+  verifyButton.classList?.toggle('secondary',state!=='stale');
+ }
  if(connectButton){
   const canReconnect=['needs_reconnect','stale','permission_missing','asset_unavailable','temp_error'].includes(state);
   connectButton.hidden=!(state==='disconnected'||canReconnect);
   if(!connectButton.dataset.defaultLabel)connectButton.dataset.defaultLabel=connectButton.textContent;
   connectButton.textContent=state==='disconnected'?connectButton.dataset.defaultLabel:'إعادة الربط';
+  connectButton.classList?.toggle('secondary',state==='stale');
  }
  renderHomePlatformStatuses();
 }
@@ -170,7 +195,7 @@ function applyConnectionVerification(platform,result){
  const checked=Date.parse(result.checked_at||'');
  const parts=[];
  if(result.account_name||result.external_account_id)parts.push(result.account_name||result.external_account_id);
- if(Number.isFinite(checked))parts.push((result.cached?'\u0622\u062e\u0631 \u062a\u062d\u0642\u0642 \u062d\u062f\u064a\u062b: ':'\u062a\u0645 \u0627\u0644\u062a\u062d\u0642\u0642: ')+new Date(checked).toLocaleString('ar-JO'));
+ if(Number.isFinite(checked))parts.push((result.cached?'\u0622\u062e\u0631 \u062a\u062d\u0642\u0642 \u062d\u062f\u064a\u062b: ':'\u062a\u0645 \u0627\u0644\u062a\u062d\u0642\u0642: ')+(window.HTStudioDate?window.HTStudioDate.format(checked):new Date(checked).toLocaleString('ar-JO')));
  if(result.persisted===false)parts.push('\u062d\u0627\u0644\u0629 \u0627\u0644\u062a\u062d\u0642\u0642 \u0645\u062d\u0641\u0648\u0638\u0629 \u0645\u0624\u0642\u062a\u0627\u064b \u0641\u064a \u0627\u0644\u0630\u0627\u0643\u0631\u0629');
  setPlatformConnectionState(platform,state,parts.join(' \u00b7 ')||connectionStateLabels[state]||'\u062a\u0639\u0630\u0651\u0631 \u0627\u0644\u062a\u062d\u0642\u0642');
 }
@@ -237,6 +262,7 @@ async function loadConnections(token){
    if(verifyButton)verifyButton.disabled=!(row&&['connected','error'].includes(row.connection_status)&&!['needs_reconnect','disconnected','pending'].includes(state));
   }
   renderAccountNotices(latestByPlatform);
+  renderAccountLights(latestByPlatform);
   if(!allRows.length){
    $('connectionList').innerHTML='<div class="empty">\u0644\u0627 \u062a\u0648\u062c\u062f \u0627\u062a\u0635\u0627\u0644\u0627\u062a \u0645\u0633\u062c\u0644\u0629.</div>';
   }else{
@@ -285,23 +311,6 @@ if(passwordToggle)passwordToggle.addEventListener('click',()=>{const field=$('pa
 $('forgotPassword').addEventListener('click',async()=>{clearAlert('loginError');const email=$('email').value.trim();if(!email){alertBox('loginError','أدخل بريدك الإلكتروني أولاً لاستلام رابط الاستعادة.');$('email').focus();return}if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)){alertBox('loginError','أدخل بريداً إلكترونياً صحيحاً أولاً.');$('email').focus();return}const now=Date.now();if(now<resetCooldownUntil){alertBox('loginError','يرجى الانتظار قبل طلب رابط استعادة جديد.');return}const button=$('forgotPassword');button.disabled=true;resetCooldownUntil=now+60000;try{await client.auth.resetPasswordForEmail(email,{redirectTo:window.location.origin+'/'});alertBox('loginError','إذا كان البريد مسجلاً، فستصلك رسالة تتضمن رابط استعادة كلمة المرور.')}catch(_){alertBox('loginError','إذا كان البريد مسجلاً، فستصلك رسالة تتضمن رابط استعادة كلمة المرور.')}finally{window.setTimeout(()=>{if(Date.now()>=resetCooldownUntil)button.disabled=false},60000)}});
 $('saveNewPassword').addEventListener('click',async()=>{const password=$('newPassword').value;if(password.length<8){$('recoveryMessage').textContent='استخدم كلمة مرور من 8 أحرف على الأقل.';return}const button=$('saveNewPassword'),epoch=authSnapshot();let passwordUpdated=false;button.disabled=true;try{const {error}=await client.auth.updateUser({password});if(epoch!==authEpoch)return;if(error)throw error;passwordUpdated=true;clearRecoveryMarker();$('recoveryMessage').textContent='تم تحديث كلمة المرور بنجاح.';const {data,error:sessionError}=await client.auth.getSession();if(epoch!==authEpoch)return;if(sessionError)throw sessionError;if(data.session)showDashboard(data.session);else{setAuthState('unauthenticated');showAuthView();alertBox('loginError','تم تحديث كلمة المرور بنجاح. سجّل الدخول باستخدام كلمة المرور الجديدة.')}}catch(e){if(epoch===authEpoch)$('recoveryMessage').textContent=passwordUpdated?'تم تحديث كلمة المرور بنجاح. سجّل الدخول مجدداً.':'تعذر تحديث كلمة المرور. أعد فتح رابط الاستعادة وحاول مجدداً.'}finally{if(epoch===authEpoch)button.disabled=false}});
 client.auth.onAuthStateChange((event,session)=>{if(event==='PASSWORD_RECOVERY'){authEpoch++;window.HTStudioRuntimeHealth?.stop();recoveryGuard=true;if(persistRecoveryMarker())clearRecoveryUrlAfterSdkCapture();activeSession=null;setAuthState('recovery');document.body.classList.remove('authenticated');$('dashboard').classList.add('hidden');$('authRecovery').classList.remove('hidden');$('authLoginMount').classList.add('hidden');window.HTStudioComposer?.setUser(null,null,null);window.HTStudioWorkflow?.setUser(null);clearSensitiveSessionUi();return}if(event==='SIGNED_OUT'){authEpoch++;window.HTStudioRuntimeHealth?.stop();clearRecoveryMarker();activeSession=null;setAuthState('unauthenticated');window.HTStudioComposer?.setUser(null,null,null);window.HTStudioWorkflow?.setUser(null);clearSensitiveSessionUi();showAuthView();return}if(event==='TOKEN_REFRESHED'&&session&&!recoveryGuard){activeSession=session;window.HTStudioComposer?.updateAccessToken?.(session.access_token);return}if((event==='INITIAL_SESSION'||event==='SIGNED_IN'||event==='USER_UPDATED')&&session){if(recoveryGuard){setAuthState('recovery');$('authRecovery').classList.remove('hidden');$('authLoginMount').classList.add('hidden');document.body.classList.remove('authenticated');$('dashboard').classList.add('hidden');return}showDashboard(session)}else if(event==='INITIAL_SESSION'&&!session&&!recoveryGuard){setAuthState('unauthenticated');showAuthView()}});
-const authSlides=[...document.querySelectorAll('[data-auth-slide]')],authDots=[...document.querySelectorAll('[data-auth-go]')],authPrev=document.querySelector('[data-auth-prev]'),authNext=document.querySelector('[data-auth-next]'),authShowcase=document.querySelector('.auth-showcase'),authReducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)');let authSlideIndex=0,authSlideTimer=null,authCarouselPaused=false;
-function setAuthSlide(target){const nextIndex=typeof target==='number'?((target%authSlides.length)+authSlides.length)%authSlides.length:authSlides.findIndex(slide=>slide.dataset.authSlide===target);if(nextIndex<0||!authSlides.length)return;authSlides.forEach((slide,index)=>{const active=index===nextIndex;slide.classList.toggle('active',active);slide.setAttribute('aria-hidden',String(!active))});authDots.forEach((dot,index)=>{const active=index===nextIndex;dot.classList.toggle('active',active);dot.setAttribute('aria-current',active?'true':'false');dot.setAttribute('aria-pressed',String(active))});authSlideIndex=nextIndex}
-function stopAuthSlideTimer(){if(authSlideTimer!==null){window.clearInterval(authSlideTimer);authSlideTimer=null}}
-function startAuthSlideTimer(){stopAuthSlideTimer();if(authSlides.length<2||authCarouselPaused||authReducedMotion.matches||document.body.classList.contains('authenticated'))return;authSlideTimer=window.setInterval(()=>{if(document.body.classList.contains('authenticated')){stopAuthSlideTimer();return}setAuthSlide(authSlideIndex+1)},5000)}
-function pauseAuthCarousel(){authCarouselPaused=true;stopAuthSlideTimer()}
-function resumeAuthCarousel(){authCarouselPaused=false;startAuthSlideTimer()}
-setAuthSlide(0);
-authDots.forEach((dot,index)=>dot.addEventListener('click',()=>{setAuthSlide(index);startAuthSlideTimer()}));
-authPrev?.addEventListener('click',()=>{setAuthSlide(authSlideIndex-1);startAuthSlideTimer()});
-authNext?.addEventListener('click',()=>{setAuthSlide(authSlideIndex+1);startAuthSlideTimer()});
-authShowcase?.addEventListener('mouseenter',pauseAuthCarousel);
-authShowcase?.addEventListener('mouseleave',resumeAuthCarousel);
-authShowcase?.addEventListener('focusin',pauseAuthCarousel);
-authShowcase?.addEventListener('focusout',event=>{if(!authShowcase.contains(event.relatedTarget))resumeAuthCarousel()});
-if(typeof authReducedMotion.addEventListener==='function')authReducedMotion.addEventListener('change',()=>{if(authReducedMotion.matches)stopAuthSlideTimer();else startAuthSlideTimer()});
-const AuthMutationObserver=window.MutationObserver||window.WebKitMutationObserver;if(AuthMutationObserver){const authStateObserver=new AuthMutationObserver(()=>{if(document.body.classList.contains('authenticated'))stopAuthSlideTimer();else startAuthSlideTimer()});authStateObserver.observe(document.body,{attributes:true,attributeFilter:['class']})}
-startAuthSlideTimer();
 $('password').addEventListener('keydown',e=>{if(e.key==='Enter')login()});$('refreshBtn').addEventListener('click',()=>loadConnections());$('logoutBtn').addEventListener('click',logout);$('logoutSidebarBtn').addEventListener('click',logout);$('connectYoutube').addEventListener('click',()=>startOAuth('youtube','connectYoutube'));$('connectFacebook').addEventListener('click',()=>startOAuth('facebook','connectFacebook'));$('connectInstagram').addEventListener('click',()=>startOAuth('instagram','connectInstagram'));
 [['youtube','verifyYoutube'],['facebook','verifyFacebook'],['instagram','verifyInstagram']].forEach(([platform,id])=>$(id)?.addEventListener('click',()=>verifyAccountConnection(platform,$(id))));
 (function showOAuthResult(){const result=new URLSearchParams(window.location.search).get('oauth');if(!result)return;const messages={success:'تم التحقق من الحساب وحفظ الاتصال بنجاح.',cancelled:'تم إلغاء عملية الربط.',invalid_state:'انتهت صلاحية طلب الربط أو استُخدم مسبقاً. أعد المحاولة.',no_assets:'تم التفويض، لكن لم يعثر المزود على قناة أو صفحة متاحة لهذا الحساب.',no_instagram:'لم يُعثر على حساب Instagram احترافي مرتبط بصفحاتك. تحقق من ربط Instagram بصفحة Facebook ومن الصلاحيات.',missing_permissions:'لم يمنح تطبيق Meta جميع صلاحيات القراءة المطلوبة. راجع صلاحيات pages_show_list وpages_read_engagement وinstagram_basic ثم أعد الربط.',unsupported:'منصة الربط غير مدعومة.',access_denied:'هذا الحساب غير مخوّل بإكمال ربط المنصة.',server_error:'تعذر إكمال الربط. تحقق من إعدادات OAuth ومفتاح التشفير في الخادم.'};history.replaceState({},'',window.location.pathname);alertBox('dataError',messages[result]||'تعذر إكمال الربط.');})();

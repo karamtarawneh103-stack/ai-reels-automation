@@ -8,19 +8,29 @@
     { href: '#analytics', title: 'مراجعة التحليلات', subtitle: 'قياس الأداء والمتابعين الجدد' },
   ]);
 
+  const LINKED_STATES = Object.freeze(['verified', 'connected', 'ready', 'stale']);
+  const ATTENTION_STATES = Object.freeze([
+    'needs_reconnect',
+    'permission_missing',
+    'asset_unavailable',
+    'temp_error',
+    'disconnected',
+    'error',
+  ]);
+
   function summarizePlatformStates(states) {
     const list = Array.isArray(states) ? states : [];
     const total = list.length || PLATFORM_IDS.length;
     let connected = 0;
-    let errored = 0;
+    let attention = 0;
     let loading = 0;
     list.forEach((state) => {
       const raw = String(state || '');
       const normalized = raw.trim().toLowerCase();
-      if (normalized === 'verified' || normalized === 'connected' || normalized === 'ready') {
+      if (LINKED_STATES.includes(normalized)) {
         connected += 1;
-      } else if (normalized === 'error' || normalized === 'disconnected') {
-        errored += 1;
+      } else if (ATTENTION_STATES.includes(normalized)) {
+        attention += 1;
       } else if (normalized === 'loading' || normalized === '') {
         loading += 1;
       }
@@ -29,13 +39,16 @@
     if (loading === total) {
       return { text: 'جارٍ فحص الحسابات…', tone: 'info', connected, total };
     }
+    if (attention > 0) {
+      if (connected === 0) {
+        return { text: 'لا توجد منصات مرتبطة', tone: 'error', connected, total };
+      }
+      return { text: connected + ' من ' + total + ' منصات مرتبطة', tone: 'warning', connected, total };
+    }
     if (connected === total) {
-      return { text: connected + ' من ' + total + ' منصات متصلة', tone: 'success', connected, total };
+      return { text: connected + ' من ' + total + ' منصات مرتبطة', tone: 'success', connected, total };
     }
-    if (connected === 0 && errored > 0) {
-      return { text: 'لا توجد منصات متصلة', tone: 'error', connected, total };
-    }
-    return { text: connected + ' من ' + total + ' منصات متصلة', tone: 'warning', connected, total };
+    return { text: connected + ' من ' + total + ' منصات مرتبطة', tone: 'info', connected, total };
   }
 
   function updateConnectionSummary(doc, badge) {

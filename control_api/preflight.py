@@ -438,13 +438,26 @@ def build_platform_capabilities(connections: list[dict[str, Any]]) -> dict[str, 
                 scope for scope in REQUIRED_PUBLISH_PERMISSIONS[platform]
                 if _scope_name(scope) not in granted
             ]
-        platforms[platform.value] = {
+        entry: dict[str, Any] = {
             "limits": PLATFORM_LIMITS[platform.value],
             "connection_status": connection_status,
             "account_name": (connection or {}).get("account_name"),
             "missing_permissions": missing,
             "can_publish": False,
         }
+        if platform == StudioPlatform.YOUTUBE:
+            entry["channels"] = [
+                {
+                    "channel_id": str(row.get("external_account_id") or "").strip(),
+                    "account_name": str(row.get("account_name") or "").strip(),
+                    "connection_status": str(row.get("connection_status") or "connected"),
+                }
+                for row in connections
+                if str(row.get("platform") or "").lower() == "youtube"
+                and str(row.get("connection_status") or "").lower() == "connected"
+                and str(row.get("external_account_id") or "").strip()
+            ]
+        platforms[platform.value] = entry
     return {
         "platforms": platforms,
         "persistence_mode": "browser_local_only",

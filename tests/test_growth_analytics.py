@@ -92,7 +92,7 @@ class PeriodAndShapeTests(unittest.TestCase):
         self.assertEqual(ga.meta_platform_status("facebook", None), {"status": "not_connected"})
         self.assertEqual(
             ga.meta_platform_status("facebook", {"granted_scopes": ["pages_show_list", "pages_read_engagement"]}),
-            {"status": "needs_permission", "missing": ["read_insights"], "grant_via": "reconnect"},
+            {"status": "needs_permission", "missing": ["read_insights"], "grant_via": "meta_app"},
         )
         self.assertEqual(
             ga.meta_platform_status("instagram", {"granted_scopes": None}),
@@ -116,8 +116,8 @@ class PermissionSourceTests(unittest.TestCase):
 
     def test_a_reconnect_asks_for_the_reporting_permission_where_the_service_names_its_scopes(self):
         query, _scopes = self._query("facebook")
-        self.assertIn(ga.META_INSIGHTS_SCOPES["facebook"], query["scope"][0].split(","))
-        self.assertEqual(ga.PERMISSION_SOURCE["facebook"], "reconnect")
+        self.assertNotIn(ga.META_INSIGHTS_SCOPES["facebook"], query["scope"][0].split(","))
+        self.assertEqual(ga.PERMISSION_SOURCE["facebook"], "meta_app")
         query, _scopes = self._query("youtube")
         self.assertIn(ga.YOUTUBE_ANALYTICS_SCOPE, query["scope"][0].split(" "))
         self.assertEqual(ga.PERMISSION_SOURCE["youtube"], "reconnect")
@@ -314,7 +314,7 @@ class GrowthRouteTests(unittest.TestCase):
         self.assertEqual(body["days"], 90)
         self.assertEqual(body["platforms"]["youtube"], {"status": "ok", "account_name": "youtube account", **SAMPLE})
         self.assertEqual(body["platforms"]["facebook"],
-                         {"status": "needs_permission", "missing": ["read_insights"], "grant_via": "reconnect"})
+                         {"status": "needs_permission", "missing": ["read_insights"], "grant_via": "meta_app"})
         self.assertEqual(body["platforms"]["instagram"], {"status": "not_built"})
         text = json.dumps(body)
         for secret in ("CIPHER", "fresh-token", "ciphertext", "granted_scopes"):
@@ -397,8 +397,8 @@ class AnalyticsScreenTests(unittest.TestCase):
                          [("7", "false"), ("28", "true"), ("90", "false")])
         self.assertIn('<div id="analyticsBody" aria-live="polite">', self.html)
         self.assertIn('href="/static/css/analytics.css?v=1"', self.html)
-        self.assertIn('src="/static/js/app.js?v=33"', self.html)
-        self.assertLess(self.html.index("app.js?v=33"), self.html.index('src="/static/js/studio_analytics.js?v=2"'))
+        self.assertIn('src="/static/js/app.js?v=38"', self.html)
+        self.assertLess(self.html.index("app.js?v=38"), self.html.index('src="/static/js/studio_analytics.js?v=4"'))
         self.assertIn("'contentLibrary','analytics','calendar'", self.app)
         self.assertIn("analytics:'التحليلات'", self.app)
         self.assertEqual(sorted(str(days) for days in ga.ALLOWED_DAYS), sorted(["7", "28", "90"]))
@@ -423,7 +423,7 @@ class AnalyticsScreenTests(unittest.TestCase):
         mobile = self.css[self.css.index("@media (max-width: 680px)"):]
         self.assertIn('.primary-nav a[data-workspace="analytics"] { display: none !important; }', mobile)
         self.assertIn(".analytics-kpi.is-hero .analytics-kpi-value { font-size: 48px;", self.css)
-        self.assertEqual(self.screen.count(", true),"), 1, "exactly one leading number")
+        self.assertEqual(len(re.findall(r",\s*true,?\s*\)", self.screen)), 1, "exactly one leading number")
         value_rule = re.search(r"\.analytics-kpi-value \{[^}]*\}", self.css).group(0)
         self.assertNotIn("tabular-nums", value_rule)
         self.assertIn(".analytics-table td.analytics-number,\n.analytics-rate-value { font-variant-numeric: tabular-nums; }", self.css)

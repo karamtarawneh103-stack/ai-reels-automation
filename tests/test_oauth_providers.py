@@ -65,7 +65,7 @@ class OAuthProviderTests(unittest.TestCase):
         )
         parsed = urlparse(build_authorization_url(config, state="s" * 43))
         params = parse_qs(parsed.query)
-        self.assertEqual(set(params["scope"][0].split(",")), {"pages_show_list", "pages_read_engagement", "pages_manage_posts", "pages_manage_engagement", "read_insights"})
+        self.assertEqual(set(params["scope"][0].split(",")), {"pages_show_list", "pages_read_engagement", "pages_manage_posts", "pages_manage_engagement"})
         self.assertIn("pages_manage_posts", params["scope"][0])
 
     def test_instagram_unified_login_uses_meta_configuration_id(self):

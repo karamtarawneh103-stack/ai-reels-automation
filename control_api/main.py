@@ -1562,6 +1562,7 @@ async def studio_publish_now(
     raw_tags = payload.get("youtube_tags")
     youtube_tags = [tag for tag in raw_tags if isinstance(tag, str)] if isinstance(raw_tags, list) else []
     raw_link = payload.get("facebook_link_url")
+    raw_yt_channel = payload.get("youtube_channel_id")
     try:
         return await execute_live_publish_now(
             supabase=supabase,
@@ -1576,6 +1577,7 @@ async def studio_publish_now(
             facebook_post_type=str(payload.get("facebook_post_type") or "video"),
             instagram_post_type=str(payload.get("instagram_post_type") or "reel"),
             youtube_privacy_status=str(payload.get("youtube_privacy_status") or "private"),
+            youtube_channel_id=raw_yt_channel.strip() if isinstance(raw_yt_channel, str) and raw_yt_channel.strip() else None,
             confirm_live=payload.get("confirm_live") is True,
             idempotency_key=str(payload.get("idempotency_key") or "") or None,
         )

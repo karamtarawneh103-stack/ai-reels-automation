@@ -289,7 +289,8 @@ class HashtagRuleTests(unittest.TestCase):
         prompt = build_trend_reel_script_prompt(_topic())
         self.assertNotIn("أولها عبارة الترند نفسها", prompt)
         self.assertIn("ولا تستعمل عنوان الخبر كاملاً وسماً", prompt)
-        self.assertIn("بلا أي تشكيل نهائياً", prompt)
+        self.assertIn("العربية الفصحى", prompt)
+        self.assertIn("اللهجة المصرية", prompt)
         self.assertIn("old man walking", prompt)
 
 

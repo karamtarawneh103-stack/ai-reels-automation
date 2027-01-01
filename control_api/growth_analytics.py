@@ -25,11 +25,11 @@ MIN_VIDEOS_FOR_RANKING = 3
 MAX_VIDEOS = 50
 # What each Meta platform must have granted before its growth numbers can be read.
 META_INSIGHTS_SCOPES = {"facebook": "read_insights", "instagram": "instagram_manage_insights"}
-# How a missing permission is obtained. Facebook's is asked for when the page is connected
-# again. Instagram signs in through a Facebook Login for Business configuration, so its
+# How a missing permission is obtained. Facebook's read_insights is not requested during
+# OAuth because it is not enabled in the Meta app; reconnecting does not grant it. Instagram signs in through a Facebook Login for Business configuration, so its
 # permissions are set in the Meta app, not requested by this service
 # (oauth_providers.build_authorization_url sends config_id and no scope).
-PERMISSION_SOURCE = {"youtube": "reconnect", "facebook": "reconnect", "instagram": "login_configuration"}
+PERMISSION_SOURCE = {"youtube": "reconnect", "facebook": "meta_app", "instagram": "login_configuration"}
 
 _VIDEO_METRICS = ("views", "estimatedMinutesWatched", "subscribersGained", "likes", "comments", "shares")
 

@@ -1,6 +1,11 @@
 from __future__ import annotations
 
 import html
+from workers.generators.arabic_language_guard import (
+    ArabicLanguageQualityError,
+    build_arabic_language_instruction,
+    validate_arabic_msa_output,
+)
 import json
 import re
 import unicodedata
@@ -13,6 +18,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 
+from control_api.studio_approval_service import request_generated_drafts_approvals
 from control_api.studio_models import StudioPostPayload
 from workers.generators.gemini_client import GeminiClient, GeminiPermanentError
 from workers.generators.offline_reel_scripts import strip_arabic_diacritics
@@ -635,17 +641,18 @@ def build_facebook_post_schema(count: int = MAX_FACEBOOK_POSTS_PER_RUN) -> dict[
 FACEBOOK_POST_SCHEMA: dict[str, Any] = build_facebook_post_schema(MAX_FACEBOOK_POSTS_PER_RUN)
 
 
-def _facebook_voice_instructions(count: int) -> str:
+def _facebook_voice_instructions(count: int, *, explicit_dialect: str | None = None) -> str:
     styles_list = "، ".join(FACEBOOK_POST_STYLES)
     return (
         f"أنشئ {count} منشورات مستقلة لصفحة Facebook لجمهور الأردن. "
-        "الأسلوب: عامية أردنية بيضاء مفهومة، خفيفة الدم، تعليق بصيغة المتكلم من وجهة نظر صاحب الصفحة على أثر الخبر في الحياة اليومية، مع قفلة طريفة. "
-        "حقل tone قيمته funny أو serious فقط: يكون serious عند الوفيات والكوارث والمرض والشأن الديني والأمني، وعندها اكتب بفصحى مبسطة محترمة بلا مزاح. "
+        f"{build_arabic_language_instruction(explicit_dialect)} "
+        "الأسلوب: عربية فصحى سلسة وواضحة ومناسبة للقراءة المباشرة، بأسلوب قريب من الجمهور في الأردن وتعليق ذكي على أثر الخبر في الحياة اليومية. "
+        "حقل tone قيمته funny أو serious فقط: يكون serious عند الوفيات والكوارث والمرض والشأن الديني والأمني بأسلوب رصين بلا مزاح، وfunny بأسلوب لطيف ومحبب دون الانزلاق إلى اللهجة المصرية. "
         f"الحدود الثابتة الإلزامية: {CONTENT_VOICE_BOUNDARIES} "
         "حقل hook: جملة أولى حتى 8 كلمات تسمّي الترند أو الموضوع. "
         "حقل closing_question: سؤال قصير للمتابعين يوضع أيضاً في آخر نص message. "
         f"حقل style: نوّع بين الأنماط التالية دون تكرار النمط نفسه في التشغيل الواحد: {styles_list}. "
-        "في الأسلوب funny اكتب بلا أي تشكيل نهائياً وبكلمات أردنية شائعة فقط. "
+        "استخدم تشكيلاً متوازناً للكلمات الملتبسة فقط دون مبالغة. "
         "حقل hashtags: خمسة وسوم على الأكثر بلا مسافات وبلا تكرار؛ أولها اسم الموضوع في كلمة إلى ثلاث كلمات بشرطات سفلية، ثم وسم محلي واحد هو الأردن، ثم وسوم الموضوع. كل وسم من كلمة إلى ثلاث كلمات ولا يتجاوز 30 حرفاً، ولا تستعمل عنوان الخبر كاملاً وسماً. "
         "لا تستخدم Google Search أو أي مصدر آخر. "
     )
@@ -799,6 +806,14 @@ def _validate_single_post(
             raise GeminiPermanentError("facebook_source_domain_invalid")
     elif not _is_valid_https_url(source_url):
         raise GeminiPermanentError("facebook_source_domain_invalid")
+
+    try:
+        validate_arabic_msa_output(
+            " ".join([title, hook, message, closing_question]),
+            error_code="facebook_egyptian_dialect_detected",
+        )
+    except ArabicLanguageQualityError as exc:
+        raise GeminiPermanentError(exc.error_code) from exc
 
     if tone == "funny":
         # Colloquial text carries no tashkeel; partial marks from the model read as typos.
@@ -1105,15 +1120,40 @@ class FacebookNewsGenerator:
             })
 
         saved_ids: list[str] = []
+        saved_drafts: list[dict[str, Any]] = []
         for draft in draft_rows:
             saved = self._repository.save_draft(owner_user_id, draft)
-            saved_ids.append(str(saved.get("id") or draft["id"]))
+            saved_id = str(saved.get("id") or draft["id"])
+            saved_ids.append(saved_id)
+            saved_drafts.append({
+                "id": saved_id,
+                "payload": (
+                    saved.get("payload")
+                    if isinstance(saved, Mapping) and saved.get("payload") is not None
+                    else draft["payload"]
+                ),
+                "asset_url": (
+                    saved.get("asset_url")
+                    if isinstance(saved, Mapping)
+                    else draft.get("asset_url")
+                ),
+            })
+        approval_summary = request_generated_drafts_approvals(
+            self._repository,
+            owner_user_id,
+            saved_drafts,
+            platforms=("facebook",),
+        )
         response: dict[str, Any] = {
             "status": "dry_run_completed",
             "draft_ids": saved_ids,
             "generated_count": len(saved_ids),
             "source_mode": source_mode,
+            "approvals": approval_summary["approvals"],
+            "approval_errors": approval_summary["approval_errors"],
         }
+        if approval_summary.get("error_code"):
+            response["error_code"] = approval_summary["error_code"]
         if radar_summary:
             response["radar_topics"] = radar_summary
         if trend_error_code and source_mode != "trend_radar":

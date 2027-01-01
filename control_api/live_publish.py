@@ -212,7 +212,20 @@ def _media_bucket() -> str:
     return (os.getenv("HT_STUDIO_MEDIA_BUCKET") or DEFAULT_MEDIA_BUCKET).strip() or DEFAULT_MEDIA_BUCKET
 
 
-def _fetch_connected_account(supabase: Any, owner_id: str, platform: str) -> dict[str, Any]:
+def _fetch_connected_account(
+    supabase: Any,
+    owner_id: str,
+    platform: str,
+    *,
+    expected_youtube_channel_id: str | None = None,
+) -> dict[str, Any]:
+    target_yt_id = str(expected_youtube_channel_id or "").strip() if platform == "youtube" else ""
+    if platform == "youtube" and not target_yt_id:
+        raise LivePublishError(
+            "youtube_channel_id_required",
+            "يجب تحديد معرّف قناة YouTube المعتمدة لهذا المنشور قبل النشر الفوري.",
+            status_code=400,
+        )
     query = (
         supabase.table("platform_connections")
         .select(
@@ -223,12 +236,21 @@ def _fetch_connected_account(supabase: Any, owner_id: str, platform: str) -> dic
         .eq("platform", platform)
         .eq("connection_status", "connected")
     )
-    approved_id = APPROVED_META_ACCOUNT_IDS.get(platform)
-    if approved_id:
-        query = query.eq("external_account_id", approved_id)
+    if platform == "youtube":
+        query = query.eq("external_account_id", target_yt_id)
+    else:
+        approved_id = APPROVED_META_ACCOUNT_IDS.get(platform)
+        if approved_id:
+            query = query.eq("external_account_id", approved_id)
     resp = query.limit(1).execute()
     rows = resp.data or []
     if not rows:
+        if platform == "youtube":
+            raise LivePublishError(
+                "youtube_channel_mismatch",
+                "قناة YouTube المختارة غير مرتبطة أو لا تطابق الحساب المعتمد لهذا المنشور.",
+                status_code=403,
+            )
         raise LivePublishError(
             "account_not_connected",
             f"لا يوجد حساب {platform} متصل حالياً.",
@@ -744,6 +766,7 @@ async def execute_live_publish_now(
     facebook_post_type: str = "video",
     instagram_post_type: str = "reel",
     youtube_privacy_status: str = "private",
+    youtube_channel_id: str | None = None,
     confirm_live: bool = False,
     idempotency_key: str | None = None,
     platform_texts: Mapping[str, str] | None = None,
@@ -813,14 +836,26 @@ async def execute_live_publish_now(
     ):
         raise LivePublishError("facebook_text_required", "المنشور النصي على Facebook يحتاج نصاً أو رابطاً.")
 
+    target_youtube_channel_id = (
+        str(youtube_channel_id or "").strip() or None
+        if "youtube" in normalized_platforms
+        else None
+    )
     extra_parts = {
         "texts": {platform: text for platform, text in sorted(texts.items()) if platform in overrides},
         "youtube_tags": tags if "youtube" in normalized_platforms else [],
         "facebook_link_url": link_url or "",
     }
+    if target_youtube_channel_id:
+        extra_parts["youtube_channel_id"] = target_youtube_channel_id
     fingerprint_extra = (
         json.dumps(extra_parts, ensure_ascii=False, sort_keys=True)
-        if extra_parts["texts"] or extra_parts["youtube_tags"] or extra_parts["facebook_link_url"]
+        if (
+            extra_parts["texts"]
+            or extra_parts["youtube_tags"]
+            or extra_parts["facebook_link_url"]
+            or extra_parts.get("youtube_channel_id")
+        )
         else ""
     )
 
@@ -882,7 +917,12 @@ async def execute_live_publish_now(
         results: list[dict[str, Any]] = []
         for platform in normalized_platforms:
             try:
-                account = _fetch_connected_account(supabase, owner_id, platform)
+                account = _fetch_connected_account(
+                    supabase,
+                    owner_id,
+                    platform,
+                    expected_youtube_channel_id=target_youtube_channel_id,
+                )
 
                 if platform == "youtube":
                     access_token = await ensure_fresh_youtube_access_token(

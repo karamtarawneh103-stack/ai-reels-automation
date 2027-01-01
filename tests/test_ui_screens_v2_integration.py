@@ -42,9 +42,9 @@ class TestUiScreensV2Integration(unittest.TestCase):
         head_html = html.split("</head>", 1)[0]
 
         tokens_pos = head_html.index('/static/css/tokens.css?v=1')
-        app_pos = head_html.index('/static/css/app.css?v=44')
+        app_pos = head_html.index('/static/css/app.css?v=48')
         analytics_pos = head_html.index('/static/css/analytics.css?v=1')
-        components_pos = head_html.index('/static/css/components.css?v=1')
+        components_pos = head_html.index('/static/css/components.css?v=2')
 
         self.assertLess(tokens_pos, app_pos)
         self.assertLess(analytics_pos, components_pos)
@@ -58,10 +58,16 @@ class TestUiScreensV2Integration(unittest.TestCase):
 
     def test_dashboard_static_ui_v2_script_tags_and_order(self) -> None:
         html = DASHBOARD_HTML.read_text(encoding="utf-8")
-        prev_pos = html.index('/static/js/studio_analytics.js?v=2')
+        prev_pos = html.index('/static/js/studio_analytics.js?v=4')
 
+        js_versions = {
+            "nav_primary_cta.js": 1,
+            "home_screen_v2.js": 2,
+            "content_screen_v2.js": 1,
+            "accounts_screen_v2.js": 2,
+        }
         for name in UI_V2_JS:
-            tag = f'<script src="/static/js/{name}?v=1"></script>'
+            tag = f'<script src="/static/js/{name}?v={js_versions[name]}"></script>'
             pos = html.index(tag)
             self.assertGreater(pos, prev_pos, f"{name} must appear in required order after existing app scripts")
             prev_pos = pos
