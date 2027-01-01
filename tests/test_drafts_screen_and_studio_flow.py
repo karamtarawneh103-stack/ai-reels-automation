@@ -380,7 +380,7 @@ vm.runInNewContext(fs.readFileSync(process.argv[5], 'utf8'), sandbox); // drafts
   const snapBeforeCaps = sandbox.HTStudioComposer.snapshot();
 
   // Standalone check: capabilities without youtube.channels (base branch 97f6bb56) must not error
-  sandbox.HTStudioDraftsScreen.setCapabilities({
+  sandbox.HTStudioComposer.setCapabilities({
     platforms: {
       youtube: {
         connected: true,
@@ -391,7 +391,7 @@ vm.runInNewContext(fs.readFileSync(process.argv[5], 'utf8'), sandbox); // drafts
   const snapStandaloneNoChannels = sandbox.HTStudioComposer.snapshot();
 
   // Now simulate capabilities loading asynchronously with 2 YouTube channels
-  sandbox.HTStudioDraftsScreen.setCapabilities({
+  sandbox.HTStudioComposer.setCapabilities({
     platforms: {
       youtube: {
         connection_status: 'connected',
