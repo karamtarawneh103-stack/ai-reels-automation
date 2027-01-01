@@ -1,4 +1,4 @@
-﻿(()=>{'use strict';
+(()=>{ 'use strict';
 const SUPABASE_URL='https://tegpimletlqpubxkzqap.supabase.co';
 const SUPABASE_ANON_KEY='sb_publishable_APrHmvHOJBMnpX9ADpWSqw_mP8lYnda';
 const client=window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
@@ -22,8 +22,8 @@ function isCurrentAuthEpoch(epoch){return epoch===authEpoch&&authState==='authen
 function setAuthState(state){authState=state;document.body.dataset.authState=state}
 function alertBox(id,msg){const el=$(id);el.textContent=msg;el.style.display='block'}
 function clearAlert(id){const el=$(id);if(el)el.style.display='none'}
-const workspaceIds=new Set(['dashboard','studio','contentLibrary','analytics','calendar','queue','accounts','platformInfo']);
-const workspaceTitles={dashboard:'الرئيسية',studio:'الاستوديو',contentLibrary:'المكتبة',analytics:'التحليلات',calendar:'التقويم',queue:'العمليات',accounts:'الحسابات',platformInfo:'عن المنصة'};
+const workspaceIds=new Set(['dashboard','studio','drafts','contentLibrary','analytics','calendar','queue','accounts','platformInfo']);
+const workspaceTitles={dashboard:'الرئيسية',studio:'الاستوديو',drafts:'المسودات',contentLibrary:'المكتبة',analytics:'التحليلات',calendar:'التقويم',queue:'العمليات',accounts:'الحسابات',platformInfo:'عن المنصة'};
 let contentLoadState='idle';
 function isAuthCallbackHash(hash){const value=String(hash||'');return /(?:^|[&#])(?:access_token|refresh_token|error|error_description)=/i.test(value)||/(?:^|[&#])type=recovery(?:&|$)/i.test(value)}
 const workspaceAliases={about:'platformInfo',contact:'platformInfo'};

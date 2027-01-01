@@ -54,6 +54,7 @@ class YouTubeVariant(BaseModel):
     youtube_channel_id: Optional[str] = Field(default=None, max_length=128)
     is_short: bool = False
     has_thumbnail: bool = False
+    youtube_channel_id: Optional[str] = Field(default=None, max_length=128)
 
     @field_validator("title", "description", "youtube_channel_id")
     @classmethod

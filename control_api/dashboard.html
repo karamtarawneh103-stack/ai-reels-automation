@@ -7,8 +7,8 @@
 <link rel="stylesheet" href="/static/css/studio_ux_v2.css?v=5"><link rel="stylesheet" href="/static/css/analytics.css?v=1">
 <link rel="stylesheet" href="/static/css/components.css?v=1">
 <link rel="stylesheet" href="/static/css/home_screen_v2.css?v=1"><link rel="stylesheet" href="/static/css/content_screen_v2.css?v=1"><link rel="stylesheet" href="/static/css/accounts_screen_v2.css?v=1">
-<link rel="stylesheet" href="/static/css/fonts.css?v=1"><link rel="stylesheet" href="/static/css/theme_v3.css?v=1"><link rel="stylesheet" href="/static/css/auth_orbital.css?v=1"></head>
-<body><script src="/static/js/studio_dialogs.js?v=1" defer></script><script src="/static/js/studio_preview_modal.js?v=2" defer></script><script src="/static/js/studio_preview_bridge.js?v=2" defer></script><script src="/static/js/studio_nav_v2.js?v=4" defer></script>
+<link rel="stylesheet" href="/static/css/drafts_and_studio_flow.css?v=1"><link rel="stylesheet" href="/static/css/fonts.css?v=1"><link rel="stylesheet" href="/static/css/theme_v3.css?v=1"><link rel="stylesheet" href="/static/css/auth_orbital.css?v=1"></head>
+<body><script src="/static/js/studio_dialogs.js?v=1" defer></script><script src="/static/js/studio_preview_modal.js?v=2" defer></script><script src="/static/js/studio_preview_bridge.js?v=2" defer></script><script src="/static/js/studio_nav_v2.js?v=5" defer></script>
 <div class="opening-screen" id="openingScreen" aria-label="HT STUDIO">
   <div class="opening-text">إبداعنا يبدأ<br>حيث تنتهي الواقعية</div>
   <div class="opening-credit">فريق عمل منصة سهل</div>
@@ -49,12 +49,13 @@
 <div class="sidebar-label">مساحة العمل</div><nav class="sidebar-nav primary-nav" aria-label="Main navigation">
 <a data-workspace-link data-workspace="dashboard" href="#dashboard"><span>⌂</span>الرئيسية</a>
 <a data-workspace-link data-workspace="studio" href="#studio"><span>✎</span>الاستوديو</a>
+<a data-workspace-link data-workspace="drafts" href="#drafts"><span>▤</span>المسودات</a>
 <a data-workspace-link data-workspace="analytics" href="#analytics"><span>▥</span>التحليلات</a>
 <a data-workspace-link data-workspace="calendar" href="#calendar" id="navCalendar"><span>▦</span>التقويم</a>
 <a data-workspace-link data-workspace="queue" href="#queue"><span>⇄</span>العمليات</a>
 <button class="mobile-more-toggle" id="mobileMoreToggle" type="button" aria-expanded="false" aria-controls="mobileMoreMenu"><span aria-hidden="true">⋯</span>المزيد</button>
 </nav>
-<div class="mobile-more-menu" id="mobileMoreMenu" hidden><a data-workspace-link data-workspace="contentLibrary" href="#contentLibrary">مكتبة المحتوى</a><a data-workspace-link data-workspace="platformInfo" href="#platformInfo">عن المنصة والتواصل</a><a data-workspace-link data-workspace="analytics" href="#analytics">التحليلات</a><a data-workspace-link data-workspace="calendar" href="#calendar">التقويم والجدولة</a><a data-workspace-link data-workspace="accounts" href="#accounts">الحسابات والاتصالات</a><a href="#about">عن المنصة</a><a href="#contact">التواصل</a><div class="mobile-owner-actions"><strong>قائمة المالك</strong><button type="button" data-owner-export>تصدير المسودات المحلية</button><label>استيراد المسودات المحلية<input type="file" accept="application/json,.json" data-owner-import></label><button type="button" class="secondary" data-owner-logout>تسجيل الخروج</button></div></div>
+<div class="mobile-more-menu" id="mobileMoreMenu" hidden><a data-workspace-link data-workspace="drafts" href="#drafts">المسودات</a><a data-workspace-link data-workspace="contentLibrary" href="#contentLibrary">مكتبة المحتوى</a><a data-workspace-link data-workspace="platformInfo" href="#platformInfo">عن المنصة والتواصل</a><a data-workspace-link data-workspace="analytics" href="#analytics">التحليلات</a><a data-workspace-link data-workspace="calendar" href="#calendar">التقويم والجدولة</a><a data-workspace-link data-workspace="accounts" href="#accounts">الحسابات والاتصالات</a><a href="#about">عن المنصة</a><a href="#contact">التواصل</a><div class="mobile-owner-actions"><strong>قائمة المالك</strong><button type="button" data-owner-export>تصدير المسودات المحلية</button><label>استيراد المسودات المحلية<input type="file" accept="application/json,.json" data-owner-import></label><button type="button" class="secondary" data-owner-logout>تسجيل الخروج</button></div></div>
 
 <div class="sidebar-label sidebar-secondary-label">المنصة</div>
 <nav class="sidebar-nav secondary-nav"><a data-workspace-link data-workspace="platformInfo" href="#platformInfo"><span>ⓘ</span>عن المنصة</a><a data-workspace-link data-workspace="platformInfo" href="#contact"><span>✉</span>التواصل</a></nav>
@@ -139,37 +140,222 @@
 </div>
 </section>
 <section id="studio" class="workspace-section hidden">
-<nav class="ht-workspace-shortcuts" aria-label="التنقل بين مساحات العمل"><a class="ht-button" data-workspace-link data-workspace="contentLibrary" href="#contentLibrary">مكتبة المحتوى</a></nav>
-<div class="section-head"><div><div class="eyebrow">CREATE / COMPOSE</div><h2>استوديو المحتوى</h2><p class="sub">إعداد المحتوى المركزي وتخصيص نسخ مستقلة لكل منصة.</p></div><span class="phase-chip">حفظ على الخادم · نشر فوري بتأكيد</span></div>
+<div class="studio-shortcuts-row">
+  <nav class="ht-workspace-shortcuts" aria-label="التنقل بين مساحات العمل">
+    <a class="ht-button" data-workspace-link data-workspace="contentLibrary" href="#contentLibrary">مكتبة المحتوى</a>
+    <a class="studio-drafts-shortcut" data-workspace-link data-workspace="drafts" href="#drafts">إدارة المسودات <span id="studioDraftCount" class="studio-count-pill">0</span></a>
+  </nav>
+</div>
+<div class="section-head"><div><div class="eyebrow">CREATE / COMPOSE</div><h2>استوديو المحتوى</h2><p class="sub">مسار نشر منظّم من 6 خطوات يتكيّف تلقائياً مع المنصة المختارة، مع حفظ كامل في صفحة المسودات المستقلة.</p></div><span class="phase-chip">حفظ على الخادم · نشر فوري بتأكيد</span></div>
+<nav class="studio-stepper" aria-label="خطوات إعداد المنشور">
+  <button type="button" class="studio-step-pill is-active" data-step="1"><span class="step-num">1</span><span class="step-label">المنصة والحساب</span></button>
+  <button type="button" class="studio-step-pill" data-step="2"><span class="step-num">2</span><span class="step-label">العنوان</span></button>
+  <button type="button" class="studio-step-pill" data-step="3"><span class="step-num">3</span><span class="step-label">النص والفصحى</span></button>
+  <button type="button" class="studio-step-pill" data-step="4"><span class="step-num">4</span><span class="step-label">المرفقات</span></button>
+  <button type="button" class="studio-step-pill" data-step="5"><span class="step-num">5</span><span class="step-label">المعاينة والجاهزية</span></button>
+  <button type="button" class="studio-step-pill" data-step="6"><span class="step-num">6</span><span class="step-label">النشر والجدولة</span></button>
+</nav>
 <div class="studio-workbench">
   <div class="studio-editor card">
-    <div class="studio-card-head"><div><div class="eyebrow">EDITOR / SOURCE</div><h3>محرر المحتوى</h3><p class="sub">اكتب المحتوى بنفسك، ثم خصّص نسخة لكل منصة.</p></div><span id="studioSaveState" class="state-label">لم تُحفظ بعد</span></div>
-    <label class="studio-field">عنوان المسودة (داخلي، لا يُنشر)<input id="studioDraftTitle" maxlength="120" autocomplete="off" placeholder="اسم يميّز المسودة في القائمة والتقويم"></label>
-    <label class="studio-field">النص الرئيسي<textarea id="studioMasterText" rows="5" maxlength="20000" placeholder="اكتب النص مرة واحدة هنا؛ يُنسخ تلقائياً إلى كل منصة لم تكتب لها نصاً خاصاً."></textarea><span class="studio-field-hint"><span id="studioMasterCount">0</span> حرف · يتبع نصُّ كل منصة هذا النصَّ ما دام فارغاً أو مطابقاً له، ويصبح مستقلاً عند تعديله</span><span id="studioMasterLimitNote" class="studio-field-hint is-warning" hidden>النص أطول من حد Instagram (2200 حرف)؛ نسخة Instagram لن تُحدَّث تلقائياً. اكتب لها نصاً أقصر.</span></label>
-    <label class="studio-field">موعد مقترح (اختياري، حسب توقيت عمّان)<input id="studioScheduleFor" class="datetime-input" type="datetime-local" dir="ltr"></label>
-    <div id="studioCapabilities" class="studio-capabilities" aria-live="polite">جارٍ تحميل حالة الاتصالات الفعلية…</div>
-    <fieldset class="studio-platforms"><legend>المنصات المستهدفة</legend><label><input type="checkbox" name="studioPlatform" value="youtube"> YouTube</label><label><input type="checkbox" name="studioPlatform" value="facebook"> Facebook</label><label><input type="checkbox" name="studioPlatform" value="instagram"> Instagram</label></fieldset>
-    <div class="studio-variants">
-      <details class="studio-variant" id="studioYoutubeVariant"><summary>YouTube · تخصيص الفيديو</summary><div class="studio-fields">
-        <label class="studio-field">قناة YouTube المستهدفة<select id="studioYoutubeChannel"><option value="">اختر قناة YouTube…</option></select></label><label class="studio-field">عنوان الفيديو<input id="studioYoutubeTitle" maxlength="100"></label><label class="studio-field">الوصف<textarea id="studioYoutubeDescription" rows="4" maxlength="5000"></textarea></label><label class="studio-field">الكلمات المفتاحية (افصل بينها بفواصل)<input id="studioYoutubeTags"></label><label class="studio-field">الخصوصية<select id="studioYoutubePrivacy"><option value="private">خاص</option><option value="unlisted">غير مدرج</option><option value="public">عام</option></select></label><label class="studio-check"><input id="studioYoutubeShort" type="checkbox"> هذا المحتوى YouTube Short</label>
-      </div></details>
-      <details class="studio-variant" id="studioFacebookVariant"><summary>Facebook · تخصيص المنشور</summary><div class="studio-fields">
-        <label class="studio-field">نص المنشور<textarea id="studioFacebookMessage" rows="4" maxlength="20000"></textarea></label><label class="studio-field">نوع المنشور<select id="studioFacebookType"><option value="text">نصي</option><option value="photo">صورة</option><option value="video">فيديو</option><option value="reel">Reel (النشر الفوري فقط)</option></select><span class="studio-field-hint">النشر المجدول ينفّذ النص والصورة والفيديو. Reel يُنشر من «نشر الآن» أسفل المحرر فقط.</span></label><label class="studio-field">رابط خارجي HTTPS (اختياري)<input id="studioFacebookLink" type="url" placeholder="https://"><span class="studio-field-hint">يُرفق بالمنشور النصي المجدول، ويُضاف تعليقاً أول إن تُرك حقل التعليق فارغاً.</span></label><label class="studio-field">رابط التعليق الأول HTTPS (اختياري)<input id="studioFacebookComment" type="url" placeholder="https://"><span class="studio-field-hint">يُضاف تعليقاً أول بعد النشر المجدول. يقبل رابطاً واحداً فقط حالياً.</span></label>
-      </div></details>
-      <details class="studio-variant" id="studioInstagramVariant"><summary>Instagram · تخصيص المنشور</summary><div class="studio-fields">
-        <label class="studio-field">Caption<textarea id="studioInstagramCaption" rows="4" maxlength="2200"></textarea></label><label class="studio-field">نوع المنشور<select id="studioInstagramType"><option value="feed">Feed · صورة (النشر الفوري فقط)</option><option value="reel">Reel</option><option value="carousel">Carousel (غير مدعوم حالياً)</option></select><span class="studio-field-hint">النشر المجدول ينفّذ Reel فقط. الصورة تُنشر من «نشر الآن» أسفل المحرر، وCarousel غير مدعوم حالياً.</span></label><label class="studio-field">Hashtags إضافية (افصل بينها بفواصل)<input id="studioInstagramTags"><span class="studio-field-hint">تُحتسب ضمن حد 30 هاشتاغ. لضمان ظهورها اكتبها داخل الـCaption نفسه.</span></label><label class="studio-check"><input id="studioInstagramCover" type="checkbox"> يتضمن غلافاً مخصصاً</label>
-      </div></details>
-    </div>
-    <div class="studio-media-panel"><div class="eyebrow">MEDIA LIBRARY</div><h3>رفع الصور والفيديوهات</h3><p class="sub">ارفع ملفاً واحداً حتى 50 MB. يُخزّن في مكتبة خاصة ولا يصبح رابطاً عاماً.</p><div class="studio-upload-row"><label class="studio-field">اختر صورة أو فيديو<input id="studioMediaFile" type="file" accept="image/jpeg,image/png,video/mp4,video/quicktime"></label><button id="studioMediaUpload" type="button" class="secondary">رفع إلى المكتبة</button></div><div id="studioMediaPreview" class="studio-media-preview" aria-live="polite"></div><div id="studioMediaLibrary" class="studio-media-library" aria-live="polite"><p class="studio-local-note">جارٍ تحميل مكتبة الوسائط…</p></div><div id="studioMediaCard" class="studio-media-card" aria-live="polite" hidden></div><details id="studioMediaManual" class="studio-media-manual"><summary>خصائص الوسيط · تُملأ من الملف نفسه عند اختياره</summary><p class="studio-field-hint">تحتاج هذه الحقول عند استخدام رابط عام بدل ملف من المكتبة، أو مع ملف تعذّر قياسه.</p><div class="studio-fields">
-      <label class="studio-field">نوع الوسيط<select id="studioMediaType"><option value="none">بدون وسيط</option><option value="image">صورة</option><option value="video">فيديو</option><option value="carousel">مجموعة صور</option></select></label><label class="studio-field">رابط الوسيط العام HTTPS<input id="studioMediaUrl" type="url" placeholder="https://"></label><label class="studio-field">MIME Type<input id="studioMediaMime" placeholder="image/jpeg أو video/mp4"></label><label class="studio-field">الحجم MB<input id="studioMediaSize" type="number" min="0" step="0.1"></label><label class="studio-field">المدة بالثواني<input id="studioMediaDuration" type="number" min="0.1" step="0.1"></label><label class="studio-field">نسبة العرض إلى الارتفاع<input id="studioMediaAspect" type="number" min="0.1" step="0.01"></label><label class="studio-field">عدد عناصر Carousel<input id="studioMediaItems" type="number" min="2" max="10" step="1"></label>
-    </div></details><p class="studio-local-note">حالة الوسيط: <strong id="studioMediaState">لم يُحدّد وسيط</strong> · تحفظ المسودة معرّف الملف فقط.</p></div>
-    <div class="studio-actions"><button id="studioNewDraft" class="secondary" type="button">مسودة جديدة</button><button id="studioSaveDraft" type="button">حفظ ومزامنة</button><button id="studioDeleteDraft" class="danger" type="button" disabled>حذف المسودة</button><button id="studioPreflight" class="secondary" type="button" disabled>فحص جاهزية المنشور</button><button id="studioPreviewPopupOpen" class="secondary" type="button" data-studio-preview-open>معاينة موسّعة</button><button id="studioExportDrafts" class="secondary" type="button">تصدير JSON</button><label class="studio-import-button">استيراد JSON<input id="studioImportDrafts" type="file" accept="application/json,.json" hidden></label></div><span id="studioPreviewPopupStatus" role="status" aria-live="polite"></span><div id="studioPreflightResult" class="studio-preflight-result" aria-live="polite"></div>
+    <div class="studio-card-head"><div><div class="eyebrow">6-STEP WORKFLOW</div><h3>محرر المنشورات التكيّفي</h3><p class="sub">أكمل الخطوات بالترتيب؛ تظهر الحقول المطلوبة لكل منصة فقط.</p></div><span id="studioSaveState" class="state-label">لم تُحفظ بعد</span></div>
+
+    <!-- STEP 1: Platform & Target Account/Channel -->
+    <section id="studioStep1" class="studio-step-card" aria-labelledby="studioStep1Title">
+      <div class="studio-step-head">
+        <div class="studio-step-title-wrap"><span class="studio-step-badge">1</span><div><h4 id="studioStep1Title">اختيار المنصة والحساب المستهدف</h4><p>حدد منصة أو أكثر، ثم اختر القناة أو الصفحة المستهدفة لكل منصة.</p></div></div>
+        <span id="studioStep1Status" class="studio-step-status is-required">مطلوب</span>
+      </div>
+      <div id="studioCapabilities" class="studio-capabilities" aria-live="polite">جارٍ تحميل حالة الاتصالات الفعلية…</div>
+      <fieldset class="studio-platforms studio-platforms-grid">
+        <legend>المنصات المستهدفة</legend>
+        <label class="studio-platform-tile"><input type="checkbox" name="studioPlatform" value="facebook"><span class="studio-platform-tile-meta"><strong>Facebook</strong><small>نص · صورة · فيديو · Reel</small></span></label>
+        <label class="studio-platform-tile"><input type="checkbox" name="studioPlatform" value="instagram"><span class="studio-platform-tile-meta"><strong>Instagram</strong><small>صورة Feed · Reel</small></span></label>
+        <label class="studio-platform-tile"><input type="checkbox" name="studioPlatform" value="youtube"><span class="studio-platform-tile-meta"><strong>YouTube</strong><small>فيديو · Short · قنوات متعددة</small></span></label>
+      </fieldset>
+      <div class="studio-targets-grid">
+        <div id="studioTargetFacebookBox" class="studio-target-box" hidden>
+          <label for="studioFacebookAccountId">صفحة Facebook المستهدفة
+            <select id="studioFacebookAccountId"><option value="">جارٍ تحميل الصفحات المتصلة…</option></select>
+          </label>
+          <div class="studio-target-hint">يُربط المنشور بالصفحة المحددة عند النشر أو الجدولة.</div>
+        </div>
+        <div id="studioTargetInstagramBox" class="studio-target-box" hidden>
+          <label for="studioInstagramAccountId">حساب Instagram المستهدف
+            <select id="studioInstagramAccountId"><option value="">جارٍ تحميل الحسابات المتصلة…</option></select>
+          </label>
+          <div class="studio-target-hint">يدعم الصور عبر النشر الفوري والريلز عبر النشر الفوري أو المجدول.</div>
+        </div>
+        <div id="studioTargetYoutubeBox" class="studio-target-box" hidden>
+          <label for="studioYoutubeChannel">قناة YouTube المستهدفة (Channel ID)
+            <select id="studioYoutubeChannel"><option value="">جارٍ تحميل القنوات المتصلة…</option></select>
+          </label>
+          <div class="studio-target-hint">يُرسل المعرّف الفعلي للقناة (youtube_channel_id) لمنع النشر على قناة خاطئة.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- STEP 2: Adaptive Post Title -->
+    <section id="studioStep2" class="studio-step-card" aria-labelledby="studioStep2Title">
+      <div class="studio-step-head">
+        <div class="studio-step-title-wrap"><span class="studio-step-badge">2</span><div><h4 id="studioStep2Title">عنوان المنشور / الفيديو</h4><p>يظهر حقل العنوان العلني فقط للمنصات التي تتطلبه (مثل YouTube).</p></div></div>
+        <span id="studioStep2Status" class="studio-step-status">غير مطلوب لهذه المنصة</span>
+      </div>
+      <div id="studioYoutubeTitleFieldWrap" hidden>
+        <label class="studio-field">عنوان فيديو YouTube (مطلوب · حتى 100 حرف)<input id="studioYoutubeTitle" maxlength="100" placeholder="اكتب عنواناً واضحاً بالعربية الفصحى للفيديو"></label>
+      </div>
+      <div id="studioTitleNotNeededNote" class="studio-title-not-needed">المنصات المختارة حالياً (Facebook / Instagram) لا تتطلب عنواناً علنياً منفصلاً؛ يمكنك الانتقال مباشرةً إلى كتابة النص في الخطوة 3.</div>
+      <details class="studio-internal-title-details">
+        <summary>تسمية داخلية اختيارية للمسودة (للتمييز في شاشة المسودات والتقويم فقط — لا تُنشر)</summary>
+        <label class="studio-field" style="margin-top:8px">عنوان المسودة الداخلي<input id="studioDraftTitle" maxlength="120" autocomplete="off" placeholder="اسم يميّز المسودة في شاشة المسودات والتقويم"></label>
+      </details>
+    </section>
+
+    <!-- STEP 3: Post Text Editor & Platform Customization -->
+    <section id="studioStep3" class="studio-step-card" aria-labelledby="studioStep3Title">
+      <div class="studio-step-head">
+        <div class="studio-step-title-wrap"><span class="studio-step-badge">3</span><div><h4 id="studioStep3Title">كتابة نص المنشور وتخصيص المنصات</h4><p>اكتب النص الرئيسي بالعربية الفصحى الواضحة ثم خصّص إعدادات كل منصة مختارة.</p></div></div>
+        <span id="studioStep3Status" class="studio-step-status is-required">بانتظار النص</span>
+      </div>
+      <label class="studio-field">النص الرئيسي<textarea id="studioMasterText" rows="5" maxlength="20000" placeholder="اكتب النص بالعربية الفصحى الواضحة؛ يُنسخ تلقائياً إلى كل منصة لم تكتب لها نصاً مستقلاً."></textarea><span class="studio-field-hint"><span id="studioMasterCount">0</span> حرف · يتبع نصُّ كل منصة هذا النصَّ ما دام فارغاً أو مطابقاً له، ويصبح مستقلاً عند تعديله</span><span id="studioMasterLimitNote" class="studio-field-hint is-warning" hidden>النص أطول من حد Instagram (2200 حرف)؛ نسخة Instagram لن تُحدَّث تلقائياً. اكتب لها نصاً أقصر.</span></label>
+      <div class="studio-msa-bar">
+        <div class="studio-msa-info"><strong>معيار اللغة:</strong> العربية الفصحى السلسة افتراضياً مع تشكيل متوازن للكلمات الملتبسة فقط، ومنع الانزلاق التلقائي إلى اللهجة المصرية.</div>
+        <button id="studioCheckMsaBtn" type="button" class="secondary">فحص الفصحى وتدقيق اللهجة</button>
+      </div>
+      <div id="studioMsaStatus" class="studio-msa-status" role="status" aria-live="polite" hidden></div>
+      <div class="studio-variants">
+        <details class="studio-variant" id="studioFacebookVariant"><summary>Facebook · تخصيص المنشور</summary><div class="studio-fields">
+          <label class="studio-field">نص المنشور<textarea id="studioFacebookMessage" rows="4" maxlength="20000"></textarea></label><label class="studio-field">نوع المنشور<select id="studioFacebookType"><option value="text">نصي</option><option value="photo">صورة</option><option value="video">فيديو</option><option value="reel">Reel (النشر الفوري فقط)</option></select><span class="studio-field-hint">النشر المجدول ينفّذ النص والصورة والفيديو. Reel يُنشر من «نشر الآن» فقط.</span></label><label class="studio-field">رابط خارجي HTTPS (اختياري)<input id="studioFacebookLink" type="url" placeholder="https://"><span class="studio-field-hint">يُرفق بالمنشور النصي المجدول، ويُضاف تعليقاً أول إن تُرك حقل التعليق فارغاً.</span></label><label class="studio-field">رابط التعليق الأول HTTPS (اختياري)<input id="studioFacebookComment" type="url" placeholder="https://"><span class="studio-field-hint">يُضاف تعليقاً أول بعد النشر المجدول. يقبل رابطاً واحداً فقط حالياً.</span></label>
+        </div></details>
+        <details class="studio-variant" id="studioInstagramVariant"><summary>Instagram · تخصيص المنشور</summary><div class="studio-fields">
+          <label class="studio-field">Caption<textarea id="studioInstagramCaption" rows="4" maxlength="2200"></textarea></label><label class="studio-field">نوع المنشور<select id="studioInstagramType"><option value="feed">Feed · صورة (النشر الفوري فقط)</option><option value="reel">Reel</option><option value="carousel">Carousel (غير مدعوم حالياً)</option></select><span class="studio-field-hint">النشر المجدول ينفّذ Reel فقط. الصورة تُنشر من «نشر الآن»، وCarousel غير مدعوم حالياً.</span></label><label class="studio-field">Hashtags إضافية (افصل بينها بفواصل)<input id="studioInstagramTags"><span class="studio-field-hint">تُحتسب ضمن حد 30 هاشتاغ. لضمان ظهورها اكتبها داخل الـCaption نفسه.</span></label><label class="studio-check"><input id="studioInstagramCover" type="checkbox"> يتضمن غلافاً مخصصاً</label>
+        </div></details>
+        <details class="studio-variant" id="studioYoutubeVariant"><summary>YouTube · تفاصيل الفيديو المتقدمة</summary><div class="studio-fields">
+          <label class="studio-field">الوصف<textarea id="studioYoutubeDescription" rows="4" maxlength="5000"></textarea></label><label class="studio-field">الكلمات المفتاحية (افصل بينها بفواصل)<input id="studioYoutubeTags"></label><label class="studio-field">الخصوصية<select id="studioYoutubePrivacy"><option value="private">خاص</option><option value="unlisted">غير مدرج</option><option value="public">عام</option></select></label><label class="studio-check"><input id="studioYoutubeShort" type="checkbox"> هذا المحتوى YouTube Short</label>
+        </div></details>
+      </div>
+    </section>
+
+    <!-- STEP 4: Attachments -->
+    <section id="studioStep4" class="studio-step-card" aria-labelledby="studioStep4Title">
+      <div class="studio-step-head">
+        <div class="studio-step-title-wrap"><span class="studio-step-badge">4</span><div><h4 id="studioStep4Title">المرفقات والوسائط</h4><p>ارفع صورة أو فيديو حتى 50 MB، أو اختر من المكتبة، مع تحقق فوري من الصيغة وتوافق المنصات.</p></div></div>
+      </div>
+      <div class="studio-media-panel">
+        <div class="studio-upload-row">
+          <label class="studio-field">اختر صورة أو فيديو (JPG, PNG, MP4, MOV)<input id="studioMediaFile" type="file" accept="image/jpeg,image/png,video/mp4,video/quicktime"></label>
+          <div class="studio-media-toolbar">
+            <button id="studioMediaUpload" type="button" class="secondary">رفع إلى المكتبة</button>
+            <button id="studioMediaClearBtn" type="button" class="danger" hidden>إزالة الوسيط المختار</button>
+          </div>
+        </div>
+        <div id="studioMediaValidation" class="studio-media-validation" role="status" aria-live="polite" hidden></div>
+        <div id="studioMediaPreview" class="studio-media-preview" aria-live="polite"></div>
+        <div id="studioMediaLibrary" class="studio-media-library" aria-live="polite"><p class="studio-local-note">جارٍ تحميل مكتبة الوسائط…</p></div>
+        <div id="studioMediaCard" class="studio-media-card" aria-live="polite" hidden></div>
+        <details id="studioMediaManual" class="studio-media-manual"><summary>خصائص الوسيط · تُملأ تلقائياً من الملف عند اختياره</summary><p class="studio-field-hint">تحتاج هذه الحقول عند استخدام رابط عام بدل ملف من المكتبة، أو مع ملف تعذّر قياسه.</p><div class="studio-fields">
+          <label class="studio-field">نوع الوسيط<select id="studioMediaType"><option value="none">بدون وسيط</option><option value="image">صورة</option><option value="video">فيديو</option><option value="carousel">مجموعة صور</option></select></label><label class="studio-field">رابط الوسيط العام HTTPS<input id="studioMediaUrl" type="url" placeholder="https://"></label><label class="studio-field">MIME Type<input id="studioMediaMime" placeholder="image/jpeg أو video/mp4"></label><label class="studio-field">الحجم MB<input id="studioMediaSize" type="number" min="0" step="0.1"></label><label class="studio-field">المدة بالثواني<input id="studioMediaDuration" type="number" min="0.1" step="0.1"></label><label class="studio-field">نسبة العرض إلى الارتفاع<input id="studioMediaAspect" type="number" min="0.1" step="0.01"></label><label class="studio-field">عدد عناصر Carousel<input id="studioMediaItems" type="number" min="2" max="10" step="1"></label>
+        </div></details>
+        <p class="studio-local-note">حالة الوسيط: <strong id="studioMediaState">لم يُحدّد وسيط</strong> · تحفظ المسودة معرّف الملف فقط؛ لم نتحقق شبكياً من الروابط الخارجية.</p>
+      </div>
+    </section>
+
+    <!-- STEP 5: Preview & Preflight Readiness -->
+    <section id="studioStep5" class="studio-step-card" aria-labelledby="studioStep5Title">
+      <div class="studio-step-head">
+        <div class="studio-step-title-wrap"><span class="studio-step-badge">5</span><div><h4 id="studioStep5Title">المعاينة والتحقق من الجاهزية (Preflight)</h4><p>راجع قائمة الجاهزية الفورية وأجرِ فحص الصلاحيات والمحتوى قبل النشر أو الجدولة.</p></div></div>
+      </div>
+      <ul id="studioReadinessList" class="studio-readiness-list" aria-live="polite"></ul>
+      <div class="studio-actions">
+        <button id="studioPreflight" class="secondary" type="button" disabled>فحص جاهزية المنشور (Preflight)</button>
+        <button id="studioPreviewPopupOpen" class="secondary" type="button" data-studio-preview-open>معاينة موسّعة</button>
+      </div>
+      <span id="studioPreviewPopupStatus" role="status" aria-live="polite"></span>
+      <div id="studioPreflightResult" class="studio-preflight-result" aria-live="polite"></div>
+    </section>
+
+    <!-- STEP 6: Execute Action (Publish Now / Schedule / Save as Draft) -->
+    <section id="studioStep6" class="studio-step-card" aria-labelledby="studioStep6Title">
+      <div class="studio-step-head">
+        <div class="studio-step-title-wrap"><span class="studio-step-badge">6</span><div><h4 id="studioStep6Title">تنفيذ الإجراء</h4><p>اختر النشر الفوري المؤمّن، أو حدّد موعداً دقيقاً للجدولة، أو احفظ كمسودة في صفحة المسودات.</p></div></div>
+      </div>
+      <div class="studio-exec-tabs" role="tablist" aria-label="طريقة التنفيذ">
+        <button id="studioExecModeNow" type="button" class="studio-exec-tab is-active" role="tab"><strong>النشر الآن</strong><small>نشر فعلي مباشر مع بوابة التأكيد والحماية من التكرار</small></button>
+        <button id="studioExecModeSchedule" type="button" class="studio-exec-tab" role="tab"><strong>تحديد موعد للنشر</strong><small>جدولة دقيقة حسب توقيت عمّان (Asia/Amman)</small></button>
+      </div>
+      <div id="studioLivePublishMount"></div>
+      <div id="studioSchedulePanel" class="studio-schedule-box" hidden>
+        <label class="studio-field">تاريخ ووقت النشر المجدول<input id="studioScheduleFor" class="datetime-input" type="datetime-local" dir="ltr"></label>
+        <div class="studio-schedule-meta">
+          <span id="studioSchedulePreview">لم يُحدّد موعد بعد — اختر التاريخ والوقت للجدولة.</span>
+          <span class="studio-tz-badge">Asia/Amman · توقيت عمّان</span>
+        </div>
+        <div class="studio-actions" style="margin-top:12px">
+          <button id="studioScheduleSaveBtn" type="button">حفظ الموعد وجدولة المسودة</button>
+          <a class="ht-button secondary" data-workspace-link data-workspace="calendar" href="#calendar">فتح التقويم والجدولة</a>
+        </div>
+      </div>
+      <div class="studio-actions" style="margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.08)">
+        <button id="studioSaveDraft" type="button">حفظ ومزامنة كمسودة</button>
+        <button id="studioNewDraft" class="secondary" type="button">مسودة جديدة</button>
+        <button id="studioDeleteDraft" class="danger" type="button" disabled>حذف المسودة</button>
+        <button id="studioExportDrafts" class="secondary" type="button">تصدير JSON</button>
+        <label class="studio-import-button">استيراد JSON<input id="studioImportDrafts" type="file" accept="application/json,.json" hidden></label>
+      </div>
+    </section>
   </div>
   <aside class="studio-side">
-    <section class="card studio-preview-card"><div class="studio-card-head"><div><div class="eyebrow">LIVE PREVIEW</div><h3>المعاينات الحية</h3></div><span class="state-label">محاكاة واجهة فقط</span></div><div class="studio-preview-tabs"><button type="button" class="secondary active" data-preview="youtube">YouTube</button><button type="button" class="secondary" data-preview="facebook">Facebook</button><button type="button" class="secondary" data-preview="instagram">Instagram</button></div><div class="studio-preview-modes"><button type="button" class="secondary active" data-preview-mode="mobile">هاتف</button><button type="button" class="secondary" data-preview-mode="desktop">سطح المكتب</button></div><div id="studioPreview" class="studio-preview"><div class="empty">اختر منصة واكتب محتواك لعرض المعاينة.</div></div><p class="studio-preview-disclaimer">المعاينات تقريبية لتنظيم المحتوى وليست مطابقة 1:1 لتطبيقات المنصات. رابط الوسائط العام إقرار يدوي؛ لم نتحقق شبكياً من إمكانية الوصول إليه أو من قدرة خوادم المنصة على جلبه.</p></section>
-    <section class="card studio-drafts-card"><div class="studio-card-head"><div><div class="eyebrow">DRAFT LIBRARY</div><h3>المسودات المحفوظة</h3><p class="sub">تُحفظ على الخادم، مع نسخة محلية مؤقتة عند تعذر الاتصال.</p></div><span id="studioDraftCount" class="state-label">0</span></div><div id="studioDraftList" class="studio-draft-list"><div class="empty">لا توجد مسودات محفوظة.</div></div></section>
+    <section class="card studio-preview-card"><div class="studio-card-head"><div><div class="eyebrow">LIVE PREVIEW</div><h3>المعاينة التكيّفية للمنصات</h3></div><span class="state-label">محاكاة واجهة فقط</span></div><div class="studio-preview-tabs"><button type="button" class="secondary active" data-preview="youtube">YouTube</button><button type="button" class="secondary" data-preview="facebook">Facebook</button><button type="button" class="secondary" data-preview="instagram">Instagram</button></div><div class="studio-preview-modes"><button type="button" class="secondary active" data-preview-mode="mobile">هاتف</button><button type="button" class="secondary" data-preview-mode="desktop">سطح المكتب</button></div><div id="studioPreview" class="studio-preview"><div class="empty">اختر منصة واكتب محتواك لعرض المعاينة.</div></div><p class="studio-preview-disclaimer">المعاينات تقريبية لتنظيم المحتوى وليست مطابقة 1:1 لتطبيقات المنصات. لإدارة جميع مسوداتك وبحثها وتصفيتها انتقل إلى <a data-workspace-link data-workspace="drafts" href="#drafts">صفحة المسودات</a>.</p></section>
   </aside>
 </div></section>
+<section id="drafts" class="workspace-section hidden" aria-label="إدارة المسودات">
+  <nav class="ht-workspace-shortcuts" aria-label="التنقل بين مساحات العمل">
+    <a class="ht-button" data-workspace-link data-workspace="studio" href="#studio">العودة إلى الاستوديو</a>
+    <button id="draftsNewBtn" type="button">+ إنشاء مسودة جديدة</button>
+  </nav>
+  <div class="section-head">
+    <div><div class="eyebrow">DRAFTS / WORKSPACE</div><h2>المسودات</h2><p class="sub">إدارة شاملة لجميع المسودات المحفوظة والمجدولة مع البحث الفوري، الفلترة، الترتيب، والانتقال السريع للتحرير.</p></div>
+    <span class="phase-chip">تزامن كامل مع الخادم والمحلي</span>
+  </div>
+  <div class="drafts-kpis" role="group" aria-label="إحصاءات المسودات حسب الحالة">
+    <button type="button" class="drafts-kpi-card is-active" data-draft-kpi-status="all"><span>الكل</span><strong id="draftsCountAll">0</strong></button>
+    <button type="button" class="drafts-kpi-card" data-draft-kpi-status="draft"><span>مسودة</span><strong id="draftsCountDraft">0</strong></button>
+    <button type="button" class="drafts-kpi-card" data-draft-kpi-status="scheduled"><span>مجدول</span><strong id="draftsCountScheduled">0</strong></button>
+    <button type="button" class="drafts-kpi-card" data-draft-kpi-status="pending_approval"><span>بانتظار الموافقة</span><strong id="draftsCountPendingApproval">0</strong></button>
+    <button type="button" class="drafts-kpi-card" data-draft-kpi-status="ready"><span>جاهز</span><strong id="draftsCountReady">0</strong></button>
+    <button type="button" class="drafts-kpi-card" data-draft-kpi-status="local"><span>محلي فقط</span><strong id="draftsCountLocal">0</strong></button>
+  </div>
+  <div class="card">
+    <div class="drafts-toolbar">
+      <label><span>بحث فوري في المسودات</span><input id="draftsSearch" type="search" placeholder="ابحث بالعنوان أو نص المنشور…" autocomplete="off"></label>
+      <label><span>المنصة</span><select id="draftsPlatformFilter"><option value="all">جميع المنصات</option><option value="facebook">Facebook</option><option value="instagram">Instagram</option><option value="youtube">YouTube</option></select></label>
+      <label><span>الحالة</span><select id="draftsStatusFilter"><option value="all">كل الحالات</option><option value="draft">مسودة</option><option value="scheduled">مجدول</option><option value="pending_approval">بانتظار الموافقة</option><option value="ready">جاهز</option><option value="local">محلي فقط</option></select></label>
+      <label><span>الترتيب</span><select id="draftsSort"><option value="updated_desc">آخر تعديل (الأحدث أولاً)</option><option value="updated_asc">آخر تعديل (الأقدم أولاً)</option><option value="created_desc">تاريخ الإنشاء (الأحدث أولاً)</option><option value="created_asc">تاريخ الإنشاء (الأقدم أولاً)</option></select></label>
+    </div>
+    <div id="draftsError" class="alert" role="alert" hidden></div>
+    <div class="drafts-results-meta"><span id="draftsResultsMeta">جارٍ تحميل المسودات…</span></div>
+    <div id="draftsGrid" class="drafts-grid" aria-live="polite"></div>
+    <div id="draftsPagination" class="drafts-pagination" hidden>
+      <span id="draftsPageInfo" class="muted">صفحة 1 من 1</span>
+      <div class="drafts-pager-controls">
+        <button id="draftsPrevPage" type="button" class="secondary">السابق</button>
+        <button id="draftsNextPage" type="button" class="secondary">التالي</button>
+        <button id="draftsLoadMore" type="button" class="secondary">عرض المزيد</button>
+      </div>
+    </div>
+  </div>
+  <div id="draftPreviewModal" class="draft-preview-modal" role="dialog" aria-modal="true" aria-labelledby="draftPreviewTitle" hidden>
+    <div class="draft-preview-dialog">
+      <div class="studio-card-head">
+        <div><div class="eyebrow">DRAFT PREVIEW</div><h3 id="draftPreviewTitle">معاينة المسودة</h3><p id="draftPreviewMeta" class="sub"></p></div>
+        <button id="draftPreviewClose" type="button" class="secondary" aria-label="إغلاق المعاينة">إغلاق</button>
+      </div>
+      <div id="draftPreviewBody" class="draft-preview-body"></div>
+      <div class="studio-actions">
+        <button id="draftPreviewEdit" type="button">تعديل في الاستوديو</button>
+      </div>
+    </div>
+  </div>
+</section>
 <section id="calendar" class="workspace-section hidden">
 <div class="section-head"><div><div class="eyebrow">PLAN / SCHEDULE</div><h2>التقويم والجدولة</h2><p class="sub">عرض المسودات المحفوظة على الخادم ومواعيد التشغيل حسب توقيت عمّان.</p></div><span class="phase-chip">جدولة موحّدة · تجربة أو نشر فعلي</span></div>
   <div class="calendar-layout">
@@ -229,7 +415,7 @@
 <div id="copyToast" class="copy-toast" role="status" aria-live="polite"></div>
 <button id="backToTop" aria-label="العودة إلى أعلى الصفحة" title="العودة إلى الأعلى">↑</button></main></div></div>
 <script src="/static/vendor/supabase-js-2.121.0.umd.js"></script>
-<script src="/static/js/studio_drafts.js?v=7"></script><script src="/static/js/studio_previews.js?v=5"></script><script src="/static/js/studio_payload.js?v=6"></script><script src="/static/js/studio_composer.js?v=31"></script><script src="/static/js/studio_workflow.js?v=22"></script><script src="/static/js/runtime_health.js?v=1"></script>
-<script src="/static/js/app.js?v=34"></script><script src="/static/js/studio_live_publish.js?v=5"></script><script src="/static/js/studio_analytics.js?v=2"></script>
+<script src="/static/js/studio_drafts.js?v=8"></script><script src="/static/js/studio_previews.js?v=5"></script><script src="/static/js/studio_payload.js?v=6"></script><script src="/static/js/studio_composer.js?v=32"></script><script src="/static/js/drafts_screen.js?v=1"></script><script src="/static/js/studio_workflow.js?v=23"></script><script src="/static/js/runtime_health.js?v=1"></script>
+<script src="/static/js/app.js?v=35"></script><script src="/static/js/studio_live_publish.js?v=6"></script><script src="/static/js/studio_analytics.js?v=2"></script>
 <script src="/static/js/nav_primary_cta.js?v=1"></script><script src="/static/js/home_screen_v2.js?v=1"></script><script src="/static/js/content_screen_v2.js?v=1"></script><script src="/static/js/accounts_screen_v2.js?v=1"></script>
 </body></html>

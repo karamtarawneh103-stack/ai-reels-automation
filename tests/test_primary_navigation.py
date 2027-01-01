@@ -36,8 +36,10 @@ class NavigationTest(unittest.TestCase):
     def test_primary_and_shortcuts(self):
         parser = NavigationParser()
         parser.feed((ROOT / "control_api/dashboard.html").read_text(encoding="utf-8"))
-        self.assertEqual(parser.primary_links, ["dashboard", "studio", "analytics", "calendar", "queue"])
+        self.assertEqual(parser.primary_links, ["dashboard", "studio", "drafts", "analytics", "calendar", "queue"])
         self.assertIn("contentLibrary", parser.shortcuts["studio"])
+        self.assertIn("drafts", parser.shortcuts["studio"])
+        self.assertIn("studio", parser.shortcuts["drafts"])
         self.assertIn("studio", parser.shortcuts["contentLibrary"])
         self.assertIn("accounts", parser.shortcuts["queue"])
         self.assertIn("queue", parser.shortcuts["accounts"])

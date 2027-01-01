@@ -117,7 +117,7 @@ class DashboardUiTests(unittest.TestCase):
  def test_studio_composer_assets_are_modular_and_server_synced(self):
   html=self.client.get('/').text
   for asset in ('studio_drafts.js','studio_previews.js','studio_payload.js','studio_composer.js'): self.assertIn(asset,html)
-  for element in ('studioFacebookMessage','studioScheduleFor','studioCapabilities','studioPreflight','studioSaveDraft','studioDraftList','studioExportDrafts','studioImportDrafts'): self.assertIn(f'id="{element}"',html)
+  for element in ('studioFacebookMessage','studioScheduleFor','studioCapabilities','studioPreflight','studioSaveDraft','draftsGrid','studioExportDrafts','studioImportDrafts'): self.assertIn(f'id="{element}"',html)
   for asset in ('studio_drafts.js','studio_previews.js','studio_payload.js','studio_composer.js'):
    response=self.client.get('/static/js/'+asset)
    self.assertEqual(response.status_code,200)
