@@ -312,7 +312,7 @@ class WorkerRunnerTests(unittest.TestCase):
         self.assertTrue(result["needs_ffmpeg"])
 
     def test_check_gate_runs_a_slot_reached_late_but_not_after_the_catch_up_time(self):
-        rows = [schedule_row("facebook_news_generate", "11:30", 5)]
+        rows = [schedule_row("facebook_news_publish", "11:30", 5)]
         amman = timezone(timedelta(hours=3))
 
         def needs_run(hour, minute):
@@ -349,7 +349,7 @@ class WorkerRunnerTests(unittest.TestCase):
     def test_explicit_slot_override_cannot_bypass_current_time_gate(self):
         now = datetime(2026, 12, 19, 17, 45, tzinfo=timezone(timedelta(hours=3)))
         result = check_gate(
-            schedule_rows=[schedule_row("facebook_news_generate", "11:30", 5)],
+            schedule_rows=[schedule_row("facebook_news_publish", "11:30", 5)],
             owner_user_id=OWNER,
             now=now,
             slot="11:30",
@@ -359,6 +359,17 @@ class WorkerRunnerTests(unittest.TestCase):
         self.assertEqual(result["due_targets"], [])
         self.assertFalse(result["needs_run"])
         self.assertFalse(result["needs_ffmpeg"])
+        early = datetime(2026, 12, 19, 8, 30, tzinfo=timezone(timedelta(hours=3)))
+        gen_result = check_gate(
+            schedule_rows=[schedule_row("facebook_news_generate", "11:30", 5)],
+            owner_user_id=OWNER,
+            now=early,
+            slot="11:30",
+            automation_enabled=True,
+            ffmpeg_available=False,
+        )
+        self.assertEqual(gen_result["due_targets"], [])
+        self.assertFalse(gen_result["needs_run"])
 
     def test_naive_datetime_is_rejected(self):
         with self.assertRaisesRegex(Exception, "timezone_required"):

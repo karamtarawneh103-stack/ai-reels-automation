@@ -1477,9 +1477,18 @@ class InMemoryStudioRepository:
             )
             if not slot_enabled:
                 return {"status": "slot_not_enabled", "job_ids": []}
-            # Same window as enqueue_scheduled_studio_job: up to 25 minutes early, 6 hours late.
-            slot_age = (self._now() - canonical).total_seconds()
-            if slot_age < -1500 or slot_age > 21600:
+            # Same window as enqueue_scheduled_studio_job: up to 25 minutes early;
+            # generation targets remain eligible through the end of the same Asia/Amman
+            # local day while publish targets stay capped at 6 hours.
+            now_dt = self._now()
+            slot_age = (now_dt - canonical).total_seconds()
+            if slot_age < -1500:
+                return {"status": "outside_dispatch_window", "job_ids": []}
+            if target in {"facebook_news_generate", "instagram_reels_generate"}:
+                day_end = datetime.combine(day + timedelta(days=1), time(0, 0), tzinfo=amman).astimezone(timezone.utc)
+                if now_dt >= day_end:
+                    return {"status": "outside_dispatch_window", "job_ids": []}
+            elif slot_age > 21600:
                 return {"status": "outside_dispatch_window", "job_ids": []}
 
             if target in {"facebook_news_publish", "instagram_reels_publish"}:
