@@ -45,7 +45,7 @@ function renderHomeFocus(){
  const rows=(window.HTStudioDrafts?.list?.()||[]).slice().sort((a,b)=>String(b.updated_at||'').localeCompare(String(a.updated_at||'')));
  const latest=rows[0]||null;
  if(latest){
-  summary.textContent='آخر مسودة: '+(latest.title||'مسودة بدون عنوان')+' · '+(latest.updated_at?new Date(latest.updated_at).toLocaleString('ar-JO'):'تاريخ الحفظ غير متاح');
+  summary.textContent='آخر مسودة: '+(latest.title||'مسودة بدون عنوان')+' · '+(latest.updated_at?(window.HTStudioDate?window.HTStudioDate.format(latest.updated_at):new Date(latest.updated_at).toLocaleString('ar-JO')):'تاريخ الحفظ غير متاح');
   action.textContent='متابعة آخر مسودة';
   action.onclick=()=>{window.HTStudioComposer?.openDraft?.(latest.id);activateWorkspace('studio')};
  }else{
@@ -54,7 +54,7 @@ function renderHomeFocus(){
   action.onclick=()=>activateWorkspace('studio');
  }
  const now=Date.now(),future=rows.map(row=>({row,time:Date.parse(row.payload?.scheduled_for||'')})).filter(item=>Number.isFinite(item.time)&&item.time>now).sort((a,b)=>a.time-b.time)[0];
- if(upcoming)upcoming.textContent=future?'مسودة «'+(future.row.title||'بدون عنوان')+'» · '+new Date(future.time).toLocaleString('ar-JO')+' · موعد محلي فقط.':'لا توجد مواعيد محلية محفوظة.';
+ if(upcoming)upcoming.textContent=future?'مسودة «'+(future.row.title||'بدون عنوان')+'» · '+(window.HTStudioDate?window.HTStudioDate.format(future.time):new Date(future.time).toLocaleString('ar-JO'))+' · موعد محلي فقط.':'لا توجد مواعيد محلية محفوظة.';
 }
 window.HTStudioHome={refresh:renderHomeFocus};
 function renderHomePlatformStatuses(){
@@ -141,7 +141,7 @@ function storedConnectionState(row){
 function connectionMetaText(row,state){
  const name=row?.account_name||row?.external_account_id||'';
  const checked=Date.parse(row?.last_verified_at||'');
- const checkedLabel=Number.isFinite(checked)?'\u0622\u062e\u0631 \u062a\u062d\u0642\u0642: '+new Date(checked).toLocaleString('ar-JO'):'\u0644\u0645 \u064a\u064f\u0633\u062c\u0644 \u0641\u062d\u0635 \u062d\u062f\u064a\u062b';
+ const checkedLabel=Number.isFinite(checked)?'\u0622\u062e\u0631 \u062a\u062d\u0642\u0642: '+(window.HTStudioDate?window.HTStudioDate.format(checked):new Date(checked).toLocaleString('ar-JO')):'\u0644\u0645 \u064a\u064f\u0633\u062c\u0644 \u0641\u062d\u0635 \u062d\u062f\u064a\u062b';
  const days=tokenExpiryDaysLeft(row),capability=days===null?'':'ينتهي خلال '+daysLabel(days);
  if(state==='verified')return [name,checkedLabel,capability].filter(Boolean).join(' \u00b7 ');
  if(state==='needs_reconnect')return [name,'\u0623\u0639\u062f \u0627\u0644\u0631\u0628\u0637 \u0644\u062a\u062c\u062f\u064a\u062f \u0627\u0644\u0627\u062a\u0635\u0627\u0644',capability].filter(Boolean).join(' \u00b7 ');
@@ -170,7 +170,7 @@ function applyConnectionVerification(platform,result){
  const checked=Date.parse(result.checked_at||'');
  const parts=[];
  if(result.account_name||result.external_account_id)parts.push(result.account_name||result.external_account_id);
- if(Number.isFinite(checked))parts.push((result.cached?'\u0622\u062e\u0631 \u062a\u062d\u0642\u0642 \u062d\u062f\u064a\u062b: ':'\u062a\u0645 \u0627\u0644\u062a\u062d\u0642\u0642: ')+new Date(checked).toLocaleString('ar-JO'));
+ if(Number.isFinite(checked))parts.push((result.cached?'\u0622\u062e\u0631 \u062a\u062d\u0642\u0642 \u062d\u062f\u064a\u062b: ':'\u062a\u0645 \u0627\u0644\u062a\u062d\u0642\u0642: ')+(window.HTStudioDate?window.HTStudioDate.format(checked):new Date(checked).toLocaleString('ar-JO')));
  if(result.persisted===false)parts.push('\u062d\u0627\u0644\u0629 \u0627\u0644\u062a\u062d\u0642\u0642 \u0645\u062d\u0641\u0648\u0638\u0629 \u0645\u0624\u0642\u062a\u0627\u064b \u0641\u064a \u0627\u0644\u0630\u0627\u0643\u0631\u0629');
  setPlatformConnectionState(platform,state,parts.join(' \u00b7 ')||connectionStateLabels[state]||'\u062a\u0639\u0630\u0651\u0631 \u0627\u0644\u062a\u062d\u0642\u0642');
 }
