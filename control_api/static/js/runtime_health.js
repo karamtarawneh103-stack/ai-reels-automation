@@ -10,6 +10,10 @@
 
   function formatTimestamp(value, emptyLabel = 'لم تُسجّل بعد') {
     if (!value) return emptyLabel;
+    if (window.HTStudioDate && typeof window.HTStudioDate.format === 'function') {
+      const formatted = window.HTStudioDate.format(value);
+      return formatted === '—' ? 'غير متاح' : formatted;
+    }
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return 'غير متاح';
     return date.toLocaleString('ar-JO', {

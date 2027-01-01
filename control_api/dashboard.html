@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#101827"><meta name="description" content="HT STUDIO — مساحة عربية موحّدة لإعداد المحتوى ونشره على YouTube وFacebook وInstagram."><link rel="icon" href="/static/assets/favicon.svg" type="image/svg+xml"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet"><title>HT STUDIO | لوحة التحكم</title>
-<link rel="stylesheet" href="/static/css/tokens.css?v=1"><link rel="stylesheet" href="/static/css/app.css?v=45"><link rel="stylesheet" href="/static/css/live_publish.css?v=3">
+<link rel="stylesheet" href="/static/css/tokens.css?v=1"><link rel="stylesheet" href="/static/css/app.css?v=46"><link rel="stylesheet" href="/static/css/live_publish.css?v=3">
 <link rel="stylesheet" href="/static/css/studio_ux_v2.css?v=5"><link rel="stylesheet" href="/static/css/analytics.css?v=1">
 <link rel="stylesheet" href="/static/css/components.css?v=2">
 <link rel="stylesheet" href="/static/css/home_screen_v2.css?v=1"><link rel="stylesheet" href="/static/css/content_screen_v2.css?v=1"><link rel="stylesheet" href="/static/css/accounts_screen_v2.css?v=1">
-<link rel="stylesheet" href="/static/css/drafts_and_studio_flow.css?v=2"><link rel="stylesheet" href="/static/css/fonts.css?v=1"><link rel="stylesheet" href="/static/css/theme_v3.css?v=3"><link rel="stylesheet" href="/static/css/auth_orbital.css?v=1"></head>
+<link rel="stylesheet" href="/static/css/drafts_and_studio_flow.css?v=3"><link rel="stylesheet" href="/static/css/fonts.css?v=1"><link rel="stylesheet" href="/static/css/theme_v3.css?v=4"><link rel="stylesheet" href="/static/css/auth_orbital.css?v=1"></head>
 <body><script src="/static/js/studio_dialogs.js?v=1" defer></script><script src="/static/js/studio_preview_modal.js?v=2" defer></script><script src="/static/js/studio_preview_bridge.js?v=2" defer></script><script src="/static/js/studio_nav_v2.js?v=5" defer></script>
 <div class="opening-screen" id="openingScreen" aria-label="HT STUDIO">
   <div class="opening-text">إبداعنا يبدأ<br>حيث تنتهي الواقعية</div>
@@ -284,7 +284,14 @@
       </div>
       <div id="studioLivePublishMount"></div>
       <div id="studioSchedulePanel" class="studio-schedule-box" hidden>
-        <label class="studio-field">تاريخ ووقت النشر المجدول<input id="studioScheduleFor" class="datetime-input" type="datetime-local" dir="ltr"></label>
+        <input id="studioScheduleFor" type="hidden">
+        <div class="studio-schedule-picker" role="group" aria-label="اختيار تاريخ ووقت النشر المجدول">
+          <label class="studio-field">اليوم<select id="studioScheduleDay" aria-label="اليوم"></select></label>
+          <label class="studio-field">الشهر<select id="studioScheduleMonth" aria-label="الشهر"></select></label>
+          <label class="studio-field">السنة<select id="studioScheduleYear" aria-label="السنة"></select></label>
+          <label class="studio-field">وقت النشر<select id="studioScheduleTime" aria-label="وقت النشر"></select></label>
+        </div>
+        <div id="studioScheduleYoutubeNote" class="studio-schedule-note" role="note" hidden></div>
         <div class="studio-schedule-meta">
           <span id="studioSchedulePreview">لم يُحدّد موعد بعد — اختر التاريخ والوقت للجدولة.</span>
           <span class="studio-tz-badge">Asia/Amman · توقيت عمّان</span>
@@ -293,6 +300,7 @@
           <button id="studioScheduleSaveBtn" type="button">حفظ الموعد وجدولة المسودة</button>
           <a class="ht-button secondary" data-workspace-link data-workspace="calendar" href="#calendar">فتح التقويم والجدولة</a>
         </div>
+        <div id="studioScheduleResult" class="studio-schedule-result" role="status" aria-live="polite" hidden></div>
       </div>
       <div class="studio-actions" style="margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,0.08)">
         <button id="studioSaveDraft" type="button">حفظ ومزامنة كمسودة</button>
@@ -415,7 +423,7 @@
 <div id="copyToast" class="copy-toast" role="status" aria-live="polite"></div>
 <button id="backToTop" aria-label="العودة إلى أعلى الصفحة" title="العودة إلى الأعلى">↑</button></main></div></div>
 <script src="/static/vendor/supabase-js-2.121.0.umd.js"></script>
-<script src="/static/js/studio_drafts.js?v=8"></script><script src="/static/js/studio_previews.js?v=5"></script><script src="/static/js/studio_payload.js?v=6"></script><script src="/static/js/studio_composer.js?v=33"></script><script src="/static/js/drafts_screen.js?v=2"></script><script src="/static/js/studio_workflow.js?v=23"></script><script src="/static/js/runtime_health.js?v=1"></script>
-<script src="/static/js/app.js?v=36"></script><script src="/static/js/studio_live_publish.js?v=6"></script><script src="/static/js/studio_analytics.js?v=3"></script>
+<script src="/static/js/studio_date.js?v=2"></script><script src="/static/js/studio_drafts.js?v=8"></script><script src="/static/js/studio_previews.js?v=5"></script><script src="/static/js/studio_payload.js?v=6"></script><script src="/static/js/studio_composer.js?v=35"></script><script src="/static/js/drafts_screen.js?v=4"></script><script src="/static/js/studio_workflow.js?v=25"></script><script src="/static/js/runtime_health.js?v=2"></script>
+<script src="/static/js/app.js?v=37"></script><script src="/static/js/studio_live_publish.js?v=6"></script><script src="/static/js/studio_analytics.js?v=4"></script>
 <script src="/static/js/nav_primary_cta.js?v=1"></script><script src="/static/js/home_screen_v2.js?v=1"></script><script src="/static/js/content_screen_v2.js?v=1"></script><script src="/static/js/accounts_screen_v2.js?v=1"></script>
 </body></html>

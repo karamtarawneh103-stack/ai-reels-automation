@@ -42,7 +42,7 @@ class TestUiScreensV2Integration(unittest.TestCase):
         head_html = html.split("</head>", 1)[0]
 
         tokens_pos = head_html.index('/static/css/tokens.css?v=1')
-        app_pos = head_html.index('/static/css/app.css?v=45')
+        app_pos = head_html.index('/static/css/app.css?v=46')
         analytics_pos = head_html.index('/static/css/analytics.css?v=1')
         components_pos = head_html.index('/static/css/components.css?v=2')
 
@@ -58,7 +58,7 @@ class TestUiScreensV2Integration(unittest.TestCase):
 
     def test_dashboard_static_ui_v2_script_tags_and_order(self) -> None:
         html = DASHBOARD_HTML.read_text(encoding="utf-8")
-        prev_pos = html.index('/static/js/studio_analytics.js?v=3')
+        prev_pos = html.index('/static/js/studio_analytics.js?v=4')
 
         for name in UI_V2_JS:
             tag = f'<script src="/static/js/{name}?v=1"></script>'

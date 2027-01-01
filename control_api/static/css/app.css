@@ -342,7 +342,6 @@ button,input,select,textarea{font-family:inherit}
  .home-runtime-actions small{text-align:start}
  .home-runtime-actions button{max-width:100%}
 }
-.datetime-input{direction:ltr!important;text-align:left!important;unicode-bidi:isolate}
 .auth-password-wrap{direction:ltr}
 .auth-password-toggle{inset-inline-end:8px;left:auto;right:auto}
 .auth-password-wrap input{padding-inline-end:76px}

@@ -355,10 +355,8 @@
     if (!body) return;
     const platforms = (entry.result && entry.result.platforms) || {};
     const stamp = el('p', 'analytics-stamp', 'قُرئت الأرقام من المنصات الساعة ');
-    stamp.append(
-      ltr(entry.at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })),
-      document.createTextNode('.'),
-    );
+    const formattedTime = window.HTStudioDate?.formatTime?.(entry.at) || '—';
+    stamp.append(document.createTextNode(formattedTime + '.'));
     body.replaceChildren(
       youtubeCard(platforms.youtube),
       statusCard('facebook', platforms.facebook),
