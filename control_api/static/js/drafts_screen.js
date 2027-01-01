@@ -440,6 +440,7 @@
       delBtn.type = 'button';
       delBtn.className = 'danger';
       delBtn.textContent = 'حذف';
+      delBtn.setAttribute('aria-label', 'حذف المسودة ' + (row.title || 'بدون عنوان'));
       delBtn.addEventListener('click', async () => {
         delBtn.disabled = true;
         try {
@@ -477,68 +478,6 @@
   function populateTargetSelectors(capsData) {
     const platforms = (capsData && capsData.platforms) || {};
     state.capabilities = platforms;
-
-    // YouTube multi-channel support using real channel_id / external_id
-    const ytSelect = $('studioYoutubeChannel');
-    if (ytSelect) {
-      const prev = ytSelect.value || ytSelect.dataset.pendingChannelId || '';
-      const ytInfo = platforms.youtube || {};
-      const rawChannels = Array.isArray(ytInfo.channels)
-        ? ytInfo.channels
-        : Array.isArray(capsData?.youtube_channels)
-          ? capsData.youtube_channels
-          : [];
-      const list = rawChannels.length
-        ? rawChannels
-        : (ytInfo.channel_id || ytInfo.external_id || ytInfo.account_name)
-          ? [{
-              channel_id: ytInfo.channel_id || ytInfo.external_id || '',
-              title: ytInfo.account_name || ytInfo.channel_name || 'قناة YouTube المتصلة',
-            }]
-          : [];
-      ytSelect.replaceChildren();
-      if (!list.length) {
-        const opt = document.createElement('option');
-        opt.value = '';
-        opt.textContent = 'لا توجد قناة YouTube متصلة بعد';
-        ytSelect.appendChild(opt);
-        if (prev && ytSelect.dataset.pendingChannelId === prev) {
-          const fallbackOpt = document.createElement('option');
-          fallbackOpt.value = prev;
-          fallbackOpt.textContent = prev;
-          ytSelect.appendChild(fallbackOpt);
-          ytSelect.value = prev;
-        }
-      } else {
-        if (list.length > 1) {
-          const placeholder = document.createElement('option');
-          placeholder.value = '';
-          placeholder.textContent = '— اختر قناة YouTube المستهدفة —';
-          ytSelect.appendChild(placeholder);
-        }
-        list.forEach((ch) => {
-          const cid = String(ch.channel_id || ch.external_id || ch.id || '').trim();
-          const label = String(ch.title || ch.channel_name || ch.account_name || cid || 'قناة YouTube');
-          const opt = document.createElement('option');
-          opt.value = cid;
-          opt.dataset.channelName = label;
-          opt.textContent = cid ? `${label} (${cid})` : label;
-          ytSelect.appendChild(opt);
-        });
-        if (prev && Array.from(ytSelect.options).some((o) => o.value === prev)) {
-          ytSelect.value = prev;
-          delete ytSelect.dataset.pendingChannelId;
-        } else if (prev && ytSelect.dataset.pendingChannelId === prev) {
-          const fallbackOpt = document.createElement('option');
-          fallbackOpt.value = prev;
-          fallbackOpt.textContent = prev;
-          ytSelect.appendChild(fallbackOpt);
-          ytSelect.value = prev;
-        } else if (list.length === 1) {
-          ytSelect.selectedIndex = 0;
-        }
-      }
-    }
 
     // Facebook target page selector
     const fbSelect = $('studioFacebookAccountId');
@@ -897,9 +836,6 @@
       window.HTStudioComposer?.clearMedia?.();
       if ($('studioMediaValidation')) $('studioMediaValidation').hidden = true;
       syncStudioAdaptiveUI();
-    });
-    $('studioYoutubeChannel')?.addEventListener('change', () => {
-      document.dispatchEvent(new CustomEvent('htstudio:composer-change'));
     });
     $('studioFacebookAccountId')?.addEventListener('change', () => {
       document.dispatchEvent(new CustomEvent('htstudio:composer-change'));
