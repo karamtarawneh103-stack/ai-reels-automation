@@ -747,7 +747,6 @@
     });
   }
 
-  const DEFAULT_PUBLISH_SLOTS = ['09:00', '17:00', '21:00'];
   const MONTH_NAMES_AR = [
     'يناير (01)',
     'فبراير (02)',
@@ -763,6 +762,8 @@
     'ديسمبر (12)',
   ];
   let lastHiddenScheduleVal = '';
+  let workflowSchedulesLoaded = false;
+  let isSavingSchedule = false;
 
   function pad2(n) {
     return String(n).padStart(2, '0');
@@ -772,24 +773,48 @@
     return new Date(Date.UTC(year, month, 0)).getUTCDate();
   }
 
-  function getPublishScheduleSlots(targets) {
+  function ammanPythonWeekday(year, month, day) {
+    return (new Date(Date.UTC(year, month - 1, day)).getUTCDay() + 6) % 7;
+  }
+
+  function extractSlotsForWeekday(sched, pyWeekday) {
+    const slotSet = new Set();
+    if (!sched || !sched.enabled) return slotSet;
+    const entries = Array.isArray(sched.schedule_slots) ? sched.schedule_slots : [];
+    entries.forEach((entry) => {
+      const t = typeof entry === 'string' ? entry : entry?.local_time;
+      if (typeof t !== 'string' || !/^\d{2}:\d{2}$/.test(t.trim())) return;
+      if (entry && typeof entry === 'object' && Array.isArray(entry.weekdays) && typeof pyWeekday === 'number') {
+        if (!entry.weekdays.includes(pyWeekday)) return;
+      }
+      slotSet.add(t.trim());
+    });
+    return slotSet;
+  }
+
+  function getPublishScheduleSlots(targets, pyWeekday) {
     const remoteSchedules = window.HTStudioWorkflow?.remoteState?.()?.schedules;
-    if (!Array.isArray(remoteSchedules) || !remoteSchedules.length) {
-      return { loaded: false, slots: DEFAULT_PUBLISH_SLOTS.slice() };
+    const hasSchedules = Array.isArray(remoteSchedules) && remoteSchedules.length > 0;
+    if (!workflowSchedulesLoaded && !hasSchedules) {
+      return { loaded: false, slots: [] };
     }
+    const list = Array.isArray(remoteSchedules) ? remoteSchedules : [];
     const schedulable = targets.filter((t) => t === 'facebook' || t === 'instagram');
+    if (schedulable.includes('facebook') && schedulable.includes('instagram')) {
+      const fbSched = list.find((s) => s && s.enabled && s.target_key === 'facebook_news_publish');
+      const igSched = list.find((s) => s && s.enabled && s.target_key === 'instagram_reels_publish');
+      const fbSlots = extractSlotsForWeekday(fbSched, pyWeekday);
+      const igSlots = extractSlotsForWeekday(igSched, pyWeekday);
+      const common = Array.from(fbSlots).filter((t) => igSlots.has(t));
+      return { loaded: true, slots: common.sort() };
+    }
     const wantedKeys = [];
     if (!schedulable.length || schedulable.includes('facebook')) wantedKeys.push('facebook_news_publish');
     if (!schedulable.length || schedulable.includes('instagram')) wantedKeys.push('instagram_reels_publish');
     const slotSet = new Set();
-    remoteSchedules.forEach((sched) => {
+    list.forEach((sched) => {
       if (!sched || !sched.enabled || !wantedKeys.includes(sched.target_key)) return;
-      (Array.isArray(sched.schedule_slots) ? sched.schedule_slots : []).forEach((entry) => {
-        const t = typeof entry === 'string' ? entry : entry?.local_time;
-        if (typeof t === 'string' && /^\d{2}:\d{2}$/.test(t.trim())) {
-          slotSet.add(t.trim());
-        }
-      });
+      extractSlotsForWeekday(sched, pyWeekday).forEach((t) => slotSet.add(t));
     });
     return { loaded: true, slots: Array.from(slotSet).sort() };
   }
@@ -831,6 +856,7 @@
     const timeEl = $('studioScheduleTime');
     const hiddenEl = $('studioScheduleFor');
     const ytNoteEl = $('studioScheduleYoutubeNote');
+    const saveBtn = $('studioScheduleSaveBtn');
     const targets = selectedPlatforms();
 
     if (ytNoteEl) {
@@ -855,15 +881,60 @@
     const nowParts = nowAmman(nowMs);
     const hiddenVal = (hiddenEl.value || '').trim();
     const parsedHidden = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})$/.exec(hiddenVal);
+    const hiddenIso = parsedHidden ? localAmmanToIso(hiddenVal) : null;
+    const hiddenIsPast = Boolean(parsedHidden && (!hiddenIso || Date.parse(hiddenIso) <= nowMs));
 
     const fromHidden = Boolean(options.fromHidden);
-    let selYear = fromHidden && parsedHidden ? Number(parsedHidden[1]) : Number(yearEl.value) || nowParts.year;
-    let selMonth = fromHidden && parsedHidden ? Number(parsedHidden[2]) : Number(monthEl.value) || nowParts.month;
-    let selDay = fromHidden && parsedHidden ? Number(parsedHidden[3]) : Number(dayEl.value) || nowParts.day;
-    let selTime = fromHidden && parsedHidden ? parsedHidden[4] : timeEl.value || '';
+    const effectiveFromHidden = Boolean(fromHidden && parsedHidden && !hiddenIsPast);
+
+    let selYear = effectiveFromHidden
+      ? Number(parsedHidden[1])
+      : fromHidden
+        ? nowParts.year
+        : Number(yearEl.value) || nowParts.year;
+    let selMonth = effectiveFromHidden
+      ? Number(parsedHidden[2])
+      : fromHidden
+        ? nowParts.month
+        : Number(monthEl.value) || nowParts.month;
+    let selDay = effectiveFromHidden
+      ? Number(parsedHidden[3])
+      : fromHidden
+        ? nowParts.day
+        : Number(dayEl.value) || nowParts.day;
+    let selTime = effectiveFromHidden ? parsedHidden[4] : fromHidden ? '' : timeEl.value || '';
+
+    if (!effectiveFromHidden) {
+      if (selYear < nowParts.year) selYear = nowParts.year;
+      if (selYear === nowParts.year && selMonth < nowParts.month) selMonth = nowParts.month;
+      const clampDay = daysInMonth(selYear, selMonth);
+      if (selDay > clampDay) selDay = clampDay;
+      if (selYear === nowParts.year && selMonth === nowParts.month && selDay < nowParts.day) {
+        selDay = nowParts.day;
+      }
+    }
+
+    const probe = getPublishScheduleSlots(targets, ammanPythonWeekday(selYear, selMonth, selDay));
+    if (!effectiveFromHidden && !options.userChanged && probe.loaded) {
+      for (let offset = 0; offset <= 7; offset++) {
+        const cand = nowAmman(nowMs + offset * 24 * 3600 * 1000);
+        const candWeekday = ammanPythonWeekday(cand.year, cand.month, cand.day);
+        const { slots: candSlots } = getPublishScheduleSlots(targets, candWeekday);
+        const hasFuture = candSlots.some((slot) => {
+          const iso = localAmmanToIso(`${cand.year}-${pad2(cand.month)}-${pad2(cand.day)}T${slot}`);
+          return iso && Date.parse(iso) > nowMs;
+        });
+        if (hasFuture) {
+          selYear = cand.year;
+          selMonth = cand.month;
+          selDay = cand.day;
+          break;
+        }
+      }
+    }
 
     const years = [nowParts.year, nowParts.year + 1];
-    if (fromHidden && parsedHidden && !years.includes(selYear)) years.unshift(selYear);
+    if (effectiveFromHidden && !years.includes(selYear)) years.push(selYear);
     yearEl.replaceChildren();
     years.forEach((y) => {
       const opt = document.createElement('option');
@@ -872,7 +943,6 @@
       if (y < nowParts.year) opt.disabled = true;
       yearEl.appendChild(opt);
     });
-    if (!fromHidden && selYear < nowParts.year) selYear = nowParts.year;
     yearEl.value = String(selYear);
 
     monthEl.replaceChildren();
@@ -883,39 +953,7 @@
       if (selYear === nowParts.year && m < nowParts.month) opt.disabled = true;
       monthEl.appendChild(opt);
     }
-    if (!fromHidden && selYear === nowParts.year && selMonth < nowParts.month) {
-      selMonth = nowParts.month;
-    }
     monthEl.value = pad2(selMonth);
-
-    const maxDay = daysInMonth(selYear, selMonth);
-    if (selDay > maxDay) selDay = maxDay;
-    if (!fromHidden && selYear === nowParts.year && selMonth === nowParts.month && selDay < nowParts.day) {
-      selDay = nowParts.day;
-    }
-
-    const { slots } = getPublishScheduleSlots(targets);
-    const slotList = slots.slice();
-    if (fromHidden && parsedHidden && selTime && !slotList.includes(selTime)) {
-      slotList.push(selTime);
-      slotList.sort();
-    }
-
-    // If initializing and today has no remaining future slots, advance to tomorrow.
-    if (!fromHidden && !options.userChanged && selYear === nowParts.year && selMonth === nowParts.month && selDay === nowParts.day && slotList.length) {
-      const anyFutureToday = slotList.some((slot) => {
-        const iso = localAmmanToIso(`${selYear}-${pad2(selMonth)}-${pad2(selDay)}T${slot}`);
-        return iso && Date.parse(iso) > nowMs;
-      });
-      if (!anyFutureToday) {
-        const tomorrow = nowAmman(nowMs + 24 * 3600 * 1000);
-        selYear = tomorrow.year;
-        selMonth = tomorrow.month;
-        selDay = tomorrow.day;
-        if (years.includes(selYear)) yearEl.value = String(selYear);
-        monthEl.value = pad2(selMonth);
-      }
-    }
 
     const finalMaxDay = daysInMonth(selYear, selMonth);
     if (selDay > finalMaxDay) selDay = finalMaxDay;
@@ -931,7 +969,30 @@
     }
     dayEl.value = pad2(selDay);
 
+    const { loaded, slots } = getPublishScheduleSlots(targets, ammanPythonWeekday(selYear, selMonth, selDay));
     timeEl.replaceChildren();
+    if (!loaded) {
+      const loadingOpt = document.createElement('option');
+      loadingOpt.value = '';
+      loadingOpt.textContent = 'جارٍ تحميل أوقات النشر…';
+      loadingOpt.disabled = true;
+      timeEl.appendChild(loadingOpt);
+      timeEl.disabled = true;
+      if (saveBtn) saveBtn.disabled = true;
+      hiddenEl.value = '';
+      lastHiddenScheduleVal = '';
+      renderSchedulePreview();
+      return;
+    }
+
+    if (saveBtn && !isSavingSchedule) saveBtn.disabled = false;
+
+    const slotList = slots.slice();
+    if (effectiveFromHidden && selTime && !slotList.includes(selTime)) {
+      slotList.push(selTime);
+      slotList.sort();
+    }
+
     if (!slotList.length) {
       const emptyOpt = document.createElement('option');
       emptyOpt.value = '';
@@ -1037,6 +1098,7 @@
     }
 
     const originalLabel = btn ? btn.textContent : 'حفظ الموعد وجدولة المسودة';
+    isSavingSchedule = true;
     if (btn) {
       btn.disabled = true;
       btn.textContent = 'جارٍ الحفظ والجدولة…';
@@ -1064,26 +1126,41 @@
         throw new Error(
           reasons.length
             ? 'تعذر الجدولة — فشل فحص الجاهزية: ' + reasons.join(' · ')
-            : 'تعذر الجدولة — لم تجتز المسودة فحص الجاهزية.'
+            : 'تعذر الجدولة — لم تجتز المسودة فحص الجاهزية.',
         );
       }
       const reqApproval = window.HTStudioWorkflow?.requestApproval;
       if (typeof reqApproval !== 'function') {
         throw new Error('خدمة طلب الموافقة للجدولة غير متاحة حالياً.');
       }
-      await reqApproval(saveRes.draft.id);
+      const record = await reqApproval(saveRes.draft.id);
       const platNames = schedulable.map((p) => PLATFORM_LABELS[p] || p).join(' و');
       const dateStr = window.HTStudioDate?.formatDate?.(iso) || formatDate(iso);
       const timeStr = window.HTStudioDate?.formatTime?.(iso) || '';
-      const confirmation = timeStr
-        ? `تمت الجدولة: يُنشر على ${platNames} يوم ${dateStr} الساعة ${timeStr}`
-        : `تمت الجدولة: يُنشر على ${platNames} في ${dateStr}`;
-      setScheduleResult(confirmation, 'ok');
+      const status = record?.status;
+      const schedMode = window.HTStudioWorkflow?.scheduleModeForPlatforms?.(schedulable) || 'unknown';
+      if (status === 'pending') {
+        setScheduleResult(
+          `حُفظ الموعد وأُنشئ طلب الموافقة: لن يُنشر على ${platNames} حتى تعتمده من شاشة «الموافقات».`,
+          'warn',
+        );
+      } else if (status === 'approved' && schedMode === 'dry_run') {
+        setScheduleResult(
+          `تمت الجدولة في وضع المحاكاة: لن يُنشر فعلياً على ${platNames}. غيّر وضع الجدول إلى LIVE من «التقويم والجدولة» للنشر الحقيقي.`,
+          'warn',
+        );
+      } else {
+        const confirmation = timeStr
+          ? `تمت الجدولة: يُنشر على ${platNames} يوم ${dateStr} الساعة ${timeStr}`
+          : `تمت الجدولة: يُنشر على ${platNames} في ${dateStr}`;
+        setScheduleResult(confirmation, 'ok');
+      }
       return true;
     } catch (error) {
       setScheduleResult(error?.message || 'تعذر إكمال جدولة المسودة.', 'error');
       return false;
     } finally {
+      isSavingSchedule = false;
       if (btn) {
         btn.disabled = false;
         btn.textContent = originalLabel;
@@ -1278,9 +1355,11 @@
     });
     document.addEventListener('htstudio:drafts-updated', renderDraftsScreen);
     document.addEventListener('htstudio:workflow-updated', () => {
+      workflowSchedulesLoaded = true;
       syncSchedulePicker({ fromHidden: false });
     });
     document.addEventListener('htstudio:session-cleared', () => {
+      workflowSchedulesLoaded = false;
       state.errorMessage = '';
       renderDraftsScreen();
     });
