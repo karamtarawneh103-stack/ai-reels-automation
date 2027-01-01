@@ -42,7 +42,7 @@ class TestUiScreensV2Integration(unittest.TestCase):
         head_html = html.split("</head>", 1)[0]
 
         tokens_pos = head_html.index('/static/css/tokens.css?v=1')
-        app_pos = head_html.index('/static/css/app.css?v=46')
+        app_pos = head_html.index('/static/css/app.css?v=47')
         analytics_pos = head_html.index('/static/css/analytics.css?v=1')
         components_pos = head_html.index('/static/css/components.css?v=2')
 

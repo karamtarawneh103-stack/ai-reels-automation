@@ -21,7 +21,6 @@
 @keyframes auth-orbit-2{from{transform:rotateY(120deg) translateX(var(--r)) rotateY(-120deg)}to{transform:rotateY(480deg) translateX(var(--r)) rotateY(-480deg)}}
 @keyframes auth-orbit-3{from{transform:rotateY(240deg) translateX(var(--r)) rotateY(-240deg)}to{transform:rotateY(600deg) translateX(var(--r)) rotateY(-600deg)}}
 @keyframes auth-glint{0%{background-position:100% 0,0 0}24%,100%{background-position:0% 0,0 0}}
-@media (prefers-reduced-motion:reduce){.auth-orbital-wrap,.auth-orb,.auth-title-sheen{animation:none}}
 
 /* Sign-in layout adaptation so the 3D orbit never clips across viewports */
 .auth-view{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:clamp(14px,2.2vw,28px);overflow-y:auto;overflow-x:hidden}

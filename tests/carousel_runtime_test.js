@@ -17,7 +17,7 @@ for (const [cls, asset, label] of [
   ['auth-orb-3', '/static/assets/auth-orbit-youtube.webp', 'يوتيوب'],
 ]) {
   assert.ok(html.includes(`class="auth-orb ${cls}"`), `missing ${cls}`);
-  assert.ok(html.includes(`src="${asset}"`), `missing ${asset}`);
+  assert.ok(html.includes(`src="${asset}?v=2" alt="" width="384" height="216"`), `missing ${asset}?v=2 384x216`);
   assert.ok(html.includes(`<div class="auth-orb-title">${label}</div>`), `missing label ${label}`);
 }
 
@@ -41,12 +41,17 @@ assert.ok(!appJs.includes('setAuthSlide'), 'legacy setAuthSlide controller must 
 assert.ok(!appJs.includes('authSlides'), 'legacy authSlides state must be removed from app.js');
 assert.ok(!appCss.includes('.auth-slide'), 'legacy .auth-slide CSS rules must be removed from app.css');
 
-// 3. Orbit never pauses on hover and respects prefers-reduced-motion.
+// 3. Orbit never pauses on hover and stays active under prefers-reduced-motion (owner decision).
 assert.ok(!/animation-play-state\s*:\s*paused/i.test(orbitalCss), 'auth_orbital.css must not pause orbit animation');
 assert.ok(!/animation-play-state\s*:\s*paused/i.test(appCss), 'app.css must not pause orbit animation');
-const reducedMotionRule =
-  '@media (prefers-reduced-motion:reduce){.auth-orbital-wrap,.auth-orb,.auth-title-sheen{animation:none}}';
-assert.ok(orbitalCss.includes(reducedMotionRule), 'prefers-reduced-motion rule must exist in auth_orbital.css');
+assert.ok(
+  !/prefers-reduced-motion/i.test(orbitalCss),
+  'auth_orbital.css must not disable auth orbital animations under prefers-reduced-motion',
+);
+assert.ok(
+  !appCss.includes('backdrop-filter:blur(22px)'),
+  '.auth-frame must not use heavy backdrop-filter:blur(22px) in app.css',
+);
 assert.ok(
   /\.auth-brand\s+strong\s+\.auth-title-sheen\s*\{[^}]*font-size\s*:\s*inherit/i.test(orbitalCss),
   '.auth-brand strong .auth-title-sheen must inherit font-size in auth_orbital.css',
