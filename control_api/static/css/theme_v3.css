@@ -3,14 +3,33 @@
  */
 
 :root[data-ui="v3"] {
-  --v3-canvas: #0D1524;
-  --v3-surface: #151F33;
-  --v3-raised: #1C2942;
-  --v3-line: #2A3A55;
-  --v3-text: #EEF2F8;
-  --v3-muted: #A7B4C8;
-  --v3-gold: #D8A956;
+  --v3-canvas: #16110C;
+  --v3-surface: #221A12;
+  --v3-raised: #2C2218;
+  --v3-line: #4A3B26;
+  --v3-text: #F5ECDD;
+  --v3-muted: #C2B19A;
+  --v3-gold: #E8C278;
   --v3-on-gold: #1A1304;
+  --v3-gold-hi: #F3D592;
+  --v3-gold-lo: #C4974A;
+  --v3-gold-edge: #8E6A26;
+  --v3-depth: inset 0 1px 0 rgba(255, 236, 200, 0.07), 0 14px 30px rgba(0, 0, 0, 0.38);
+  /* The older stylesheets read these names; they follow the warm palette too. */
+  --bg: var(--v3-canvas);
+  --panel: var(--v3-surface);
+  --panel2: var(--v3-raised);
+  --line: var(--v3-line);
+  --muted: var(--v3-muted);
+  --text: var(--v3-text);
+  --ht-bg: var(--v3-canvas);
+  --ht-surface: var(--v3-surface);
+  --ht-surface-raised: var(--v3-raised);
+  --ht-text: var(--v3-text);
+  --ht-text-muted: var(--v3-muted);
+  --ht-accent: var(--v3-gold);
+  --ht-on-accent: var(--v3-on-gold);
+  --ht-border: var(--v3-line);
   --v3-success: #5FCFA4;
   --v3-warning: #F0C36A;
   --v3-danger: #FF8F8F;
@@ -32,7 +51,7 @@
   --v3-radius-control: 10px;
   --v3-radius-pill: 999px;
 
-  --v3-shadow-float: 0 10px 28px rgba(4, 9, 18, 0.42);
+  --v3-shadow-float: 0 14px 34px rgba(0, 0, 0, 0.5);
   --v3-tint-danger: rgba(255, 143, 143, 0.12);
   --v3-tint-warning: rgba(240, 195, 106, 0.12);
   --v3-tint-success: rgba(95, 207, 164, 0.12);
@@ -1721,6 +1740,185 @@
 }
 
 /* Respect reduced motion */
+/* ============================================================================
+   WARM GOLD LOOK — the inner screens share the sign-in screen's palette:
+   warm dark surfaces, depth under every card, and raised gold buttons.
+   ============================================================================ */
+:root[data-ui="v3"] .card,
+:root[data-ui="v3"] .draft-card,
+:root[data-ui="v3"] .studio-step-card,
+:root[data-ui="v3"] .ht-home-action-card,
+:root[data-ui="v3"] .ht-live-card,
+:root[data-ui="v3"] .mini-stat,
+:root[data-ui="v3"] .drafts-kpi {
+  box-shadow: var(--v3-depth);
+}
+
+:root[data-ui="v3"] .studio-stepper {
+  background: rgba(34, 26, 18, 0.9);
+  border-color: var(--v3-line);
+}
+
+:root[data-ui="v3"] .studio-step-card {
+  background: rgba(34, 26, 18, 0.82);
+  border-color: var(--v3-line);
+}
+
+:root[data-ui="v3"] .studio-platform-tile,
+:root[data-ui="v3"] .draft-card {
+  background: rgba(44, 34, 24, 0.92);
+  border-color: var(--v3-line);
+}
+
+:root[data-ui="v3"] .ht-live-card {
+  background: rgba(34, 26, 18, 0.95);
+  border-color: var(--v3-line);
+}
+
+:root[data-ui="v3"] #draftsSearch,
+:root[data-ui="v3"] #draftsPlatformFilter,
+:root[data-ui="v3"] #draftsStatusFilter,
+:root[data-ui="v3"] #draftsSort {
+  background: rgba(22, 17, 12, 0.92);
+  border-color: var(--v3-line);
+  color: var(--v3-text);
+}
+
+:root[data-ui="v3"] .state-label {
+  border-color: var(--v3-line);
+}
+
+:root[data-ui="v3"] .ht-home-action-card,
+:root[data-ui="v3"] .draft-card,
+:root[data-ui="v3"] .studio-platform-tile {
+  transition: transform var(--v3-duration) ease, box-shadow var(--v3-duration) ease,
+    border-color var(--v3-duration) ease;
+}
+
+:root[data-ui="v3"] .ht-home-action-card:hover,
+:root[data-ui="v3"] .draft-card:hover,
+:root[data-ui="v3"] .studio-platform-tile:hover {
+  transform: translateY(-2px);
+  border-color: rgba(243, 213, 146, 0.45);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 200, 0.1), 0 18px 36px rgba(0, 0, 0, 0.46);
+}
+
+/* Raised gold buttons: a lit top, a darker edge underneath, and a light that
+   crosses the face on hover. */
+:root[data-ui="v3"] button#homeDraftAction,
+:root[data-ui="v3"] #newPostFab,
+:root[data-ui="v3"] .ht-button--primary,
+:root[data-ui="v3"] section#queue .approval-actions button:not(.secondary),
+:root[data-ui="v3"] section#accounts .platform-actions button:not(.secondary),
+:root[data-ui="v3"] #htLivePublishBtn:not(:disabled) {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(180deg, var(--v3-gold-hi) 0%, var(--v3-gold) 52%, var(--v3-gold-lo) 100%);
+  border: 1px solid var(--v3-gold-lo);
+  color: var(--v3-on-gold);
+  box-shadow: 0 3px 0 var(--v3-gold-edge), 0 12px 22px rgba(0, 0, 0, 0.34);
+}
+
+:root[data-ui="v3"] button#homeDraftAction::after,
+:root[data-ui="v3"] #newPostFab::after,
+:root[data-ui="v3"] .ht-button--primary::after,
+:root[data-ui="v3"] section#queue .approval-actions button:not(.secondary)::after,
+:root[data-ui="v3"] section#accounts .platform-actions button:not(.secondary)::after,
+:root[data-ui="v3"] #htLivePublishBtn:not(:disabled)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(112deg, transparent 38%, rgba(255, 253, 245, 0.55) 50%, transparent 62%);
+  transform: translateX(-120%);
+  transition: transform 520ms ease;
+  pointer-events: none;
+}
+
+:root[data-ui="v3"] button#homeDraftAction:hover::after,
+:root[data-ui="v3"] #newPostFab:hover::after,
+:root[data-ui="v3"] .ht-button--primary:hover::after,
+:root[data-ui="v3"] section#queue .approval-actions button:not(.secondary):hover::after,
+:root[data-ui="v3"] section#accounts .platform-actions button:not(.secondary):hover::after,
+:root[data-ui="v3"] #htLivePublishBtn:not(:disabled):hover::after {
+  transform: translateX(120%);
+}
+
+:root[data-ui="v3"] button#homeDraftAction:active,
+:root[data-ui="v3"] #newPostFab:active,
+:root[data-ui="v3"] .ht-button--primary:active,
+:root[data-ui="v3"] section#queue .approval-actions button:not(.secondary):active,
+:root[data-ui="v3"] section#accounts .platform-actions button:not(.secondary):active,
+:root[data-ui="v3"] #htLivePublishBtn:not(:disabled):active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--v3-gold-edge), 0 6px 14px rgba(0, 0, 0, 0.3);
+}
+
+/* Screen titles carry the gold of the sign-in title. */
+:root[data-ui="v3"] section.workspace-section div.section-head h1,
+:root[data-ui="v3"] section.workspace-section div.section-head h2 {
+  background: linear-gradient(100deg, #C89B3C 0%, var(--v3-gold-hi) 50%, #B8892D 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+:root[data-ui="v3"] .owner-menu-actions label,
+:root[data-ui="v3"] .mobile-owner-actions label {
+  background: var(--v3-raised);
+  border-color: var(--v3-line);
+  color: var(--v3-text);
+}
+
+/* Account lights: one quiet chip per linked account at the top of every screen. */
+:root[data-ui="v3"] .account-lights {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--v3-space-2);
+}
+
+:root[data-ui="v3"] .account-light {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--v3-space-2);
+  padding: 6px 12px;
+  border: 1px solid var(--v3-line);
+  border-radius: var(--v3-radius-pill);
+  background: rgba(44, 34, 24, 0.7);
+  color: var(--v3-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+:root[data-ui="v3"] .account-light::before {
+  content: "";
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #6B5D4A;
+}
+
+:root[data-ui="v3"] .account-light[data-state="connected"] {
+  color: var(--v3-text);
+}
+
+:root[data-ui="v3"] .account-light[data-state="connected"]::before {
+  background: var(--v3-success);
+  animation: v3-light-pulse 2.4s ease-out infinite;
+}
+
+:root[data-ui="v3"] .account-light[data-state="attention"]::before {
+  background: var(--v3-warning);
+}
+
+@keyframes v3-light-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(95, 207, 164, 0.55); }
+  70% { box-shadow: 0 0 0 9px rgba(95, 207, 164, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(95, 207, 164, 0); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root[data-ui="v3"] *,
   :root[data-ui="v3"] *::before,
