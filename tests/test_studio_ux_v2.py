@@ -27,7 +27,7 @@ class TestStudioUXV2(unittest.TestCase):
         html = DASHBOARD_HTML.read_text(encoding="utf-8")
         self.assertIn('data-library-cols="2"', html)
         self.assertIn('data-library-cols="4"', html)
-        self.assertIn("studio_nav_v2.js?v=4", html)
+        self.assertIn("studio_nav_v2.js?v=5", html)
         head_html = html.split("</head>", 1)[0]
         app_css = head_html.index('<link rel="stylesheet" href="/static/css/app.css?v=45">')
         live_publish_css = head_html.index('<link rel="stylesheet" href="/static/css/live_publish.css?v=3">')
@@ -44,7 +44,7 @@ class TestStudioUXV2(unittest.TestCase):
         dialogs_script = html.index('src="/static/js/studio_dialogs.js?v=1"')
         modal_script = html.index('src="/static/js/studio_preview_modal.js?v=2"')
         bridge_script = html.index('src="/static/js/studio_preview_bridge.js?v=2"')
-        nav_script = html.index('src="/static/js/studio_nav_v2.js?v=4"')
+        nav_script = html.index('src="/static/js/studio_nav_v2.js?v=5"')
         self.assertLess(dialogs_script, modal_script)
         self.assertLess(modal_script, bridge_script)
         self.assertLess(bridge_script, nav_script)
