@@ -3,6 +3,7 @@
 
   const AMMAN_OFFSET_MS = 3 * 60 * 60 * 1000;
   const LRI = '\u2066';
+  const RLI = '\u2067';
   const PDI = '\u2069';
   const EMPTY = '—';
   const LOCAL_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/;
@@ -50,7 +51,7 @@
   function formatTime(value) {
     const p = toAmmanParts(value);
     if (!p) return EMPTY;
-    return `${LRI}${formatHourMinute(p.hour24, p.minute)}${PDI}`;
+    return `${RLI}${formatHourMinute(p.hour24, p.minute)}${PDI}`;
   }
 
   function format(value) {
@@ -58,7 +59,7 @@
     if (!p) return EMPTY;
     const datePart = `${pad2(p.day)}/${pad2(p.month)}/${String(p.year).padStart(4, '0')}`;
     const timePart = formatHourMinute(p.hour24, p.minute);
-    return `${LRI}${datePart}${PDI} · ${LRI}${timePart}${PDI}`;
+    return `${LRI}${datePart}${PDI} · ${RLI}${timePart}${PDI}`;
   }
 
   function formatSlotTime(hhmm) {
@@ -67,7 +68,7 @@
     const hour24 = Number(match[1]);
     const minute = Number(match[2]);
     if (hour24 > 23 || minute > 59) return EMPTY;
-    return `${LRI}${formatHourMinute(hour24, minute)}${PDI}`;
+    return `${RLI}${formatHourMinute(hour24, minute)}${PDI}`;
   }
 
   function ammanLocalToIso(localValue) {

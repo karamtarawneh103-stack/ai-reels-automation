@@ -6,9 +6,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DASHBOARD_HTML = ROOT / "control_api" / "dashboard.html"
 APP_CSS = ROOT / "control_api" / "static" / "css" / "app.css"
+THEME_V3_CSS = ROOT / "control_api" / "static" / "css" / "theme_v3.css"
 STUDIO_DATE_JS = ROOT / "control_api" / "static" / "js" / "studio_date.js"
+STUDIO_COMPOSER_JS = ROOT / "control_api" / "static" / "js" / "studio_composer.js"
 DRAFTS_SCREEN_JS = ROOT / "control_api" / "static" / "js" / "drafts_screen.js"
 STUDIO_WORKFLOW_JS = ROOT / "control_api" / "static" / "js" / "studio_workflow.js"
+STUDIO_ANALYTICS_JS = ROOT / "control_api" / "static" / "js" / "studio_analytics.js"
 RUNTIME_HEALTH_JS = ROOT / "control_api" / "static" / "js" / "runtime_health.js"
 
 
@@ -32,11 +35,16 @@ class ClosingBatch2Tests(unittest.TestCase):
         html = DASHBOARD_HTML.read_text(encoding="utf-8")
         css = APP_CSS.read_text(encoding="utf-8")
 
-        self.assertIn('<script src="/static/js/studio_date.js?v=1"></script>', html)
+        self.assertIn('<script src="/static/js/studio_date.js?v=2"></script>', html)
         self.assertLess(
-            html.index("studio_date.js?v=1"),
+            html.index("studio_date.js?v=2"),
             html.index("studio_drafts.js?v=8"),
         )
+        self.assertIn("theme_v3.css?v=4", html)
+        self.assertIn("studio_composer.js?v=35", html)
+        self.assertIn("drafts_screen.js?v=4", html)
+        self.assertIn("studio_workflow.js?v=25", html)
+        self.assertIn("studio_analytics.js?v=4", html)
         self.assertNotIn('type="datetime-local"', html)
         self.assertNotIn(".datetime-input", css)
         self.assertIn('<input id="studioScheduleFor" type="hidden">', html)
@@ -75,12 +83,12 @@ const out = {{
 console.log(JSON.stringify(out));
 """
         res = run_node(script)
-        self.assertEqual(res["fmtPm"], "\u206630/12/2026\u2069 · \u20665:00 م\u2069")
-        self.assertEqual(res["fmtAm"], "\u206602/01/2027\u2069 · \u20669:00 ص\u2069")
-        self.assertEqual(res["fmtMidnight"], "\u206602/01/2027\u2069 · \u206612:00 ص\u2069")
+        self.assertEqual(res["fmtPm"], "\u206630/12/2026\u2069 · \u20675:00 م\u2069")
+        self.assertEqual(res["fmtAm"], "\u206602/01/2027\u2069 · \u20679:00 ص\u2069")
+        self.assertEqual(res["fmtMidnight"], "\u206602/01/2027\u2069 · \u206712:00 ص\u2069")
         self.assertEqual(res["fmtDate"], "\u206630/12/2026\u2069")
-        self.assertEqual(res["fmtTime"], "\u20665:00 م\u2069")
-        self.assertEqual(res["fmtSlot"], "\u20665:00 م\u2069")
+        self.assertEqual(res["fmtTime"], "\u20675:00 م\u2069")
+        self.assertEqual(res["fmtSlot"], "\u20675:00 م\u2069")
         self.assertEqual(res["fmtEmpty"], "—")
         self.assertEqual(res["fmtInvalid"], "—")
         self.assertEqual(res["toIso"], "2027-01-02T06:00:00.000Z")
@@ -88,7 +96,7 @@ console.log(JSON.stringify(out));
         self.assertEqual(res["toLocal"], "2027-01-02T09:00")
         self.assertEqual(res["toLocalInvalid"], "")
 
-    def test_schedule_picker_slots_youtube_note_and_save_pipeline(self):
+    def test_schedule_picker_slots_intersection_weekdays_loading_and_save_pipeline(self):
         script = f"""
 const fs = require('fs');
 const vm = require('vm');
@@ -167,37 +175,29 @@ const document = {{
   }},
   createElement: (tag) => makeEl('', tag),
   addEventListener: (type, fn) => ((docListeners[type] ||= []).push(fn)),
-  dispatchEvent: () => true,
+  dispatchEvent: (ev) => {{
+    (docListeners[ev.type] || []).forEach((fn) => fn(ev));
+    return true;
+  }},
 }};
 
 const callLog = [];
 let preflightReady = true;
 let btnDisabledDuringSave = false;
+let currentSchedules = [];
+let approvalStatusToReturn = 'approved';
+let scheduleModeToReturn = 'live';
 
 const window = {{
   document,
   location: {{ hash: '#studio' }},
   HTStudioDrafts: {{ list: () => [] }},
   HTStudioWorkflow: {{
-    remoteState: () => ({{
-      schedules: [
-        {{
-          target_key: 'facebook_news_publish',
-          enabled: true,
-          execution_mode: 'live',
-          schedule_slots: [{{ local_time: '09:00' }}, {{ local_time: '17:00' }}, {{ local_time: '21:00' }}],
-        }},
-        {{
-          target_key: 'instagram_reels_publish',
-          enabled: false,
-          execution_mode: 'dry_run',
-          schedule_slots: [{{ local_time: '15:00' }}],
-        }},
-      ],
-    }}),
+    remoteState: () => ({{ schedules: currentSchedules }}),
+    scheduleModeForPlatforms: () => scheduleModeToReturn,
     async requestApproval(draftId) {{
       callLog.push(['requestApproval', draftId]);
-      return {{ id: 'app-1', draft_id: draftId, status: 'pending' }};
+      return {{ id: 'app-1', draft_id: draftId, status: approvalStatusToReturn }};
     }},
   }},
   HTStudioComposer: {{
@@ -229,45 +229,108 @@ vm.runInNewContext(fs.readFileSync({json.dumps(str(STUDIO_DATE_JS))}, 'utf8'), s
 vm.runInNewContext(fs.readFileSync({json.dumps(str(DRAFTS_SCREEN_JS))}, 'utf8'), sandbox);
 
 (async () => {{
-  // 1. Sync picker at 2027-01-02 10:00 Amman (07:00Z): 09:00 must be disabled, 17:00 & 21:00 enabled
-  const nowMs = Date.parse('2027-01-02T07:00:00.000Z');
+  // 0. Before schedules load: single disabled loading option and save button disabled
+  const nowMs = Date.parse('2027-01-02T07:00:00.000Z'); // Saturday 2027-01-02 10:00 Amman (pyWeekday = 5)
   window.HTStudioDraftsScreen.syncSchedulePicker({{ nowMs }});
-  const slotOptions = elements.studioScheduleTime.options.map((o) => ({{ value: o.value, label: o.textContent, disabled: o.disabled }}));
-  const hiddenVal = elements.studioScheduleFor.value;
-  const ytHiddenForFb = elements.studioScheduleYoutubeNote.hidden;
+  const unloadedOptions = elements.studioScheduleTime.options.map((o) => ({{ value: o.value, label: o.textContent, disabled: o.disabled }}));
+  const unloadedBtnDisabled = elements.studioScheduleSaveBtn.disabled;
 
-  // 2. Select YouTube too -> note becomes visible
+  // 1. Load schedules (with weekdays & different slots for FB vs IG)
+  currentSchedules = [
+    {{
+      target_key: 'facebook_news_publish',
+      enabled: true,
+      execution_mode: 'live',
+      schedule_slots: [
+        {{ local_time: '09:00', weekdays: [0, 1, 2, 3, 4, 5, 6] }},
+        {{ local_time: '17:00', weekdays: [0, 1, 2, 3, 4, 5, 6] }},
+        {{ local_time: '21:00', weekdays: [5] }},
+        {{ local_time: '23:00', weekdays: [0] }}, // Monday only, must not appear on Saturday (5)
+      ],
+    }},
+    {{
+      target_key: 'instagram_reels_publish',
+      enabled: true,
+      execution_mode: 'live',
+      schedule_slots: [
+        {{ local_time: '15:00', weekdays: [0, 1, 2, 3, 4, 5, 6] }},
+        {{ local_time: '17:00', weekdays: [0, 1, 2, 3, 4, 5, 6] }},
+      ],
+    }},
+  ];
+  document.dispatchEvent(new sandbox.CustomEvent('htstudio:workflow-updated'));
+  window.HTStudioDraftsScreen.syncSchedulePicker({{ nowMs }});
+  const fbSlots = elements.studioScheduleTime.options.map((o) => ({{ value: o.value, label: o.textContent, disabled: o.disabled }}));
+  const loadedBtnDisabled = elements.studioScheduleSaveBtn.disabled;
+  const hiddenVal = elements.studioScheduleFor.value;
+
+  // 2. Both Facebook + Instagram checked -> intersection only (17:00)
+  platformInputs[1].checked = true;
+  window.HTStudioDraftsScreen.syncSchedulePicker({{ nowMs }});
+  const bothSlots = elements.studioScheduleTime.options.map((o) => o.value);
+  platformInputs[1].checked = false;
+
+  // 3. Old draft with past scheduled_for (2026-12-30T09:00) -> treated as unspecified, picks upcoming 2027-01-02T17:00
+  elements.studioScheduleFor.value = '2026-12-30T09:00';
+  window.HTStudioDraftsScreen.syncSchedulePicker({{ nowMs, fromHidden: true }});
+  const pastDraftResolved = elements.studioScheduleFor.value;
+  const pastDraftYear = elements.studioScheduleYear.value;
+
+  // 4. YouTube note visibility
   platformInputs[2].checked = true;
   window.HTStudioDraftsScreen.syncSchedulePicker({{ nowMs }});
   const ytVisibleWithFb = !elements.studioScheduleYoutubeNote.hidden;
-  const ytNoteText = elements.studioScheduleYoutubeNote.textContent;
   platformInputs[2].checked = false;
 
-  // 3. Full schedule pipeline (success) with future date
+  // 5a. Save pipeline: approved + live -> ok confirmation
   elements.studioScheduleFor.value = '2028-01-02T09:00';
-  const okSuccess = await window.HTStudioDraftsScreen.handleScheduleSave();
-  const successText = elements.studioScheduleResult.textContent;
-  const successClass = elements.studioScheduleResult.className;
-  const btnReenabled = !elements.studioScheduleSaveBtn.disabled;
+  approvalStatusToReturn = 'approved';
+  scheduleModeToReturn = 'live';
+  const okLive = await window.HTStudioDraftsScreen.handleScheduleSave();
+  const liveText = elements.studioScheduleResult.textContent;
+  const liveClass = elements.studioScheduleResult.className;
 
-  // 4. Preflight failure shows inline reason
+  // 5b. Save pipeline: approved + dry_run -> warn simulation message
+  approvalStatusToReturn = 'approved';
+  scheduleModeToReturn = 'dry_run';
+  const okDryRun = await window.HTStudioDraftsScreen.handleScheduleSave();
+  const dryRunText = elements.studioScheduleResult.textContent;
+  const dryRunClass = elements.studioScheduleResult.className;
+
+  // 5c. Save pipeline: pending -> warn approval message
+  approvalStatusToReturn = 'pending';
+  scheduleModeToReturn = 'live';
+  const okPending = await window.HTStudioDraftsScreen.handleScheduleSave();
+  const pendingText = elements.studioScheduleResult.textContent;
+  const pendingClass = elements.studioScheduleResult.className;
+
+  // 5d. Preflight failure shows inline reason
   preflightReady = false;
   const okFail = await window.HTStudioDraftsScreen.handleScheduleSave();
   const failText = elements.studioScheduleResult.textContent;
   const failClass = elements.studioScheduleResult.className;
 
   console.log(JSON.stringify({{
-    slotOptions,
+    unloadedOptions,
+    unloadedBtnDisabled,
+    loadedBtnDisabled,
+    fbSlots,
+    bothSlots,
     hiddenVal,
-    ytHiddenForFb,
+    pastDraftResolved,
+    pastDraftYear,
     ytVisibleWithFb,
-    ytNoteText,
     callLog,
     btnDisabledDuringSave,
-    btnReenabled,
-    okSuccess,
-    successText,
-    successClass,
+    okLive,
+    liveText,
+    liveClass,
+    okDryRun,
+    dryRunText,
+    dryRunClass,
+    okPending,
+    pendingText,
+    pendingClass,
     okFail,
     failText,
     failClass,
@@ -275,34 +338,85 @@ vm.runInNewContext(fs.readFileSync({json.dumps(str(DRAFTS_SCREEN_JS))}, 'utf8'),
 }})();
 """
         res = run_node(script)
-        self.assertEqual([o["value"] for o in res["slotOptions"]], ["09:00", "17:00", "21:00"])
-        self.assertTrue(res["slotOptions"][0]["disabled"])
-        self.assertFalse(res["slotOptions"][1]["disabled"])
+        # Unloaded state
+        self.assertEqual(len(res["unloadedOptions"]), 1)
+        self.assertEqual(res["unloadedOptions"][0]["label"], "جارٍ تحميل أوقات النشر…")
+        self.assertTrue(res["unloadedOptions"][0]["disabled"])
+        self.assertTrue(res["unloadedBtnDisabled"])
+        self.assertFalse(res["loadedBtnDisabled"])
+        # Weekday filtering (23:00 Monday-only excluded on Saturday)
+        self.assertEqual([o["value"] for o in res["fbSlots"]], ["09:00", "17:00", "21:00"])
+        self.assertTrue(res["fbSlots"][0]["disabled"])
+        self.assertFalse(res["fbSlots"][1]["disabled"])
         self.assertEqual(res["hiddenVal"], "2027-01-02T17:00")
-        self.assertTrue(res["ytHiddenForFb"])
+        # Intersection for Facebook + Instagram
+        self.assertEqual(res["bothSlots"], ["17:00"])
+        # Past draft resolved to upcoming slot
+        self.assertEqual(res["pastDraftResolved"], "2027-01-02T17:00")
+        self.assertEqual(res["pastDraftYear"], "2027")
         self.assertTrue(res["ytVisibleWithFb"])
-        self.assertIn("النشر الآن", res["ytNoteText"])
         self.assertTrue(res["btnDisabledDuringSave"])
-        self.assertTrue(res["btnReenabled"])
-        self.assertTrue(res["okSuccess"])
         self.assertEqual(
             res["callLog"][:3],
             [["saveDraft"], ["runPreflight"], ["requestApproval", "draft-42"]],
         )
-        self.assertIn("تمت الجدولة: يُنشر على Facebook يوم", res["successText"])
-        self.assertIn("02/01/2028", res["successText"])
-        self.assertIn("9:00 ص", res["successText"])
-        self.assertIn("is-ok", res["successClass"])
+        # Approved + live
+        self.assertTrue(res["okLive"])
+        self.assertIn("تمت الجدولة: يُنشر على Facebook يوم", res["liveText"])
+        self.assertIn("02/01/2028", res["liveText"])
+        self.assertIn("9:00 ص", res["liveText"])
+        self.assertIn("is-ok", res["liveClass"])
+        # Approved + dry_run
+        self.assertTrue(res["okDryRun"])
+        self.assertEqual(
+            res["dryRunText"],
+            "تمت الجدولة في وضع المحاكاة: لن يُنشر فعلياً على Facebook. غيّر وضع الجدول إلى LIVE من «التقويم والجدولة» للنشر الحقيقي.",
+        )
+        self.assertIn("is-warn", res["dryRunClass"])
+        # Pending
+        self.assertTrue(res["okPending"])
+        self.assertEqual(
+            res["pendingText"],
+            "حُفظ الموعد وأُنشئ طلب الموافقة: لن يُنشر على Facebook حتى تعتمده من شاشة «الموافقات».",
+        )
+        self.assertIn("is-warn", res["pendingClass"])
+        # Preflight failure
         self.assertFalse(res["okFail"])
         self.assertIn("النص فارغ", res["failText"])
         self.assertIn("is-error", res["failClass"])
 
-    def test_workflow_approval_copy_reflects_live_vs_dry_run(self):
-        src = STUDIO_WORKFLOW_JS.read_text(encoding="utf-8")
-        self.assertNotIn("تأكيد اعتماد هذه المسودة للانتقال إلى محاكاة خلفية فقط؟ لن يتم نشرها.", src)
-        self.assertIn("scheduleModeForPlatforms", src)
-        self.assertIn("طلب موافقة للنشر المجدول", src)
-        self.assertIn("تأكيد اعتماد هذه المسودة للنشر المجدول الفعلي (LIVE)", src)
+    def test_composer_preflight_asset_url_and_youtube_channel_key_order(self):
+        src = STUDIO_COMPOSER_JS.read_text(encoding="utf-8")
+        self.assertIn("(saved.asset_url||'')===(current.asset_url||'')", src)
+        self.assertNotIn("youtube_channel_id:value('studioYoutubeChannel')||null", src)
+        self.assertIn(
+            "...(value('studioYoutubeChannel')?{youtube_channel_id:value('studioYoutubeChannel')}:{})",
+            src,
+        )
+
+    def test_no_default_publish_slots_in_drafts_screen(self):
+        src = DRAFTS_SCREEN_JS.read_text(encoding="utf-8")
+        self.assertNotIn("DEFAULT_PUBLISH_SLOTS", src)
+
+    def test_warm_gold_schedule_box_rules_in_theme_v3(self):
+        css = THEME_V3_CSS.read_text(encoding="utf-8")
+        self.assertIn(':root[data-ui="v3"] .studio-schedule-box', css)
+        self.assertIn(':root[data-ui="v3"] .studio-tz-badge', css)
+        self.assertIn(':root[data-ui="v3"] .studio-schedule-result.is-ok', css)
+        self.assertIn(':root[data-ui="v3"] .studio-schedule-result.is-warn', css)
+        self.assertIn(':root[data-ui="v3"] .studio-schedule-result.is-error', css)
+
+    def test_workflow_calendar_latn_and_analytics_uses_studio_date(self):
+        workflow_src = STUDIO_WORKFLOW_JS.read_text(encoding="utf-8")
+        self.assertNotIn("تأكيد اعتماد هذه المسودة للانتقال إلى محاكاة خلفية فقط؟ لن يتم نشرها.", workflow_src)
+        self.assertIn("scheduleModeForPlatforms", workflow_src)
+        self.assertIn("طلب موافقة للنشر المجدول", workflow_src)
+        self.assertIn("تأكيد اعتماد هذه المسودة للنشر المجدول الفعلي (LIVE)", workflow_src)
+        self.assertIn("numberingSystem:'latn'", workflow_src)
+
+        analytics_src = STUDIO_ANALYTICS_JS.read_text(encoding="utf-8")
+        self.assertNotIn("toLocaleTimeString('en-GB'", analytics_src)
+        self.assertIn("HTStudioDate?.formatTime", analytics_src)
 
     def test_runtime_health_uses_studio_date(self):
         src = RUNTIME_HEALTH_JS.read_text(encoding="utf-8")

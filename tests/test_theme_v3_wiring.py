@@ -18,7 +18,7 @@ class ThemeV3WiringTests(unittest.TestCase):
         head = DASHBOARD.split("</head>", 1)[0]
         last_screen = head.index("/static/css/accounts_screen_v2.css?v=1")
         fonts = head.index('<link rel="stylesheet" href="/static/css/fonts.css?v=1">')
-        theme_tag = '<link rel="stylesheet" href="/static/css/theme_v3.css?v=3">'
+        theme_tag = '<link rel="stylesheet" href="/static/css/theme_v3.css?v=4">'
         theme = head.index(theme_tag)
         orbital_tag = '<link rel="stylesheet" href="/static/css/auth_orbital.css?v=1">'
         orbital = head.index(orbital_tag)
