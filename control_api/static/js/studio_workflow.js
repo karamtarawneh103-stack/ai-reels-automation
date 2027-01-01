@@ -132,11 +132,52 @@ async function saveAutomationSchedule(targetKey,card){
  await loadRemoteWorkflow();
  return true;
 }
+function parseSlotTime24(value){
+ const match=/^(\d{1,2}):(\d{2})$/.exec(String(value||'').trim());
+ if(!match)return null;
+ const h24=Number(match[1]),min=Number(match[2]);
+ if(!Number.isInteger(h24)||!Number.isInteger(min)||h24<0||h24>23||min<0||min>59)return null;
+ const period=h24>=12?'PM':'AM';
+ const hour12=h24%12===0?12:h24%12;
+ return {hour12:String(hour12),minute:String(min).padStart(2,'0'),period};
+}
+function formatSlotTime24(hour12Str,minuteStr,period){
+ if(!hour12Str||!minuteStr||!period)return '';
+ const h12=Number(hour12Str),min=Number(minuteStr);
+ if(!Number.isInteger(h12)||h12<1||h12>12||!Number.isInteger(min)||min<0||min>59)return '';
+ let h24=h12%12;
+ if(period==='PM')h24+=12;
+ return String(h24).padStart(2,'0')+':'+String(min).padStart(2,'0');
+}
 function appendCustomScheduleSlot(host,value){
  const row=node('div','automation-slot-row');
- const input=document.createElement('input');input.type='time';input.value=value||'';input.required=true;input.dataset.scheduleSlot='true';input.setAttribute('aria-label','توقيت النشر');
+ const parsed=parseSlotTime24(value);
+ const hidden=document.createElement('input');hidden.type='hidden';hidden.dataset.scheduleSlot='true';hidden.value=parsed?formatSlotTime24(parsed.hour12,parsed.minute,parsed.period):'';
+ const picker=node('div','automation-slot-picker');
+ const hourSelect=document.createElement('select');hourSelect.className='automation-slot-hour';hourSelect.dataset.scheduleSlotHour='true';hourSelect.setAttribute('aria-label','الساعة');
+ const hourPlaceholder=document.createElement('option');hourPlaceholder.value='';hourPlaceholder.textContent='اختر الوقت';hourSelect.appendChild(hourPlaceholder);
+ for(let h=1;h<=12;h++){const opt=document.createElement('option');opt.value=String(h);opt.textContent=String(h);hourSelect.appendChild(opt)}
+ const minuteSelect=document.createElement('select');minuteSelect.className='automation-slot-minute';minuteSelect.dataset.scheduleSlotMinute='true';minuteSelect.setAttribute('aria-label','الدقائق');
+ const minPlaceholder=document.createElement('option');minPlaceholder.value='';minPlaceholder.textContent='--';minuteSelect.appendChild(minPlaceholder);
+ const minuteValues=[];
+ for(let m=0;m<60;m+=5)minuteValues.push(String(m).padStart(2,'0'));
+ if(parsed&&!minuteValues.includes(parsed.minute)){minuteValues.push(parsed.minute);minuteValues.sort()}
+ minuteValues.forEach(m=>{const opt=document.createElement('option');opt.value=m;opt.textContent=m;minuteSelect.appendChild(opt)});
+ const periodSelect=document.createElement('select');periodSelect.className='automation-slot-period';periodSelect.dataset.scheduleSlotPeriod='true';periodSelect.setAttribute('aria-label','الفترة');
+ const periodPlaceholder=document.createElement('option');periodPlaceholder.value='';periodPlaceholder.textContent='--';periodSelect.appendChild(periodPlaceholder);
+ [['AM','ص'],['PM','م']].forEach(([val,lbl])=>{const opt=document.createElement('option');opt.value=val;opt.textContent=lbl;periodSelect.appendChild(opt)});
+ if(parsed){hourSelect.value=parsed.hour12;minuteSelect.value=parsed.minute;periodSelect.value=parsed.period}else{hourSelect.value='';minuteSelect.value='';periodSelect.value=''}
+ const syncHidden=source=>{
+  if(source==='hour'&&!hourSelect.value){minuteSelect.value='';periodSelect.value='';hidden.value='';return}
+  if(hourSelect.value){if(!minuteSelect.value)minuteSelect.value='00';if(!periodSelect.value)periodSelect.value='AM'}
+  hidden.value=formatSlotTime24(hourSelect.value,minuteSelect.value,periodSelect.value);
+ };
+ hourSelect.addEventListener('change',()=>syncHidden('hour'));
+ minuteSelect.addEventListener('change',()=>syncHidden('minute'));
+ periodSelect.addEventListener('change',()=>syncHidden('period'));
+ picker.append(hourSelect,minuteSelect,periodSelect);
  const remove=node('button','secondary automation-slot-remove','حذف');remove.type='button';remove.dataset.removeScheduleSlot='true';
- row.append(input,remove);host.appendChild(row);return row;
+ row.append(hidden,picker,remove);host.appendChild(row);return row;
 }
 function renderAutomation(){
  const host=$('automationScheduleList'),jobsHost=$('publishJobList');
