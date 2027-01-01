@@ -2644,10 +2644,18 @@
   background: var(--v3-surface);
 }
 
-:root[data-ui="v3"] section#calendar .automation-slot-row input[type="time"] {
-  min-width: 112px;
+:root[data-ui="v3"] section#calendar .automation-slot-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  direction: ltr;
+}
+
+:root[data-ui="v3"] section#calendar .automation-slot-row input[type="time"],
+:root[data-ui="v3"] section#calendar .automation-slot-row select {
   min-height: 36px;
-  padding: 4px 8px;
+  padding: 4px 7px;
   border-radius: 8px;
   border: 1px solid var(--v3-line);
   background: var(--v3-raised);
@@ -2655,6 +2663,10 @@
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   color-scheme: dark;
+}
+
+:root[data-ui="v3"] section#calendar .automation-slot-row input[type="time"] {
+  min-width: 112px;
 }
 
 :root[data-ui="v3"] section#calendar .automation-slot-remove {
@@ -2854,8 +2866,14 @@
     width: 100%;
   }
 
-  :root[data-ui="v3"] section#calendar .automation-slot-row input[type="time"] {
+  :root[data-ui="v3"] section#calendar .automation-slot-picker {
     flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  :root[data-ui="v3"] section#calendar .automation-slot-row input[type="time"],
+  :root[data-ui="v3"] section#calendar .automation-slot-row select {
+    flex: 1 1 0;
     min-width: 0;
   }
 
@@ -3107,9 +3125,65 @@
   }
 }
 
+/* Confirm dialog (.ht-confirm-*) — warm-gold palette using theme tokens only */
+:root[data-ui="v3"] .ht-confirm-overlay {
+  background: color-mix(in srgb, var(--v3-canvas) 82%, transparent);
+  font-family: var(--v3-font-ui);
+}
+
+:root[data-ui="v3"] .ht-confirm-panel {
+  background: var(--v3-surface);
+  color: var(--v3-text);
+  border: 1px solid var(--v3-gold-edge);
+  border-radius: var(--v3-radius-panel);
+  box-shadow: var(--v3-depth), var(--v3-shadow-float);
+}
+
+:root[data-ui="v3"] .ht-confirm-title {
+  color: var(--v3-gold);
+  font-family: var(--v3-font-display);
+}
+
+:root[data-ui="v3"] .ht-confirm-message {
+  color: var(--v3-text);
+}
+
+:root[data-ui="v3"] .ht-confirm-button {
+  border-radius: var(--v3-radius-control);
+  border: 1px solid var(--v3-line);
+  font-family: var(--v3-font-ui);
+}
+
+:root[data-ui="v3"] .ht-confirm-cancel {
+  background: var(--v3-raised);
+  color: var(--v3-text);
+  border-color: var(--v3-line);
+}
+
+:root[data-ui="v3"] .ht-confirm-cancel:hover {
+  border-color: var(--v3-gold-edge);
+}
+
+:root[data-ui="v3"] .ht-confirm-accept {
+  background: linear-gradient(180deg, var(--v3-gold-hi) 0%, var(--v3-gold) 52%, var(--v3-gold-lo) 100%);
+  color: var(--v3-on-gold);
+  border-color: var(--v3-gold-lo);
+}
+
+:root[data-ui="v3"] .ht-confirm-accept.is-danger {
+  background: var(--v3-tint-danger);
+  border-color: var(--v3-danger);
+  color: var(--v3-danger);
+}
+
+:root[data-ui="v3"] .ht-confirm-button:focus-visible {
+  outline: 2px solid var(--v3-gold);
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  :root[data-ui="v3"] *,
-  :root[data-ui="v3"] *::before,
+  :root[data-ui="v3"] *:not(.auth-orbital-wrap):not(.auth-orb-1):not(.auth-orb-2):not(.auth-orb-3):not(.auth-title-sheen):not(.logo-char),
+  :root[data-ui="v3"] *:not(.footer-section)::before,
   :root[data-ui="v3"] *::after {
     transition-duration: 0.01ms;
     animation-duration: 0.01ms;

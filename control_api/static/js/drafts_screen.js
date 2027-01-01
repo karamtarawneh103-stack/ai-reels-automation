@@ -267,6 +267,7 @@
 
   function openDraftInStudio(id) {
     closePreviewModal();
+    setScheduleResult('');
     window.HTStudioComposer?.openDraft?.(id);
     if (window.location) window.location.hash = '#studio';
     window.HTStudioNavV2?.syncWorkspaceLinks?.(document, 'studio');
@@ -1321,6 +1322,11 @@
         syncSchedulePicker({ fromHidden: false, userChanged: true });
       });
     });
+    document.querySelectorAll('input[name="studioPlatform"]').forEach((node) => {
+      node.addEventListener('change', () => {
+        setScheduleResult('');
+      });
+    });
     $('studioScheduleSaveBtn')?.addEventListener('click', () => {
       void handleScheduleSave();
     });
@@ -1361,6 +1367,7 @@
     document.addEventListener('htstudio:session-cleared', () => {
       workflowSchedulesLoaded = false;
       state.errorMessage = '';
+      setScheduleResult('');
       renderDraftsScreen();
     });
 
@@ -1380,6 +1387,7 @@
     setExecMode,
     syncSchedulePicker,
     handleScheduleSave,
+    clearScheduleResult: () => setScheduleResult(''),
     detectEgyptianMarkers,
     isEgyptianDialectAllowed,
     validateMsaText,

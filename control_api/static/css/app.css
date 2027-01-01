@@ -13,7 +13,7 @@ button{border:0;border-radius:10px;padding:11px 16px;font-weight:700;cursor:poin
 @keyframes floatIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}@keyframes headingGlow{0%,100%{text-shadow:0 0 0 transparent}50%{text-shadow:0 0 22px #55c6b055}}
 .section-head h2,.info-section h2{animation:headingGlow 4s ease-in-out infinite}.section-head h2:after,.info-section h2:after{content:"";display:block;width:58px;height:3px;margin-top:7px;border-radius:9px;background:linear-gradient(90deg,var(--accent),transparent);transform-origin:right;animation:lineGrow 1.1s ease-out both}@keyframes lineGrow{from{transform:scaleX(.15);opacity:.3}to{transform:scaleX(1);opacity:1}}
 .content-item .account-line{display:flex;align-items:center;gap:9px;min-width:0}.content-item .account-line img{width:30px;height:30px;border-radius:50%;object-fit:cover;margin:0;border:1px solid #ffffff35}
-@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+@media(prefers-reduced-motion:reduce){*:not(.auth-orbital-wrap):not(.auth-orb-1):not(.auth-orb-2):not(.auth-orb-3):not(.auth-title-sheen):not(.logo-char),*:not(.footer-section):before,*:after{animation:none!important;transition:none!important}}
 @media(max-width:800px){.grid{grid-template-columns:1fr}.top{align-items:flex-start}.pill{display:none}.wrap{padding:20px 14px}.section-head{align-items:flex-start;gap:12px;flex-direction:column}}
 
 /* Brand identity accents for each connected platform */
@@ -116,7 +116,6 @@ input,textarea,select,.studio-field input,.studio-field textarea,.studio-field s
 @media(max-width:1100px) and (min-width:801px){.top .brand{gap:18px}.top .mark{width:86px;height:86px;flex-basis:86px}.top .brand h1{font-size:34px}.top .brand p{font-size:18px}}
 @media(max-width:800px){.top{align-items:center}.top .brand{margin-inline-start:auto;gap:14px}.top .mark{width:72px;height:72px;flex-basis:72px}.top .brand h1{font-size:28px}.top .brand p{font-size:15px}.top .pill{display:none}}
 @media(max-width:480px){.top .brand{gap:10px}.top .mark{width:58px;height:58px;flex-basis:58px}.top .brand h1{font-size:22px}.top .brand p{font-size:12px}}
-@media(prefers-reduced-motion:reduce){.footer-section::before,.logo-char{animation:none!important}.logo-char{transform:none!important}}
 
 /* Responsive header and RTL safeguards reviewed at tablet/mobile widths. */
 .top{min-width:0;flex-wrap:wrap}
@@ -140,7 +139,7 @@ body.authenticated .auth-view{display:none}
 .auth-backdrop{position:absolute;inset:0;pointer-events:none;overflow:hidden;background-image:linear-gradient(rgba(212,160,23,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(212,160,23,.035) 1px,transparent 1px);background-size:38px 38px}
 .auth-orbit{position:absolute;display:block;border:1px solid rgba(212,160,23,.10);border-radius:50%;width:min(65vw,720px);aspect-ratio:1;filter:drop-shadow(0 0 35px rgba(212,160,23,.07))}
 .orbit-one{top:-40%;left:-12%}.orbit-two{bottom:-65%;right:-8%;width:min(75vw,850px);border-color:rgba(232,93,34,.10)}
-.auth-frame{position:relative;z-index:1;width:min(1080px,100%);max-height:calc(100dvh - 44px);min-height:min(610px,calc(100dvh - 44px));display:grid;grid-template-columns:minmax(0,1.05fr) minmax(360px,.95fr);border:1px solid rgba(212,160,23,.28);border-radius:26px;overflow:hidden;background:rgba(17,16,13,.58);box-shadow:0 30px 100px rgba(0,0,0,.58),inset 0 1px rgba(255,255,255,.06);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px)}
+.auth-frame{position:relative;z-index:1;width:min(1080px,100%);max-height:calc(100dvh - 44px);min-height:min(610px,calc(100dvh - 44px));display:grid;grid-template-columns:minmax(0,1.05fr) minmax(360px,.95fr);border:1px solid rgba(212,160,23,.28);border-radius:26px;overflow:hidden;background:rgba(17,16,13,.58);box-shadow:0 30px 100px rgba(0,0,0,.58),inset 0 1px rgba(255,255,255,.06)}
 .auth-showcase{position:relative;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding:clamp(28px,4vw,58px);overflow:hidden;background:radial-gradient(circle at 50% 40%,rgba(212,160,23,.10),transparent 58%),linear-gradient(145deg,rgba(212,160,23,.055),rgba(232,93,34,.035));border-left:1px solid rgba(212,160,23,.18)}
 .auth-showcase::after{content:"";position:absolute;width:330px;height:330px;border-radius:50%;border:1px solid rgba(212,160,23,.12);left:-140px;bottom:-175px;box-shadow:0 0 0 25px rgba(212,160,23,.025),0 0 0 55px rgba(212,160,23,.018)}
 .auth-login-panel{position:relative;display:flex;flex-direction:column;justify-content:center;padding:clamp(26px,4vw,54px);min-width:0}
@@ -404,7 +403,7 @@ button,input,select,textarea{font-family:inherit}
 .automation-slot-option{display:inline-flex;align-items:center;gap:7px;min-width:78px;min-height:40px;padding:7px 10px;border:1px solid var(--line,#3a342c);border-radius:9px;background:rgba(255,255,255,.035);color:var(--text,#f3efe8);font-size:14px;font-weight:700;cursor:pointer}
 .automation-slot-option input{width:16px;height:16px;accent-color:var(--gold,#d8a956);flex:0 0 auto}
 .automation-slot-row{display:flex;align-items:center;gap:6px;min-width:0;padding:4px;border:1px solid var(--line,#3a342c);border-radius:9px;background:rgba(255,255,255,.035)}
-.automation-slot-row input[type=time]{min-width:112px;min-height:36px;padding:5px 8px;border:1px solid var(--line,#3a342c);border-radius:7px;background:var(--panel,#171614);color:var(--text,#f3efe8);font:inherit;color-scheme:dark}
+.automation-slot-picker{display:inline-flex;align-items:center;gap:4px;min-width:0;direction:ltr}.automation-slot-period{order:-1}.automation-slot-sep{font-weight:700;opacity:.7}.automation-slot-row input[type=time],.automation-slot-row select{min-height:36px;padding:5px 7px;border:1px solid var(--line,#3a342c);border-radius:7px;background:var(--panel,#171614);color:var(--text,#f3efe8);font:inherit;font-variant-numeric:tabular-nums;color-scheme:dark}.automation-slot-row input[type=time]{min-width:112px}
 .automation-slot-remove{min-height:36px;padding:5px 10px;font-size:12px}
 .automation-slot-add{align-self:flex-start;min-height:38px;padding:6px 14px;font-size:13px}
 .automation-slot-add:disabled{opacity:.45;cursor:not-allowed}

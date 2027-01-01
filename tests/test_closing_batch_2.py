@@ -40,10 +40,10 @@ class ClosingBatch2Tests(unittest.TestCase):
             html.index("studio_date.js?v=2"),
             html.index("studio_drafts.js?v=9"),
         )
-        self.assertIn("theme_v3.css?v=5", html)
-        self.assertIn("studio_composer.js?v=36", html)
-        self.assertIn("drafts_screen.js?v=4", html)
-        self.assertIn("studio_workflow.js?v=26", html)
+        self.assertIn("theme_v3.css?v=6", html)
+        self.assertIn("studio_composer.js?v=37", html)
+        self.assertIn("drafts_screen.js?v=5", html)
+        self.assertIn("studio_workflow.js?v=27", html)
         self.assertIn("studio_analytics.js?v=4", html)
         self.assertNotIn('type="datetime-local"', html)
         self.assertNotIn(".datetime-input", css)
