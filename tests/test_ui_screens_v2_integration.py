@@ -60,8 +60,14 @@ class TestUiScreensV2Integration(unittest.TestCase):
         html = DASHBOARD_HTML.read_text(encoding="utf-8")
         prev_pos = html.index('/static/js/studio_analytics.js?v=4')
 
+        js_versions = {
+            "nav_primary_cta.js": 1,
+            "home_screen_v2.js": 2,
+            "content_screen_v2.js": 1,
+            "accounts_screen_v2.js": 2,
+        }
         for name in UI_V2_JS:
-            tag = f'<script src="/static/js/{name}?v=1"></script>'
+            tag = f'<script src="/static/js/{name}?v={js_versions[name]}"></script>'
             pos = html.index(tag)
             self.assertGreater(pos, prev_pos, f"{name} must appear in required order after existing app scripts")
             prev_pos = pos
