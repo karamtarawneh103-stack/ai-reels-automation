@@ -102,10 +102,15 @@ async function saveAutomationSchedule(targetKey,card){
  if(new Set(slots).size!==slots.length)throw new Error('\u0644\u0627 \u062a\u0643\u0631\u0631 \u0627\u0644\u062a\u0648\u0642\u064a\u062a \u0646\u0641\u0633\u0647.');
  if(enabled&&!slots.length)throw new Error('\u0627\u062e\u062a\u0631 \u0645\u0648\u0639\u062f\u0627\u064b \u0648\u0627\u062d\u062f\u0627\u064b \u0639\u0644\u0649 \u0627\u0644\u0623\u0642\u0644 \u0642\u0628\u0644 \u062a\u0641\u0639\u064a\u0644 \u0627\u0644\u062c\u062f\u0648\u0644.');
  const executionMode=card.querySelector('[data-schedule-mode]')?.value||'dry_run';
- const approvalMode=card.querySelector('[data-approval-mode]')?.value||'manual';
+ const approvalControl=card.querySelector('[data-approval-mode]');
+ const approvalMode=approvalControl?(approvalControl.type==='checkbox'?(approvalControl.checked?'manual':'auto'):(approvalControl.value||'manual')):'manual';
  if(executionMode==='live'&&card.dataset.currentMode!=='live'&&!(await window.htConfirm('تأكيد التحويل إلى LIVE: سيسمح للنظام بإرسال المنشورات فعلياً فقط بعد وجود موافقة مسجلة واجتياز جميع فحوص الجاهزية. هل تؤكد التفعيل؟',{title:'تأكيد تفعيل النشر الحي',confirmText:'تفعيل LIVE',cancelText:'إبقاء Dry Run',danger:true}))){
    const modeControl=card.querySelector('[data-schedule-mode]');
    if(modeControl)modeControl.value=card.dataset.currentMode||'dry_run';
+   return false;
+  }
+ if(executionMode==='live'&&approvalMode==='auto'&&!(card.dataset.currentMode==='live'&&card.dataset.currentApprovalMode==='auto')&&!(await window.htConfirm('بإزالة الإشارة سيُنشر كل منشور مجدول أو مولَّد على هذه المنصة في موعده بلا مراجعة منك.',{title:'تأكيد النشر التلقائي',confirmText:'نشر تلقائي',cancelText:'إبقاء الموافقة',danger:true}))){
+   if(approvalControl&&approvalControl.type==='checkbox'){approvalControl.checked=true;if(typeof approvalControl.dispatchEvent==='function'&&typeof Event==='function')approvalControl.dispatchEvent(new Event('change'))}
    return false;
   }
  const payload={
@@ -184,17 +189,21 @@ function renderAutomation(){
   modeSelect.disabled=!publishTarget;
   modeField.appendChild(modeSelect);
   card.appendChild(modeField);
-  const approvalField=node('label','automation-schedule-field');
-  approvalField.appendChild(node('span','','\u0646\u0645\u0637 \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629'));
-  const approvalSelect=document.createElement('select');
-  approvalSelect.dataset.approvalMode='true';
-  [['manual','\u064a\u062f\u0648\u064a'],['auto','\u0622\u0644\u064a']].forEach(([value,label])=>{
-   const option=document.createElement('option');option.value=value;option.textContent=label;approvalSelect.appendChild(option);
-  });
-  approvalSelect.value=item.approval_mode||'manual';
-  approvalSelect.disabled=!publishTarget;
-  approvalField.appendChild(approvalSelect);
-  card.appendChild(approvalField);
+  if(publishTarget){
+   const approvalWrap=node('div','automation-approval-group');
+   const approvalLabel=node('label','automation-schedule-toggle');
+   const approvalCheckbox=document.createElement('input');
+   approvalCheckbox.type='checkbox';
+   approvalCheckbox.checked=(item.approval_mode||'manual')!=='auto';
+   approvalCheckbox.dataset.approvalMode='true';
+   approvalLabel.append(approvalCheckbox,node('span','','اطلب موافقتي قبل النشر'));
+   const approvalHint=node('p','automation-status-meta automation-approval-hint');
+   const syncApprovalHint=()=>{approvalHint.textContent=approvalCheckbox.checked?'كل منشور ينتظر في «الموافقات» حتى تعتمده.':'يُنشر كل منشور في موعده من تلقاء المنصة.'};
+   approvalCheckbox.addEventListener('change',syncApprovalHint);
+   syncApprovalHint();
+   approvalWrap.append(approvalLabel,approvalHint);
+   card.appendChild(approvalWrap);
+  }
   const slotList=node('div','automation-slot-list');
   const slotValues=(item.schedule_slots||[]).map(slot=>slot.local_time).filter(Boolean);
   (slotValues.length?slotValues:def.slots).slice(0,5).forEach(value=>appendCustomScheduleSlot(slotList,value));
@@ -206,7 +215,7 @@ function renderAutomation(){
   card.appendChild(slotList);
   card.appendChild(addSlot);
   refreshAddSlot();
-  card.appendChild(node('p','automation-status-meta','\u0627\u0644\u0645\u0646\u0637\u0642\u0629 \u0627\u0644\u0632\u0645\u0646\u064a\u0629: Asia/Amman \u00b7 \u0627\u0634\u062a\u0631\u0627\u0637 \u0645\u0648\u0627\u0641\u0642\u0629 \u0627\u0644\u0645\u0627\u0644\u0643 \u0645\u0641\u0639\u0651\u0644 \u062f\u0627\u0626\u0645\u0627\u064b \u00b7 \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629: '+(item.approval_mode==='auto'?'\u0622\u0644\u064a\u0629':'\u064a\u062f\u0648\u064a\u0629')+' \u00b7 \u0627\u0644\u062a\u0646\u0641\u064a\u0630: '+(item.execution_mode==='live'?'LIVE':'DRY_RUN')));
+  card.appendChild(node('p','automation-status-meta','\u0627\u0644\u0645\u0646\u0637\u0642\u0629 \u0627\u0644\u0632\u0645\u0646\u064a\u0629: Asia/Amman \u00b7 \u0627\u0634\u062a\u0631\u0627\u0637 \u0645\u0648\u0627\u0641\u0642\u0629 \u0627\u0644\u0645\u0627\u0644\u0643 \u0645\u0641\u0639\u0651\u0644 \u062f\u0627\u0626\u0645\u0627\u064b \u00b7 \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629: '+(item.approval_mode==='auto'?'غير مطلوبة (نشر تلقائي)':'مطلوبة قبل النشر')+' \u00b7 \u0627\u0644\u062a\u0646\u0641\u064a\u0630: '+(item.execution_mode==='live'?'LIVE':'DRY_RUN')));
   card.appendChild(node('p','automation-status-meta',item.enabled&&item.next_run_at?'\u0627\u0644\u062a\u0634\u063a\u064a\u0644 \u0627\u0644\u062a\u0627\u0644\u064a: '+formatDateTime(item.next_run_at):'\u0644\u0627 \u064a\u0648\u062c\u062f \u0645\u0648\u0639\u062f \u062a\u0634\u063a\u064a\u0644 \u0641\u0639\u0651\u0627\u0644.'));
   if(item.last_run_at)card.appendChild(node('p','automation-status-meta','\u0622\u062e\u0631 \u062a\u0634\u063a\u064a\u0644: '+formatDateTime(item.last_run_at)+' \u00b7 '+statusLabel(item.last_run_status)));
   if(item.last_error_code)card.appendChild(node('p','automation-error','\u0631\u0645\u0632 \u0627\u0644\u062e\u0637\u0623: '+item.last_error_code));
