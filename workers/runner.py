@@ -67,6 +67,25 @@ def _within_dispatch_window(delta_seconds: float, allow_manual_window_override: 
     return -DISPATCH_EARLY_SECONDS <= delta_seconds <= catch_up_seconds()
 
 
+def _within_target_dispatch_window(
+    target: str,
+    local: datetime,
+    slot_start: datetime,
+    *,
+    allow_manual_window_override: bool = False,
+    earliest_seconds: float | None = None,
+) -> bool:
+    delta_seconds = (local - slot_start).total_seconds()
+    if allow_manual_window_override:
+        return delta_seconds >= 0
+    earliest = -DISPATCH_EARLY_SECONDS if earliest_seconds is None else earliest_seconds
+    if delta_seconds < earliest:
+        return False
+    if target in GENERATION_TARGETS:
+        return local.astimezone(AMMAN).date() == slot_start.astimezone(AMMAN).date()
+    return delta_seconds <= catch_up_seconds()
+
+
 def _aware_utc(value: object) -> datetime | None:
     if not isinstance(value, str) or not value.strip():
         return None
@@ -162,6 +181,8 @@ def _due_schedules(
     target_key: str | None = None,
     execution_mode: str = "dry_run",
     pending_on: date | None = None,
+    local_now: datetime | None = None,
+    allow_manual_window_override: bool = False,
 ) -> dict[str, dict]:
     # Return only this owner's enabled schedules due in a stored slot. With
     # pending_on, schedules that already handled that day's slot are left out.
@@ -203,12 +224,20 @@ def _due_schedules(
         )
         if not due:
             continue
-        if pending_on is not None:
+        slot_day = pending_on or (local_now.astimezone(AMMAN).date() if local_now is not None else None)
+        if slot_day is not None:
             try:
-                slot_start = datetime.combine(pending_on, time.fromisoformat(local_time), tzinfo=AMMAN)
+                slot_start = datetime.combine(slot_day, time.fromisoformat(local_time), tzinfo=AMMAN)
             except (TypeError, ValueError):
                 continue
-            if not _slot_pending(row, slot_start):
+            if local_now is not None and not _within_target_dispatch_window(
+                str(target),
+                local_now,
+                slot_start,
+                allow_manual_window_override=allow_manual_window_override,
+            ):
+                continue
+            if pending_on is not None and not _slot_pending(row, slot_start):
                 continue
         if target in matches:
             raise WorkerSafetyError("duplicate_schedule")
@@ -250,7 +279,12 @@ def check_gate(
             raise ValueError
         slot_start = datetime.combine(local.date(), parsed_slot, tzinfo=AMMAN)
         delta_seconds = (local - slot_start).total_seconds()
-        within_dispatch_window = _within_dispatch_window(delta_seconds, allow_manual_window_override)
+        if allow_manual_window_override:
+            within_dispatch_window = delta_seconds >= 0
+        elif target_key in PUBLISH_TARGETS:
+            within_dispatch_window = _within_dispatch_window(delta_seconds)
+        else:
+            within_dispatch_window = delta_seconds >= -DISPATCH_EARLY_SECONDS
     except (TypeError, ValueError):
         within_dispatch_window = False
     owner_id = (
@@ -263,6 +297,8 @@ def check_gate(
             schedule_rows, owner_id, selected_slot, local.weekday(), target_key,
             execution_mode=execution_mode,
             pending_on=None if allow_manual_window_override else local.date(),
+            local_now=local,
+            allow_manual_window_override=allow_manual_window_override,
         )
         if within_dispatch_window else {}
     )
@@ -776,7 +812,10 @@ def run_slot(
         if allow_manual_window_override:
             if os.getenv("GITHUB_EVENT_NAME") != "workflow_dispatch" or delta_seconds < 0:
                 raise ValueError
-        elif not _within_dispatch_window(delta_seconds):
+        elif target_key in PUBLISH_TARGETS:
+            if not _within_dispatch_window(delta_seconds):
+                raise ValueError
+        elif delta_seconds < -DISPATCH_EARLY_SECONDS:
             raise ValueError
     except (TypeError, ValueError):
         raise WorkerSafetyError("invalid_schedule_timestamp") from None
@@ -834,6 +873,8 @@ def run_slot(
             target_key,
             execution_mode=execution_mode,
             pending_on=None if allow_manual_window_override else day,
+            local_now=local_now,
+            allow_manual_window_override=allow_manual_window_override,
         )
     except WorkerSafetyError as error:
         return [{"status": "failed", "error_code": error.error_code}]
@@ -999,7 +1040,12 @@ def _candidate_due_slots(
                 if delta_seconds >= 0:
                     slots.add(local_time)
                 continue
-            if delta_seconds < earliest or delta_seconds > catch_up_seconds():
+            if not _within_target_dispatch_window(
+                str(target),
+                local,
+                slot_start,
+                earliest_seconds=earliest,
+            ):
                 continue
             if not _slot_pending(row, slot_start):
                 continue
