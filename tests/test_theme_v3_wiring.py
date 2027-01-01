@@ -18,7 +18,7 @@ class ThemeV3WiringTests(unittest.TestCase):
         head = DASHBOARD.split("</head>", 1)[0]
         last_screen = head.index("/static/css/accounts_screen_v2.css?v=1")
         fonts = head.index('<link rel="stylesheet" href="/static/css/fonts.css?v=1">')
-        theme_tag = '<link rel="stylesheet" href="/static/css/theme_v3.css?v=4">'
+        theme_tag = '<link rel="stylesheet" href="/static/css/theme_v3.css?v=5">'
         theme = head.index(theme_tag)
         orbital_tag = '<link rel="stylesheet" href="/static/css/auth_orbital.css?v=1">'
         orbital = head.index(orbital_tag)
@@ -63,7 +63,7 @@ class ThemeV3WiringTests(unittest.TestCase):
         app_js = (STATIC / "js" / "app.js").read_text(encoding="utf-8")
         self.assertIn("function renderAccountLights(latestByPlatform){", app_js)
         self.assertIn("renderAccountLights(latestByPlatform);", app_js)
-        self.assertIn("el.dataset.state=state==='verified'?'connected':state==='disconnected'?'missing':'attention';", app_js)
+        self.assertIn("el.dataset.state=state==='verified'?'connected':state==='stale'?'linked':state==='disconnected'?'missing':'attention';", app_js)
         self.assertIn("accountLightLabels={verified:'متصل'", app_js)
 
 if __name__ == "__main__":

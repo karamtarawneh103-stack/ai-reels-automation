@@ -16,15 +16,31 @@
     return raw.trim().toLowerCase();
   }
 
+  const LINKED_STATES = Object.freeze(['verified', 'stale']);
+  const ATTENTION_STATES = Object.freeze([
+    'needs_reconnect',
+    'permission_missing',
+    'asset_unavailable',
+    'temp_error',
+    'disconnected',
+  ]);
+
   function countConnected(doc) {
     let connected = 0;
     STATUS_IDS.forEach((id) => {
       const el = doc.getElementById(id);
-      if (readElementState(el) === 'verified') {
+      if (LINKED_STATES.includes(readElementState(el))) {
         connected += 1;
       }
     });
     return connected;
+  }
+
+  function hasAttentionState(doc) {
+    return STATUS_IDS.some((id) => {
+      const el = doc.getElementById(id);
+      return ATTENTION_STATES.includes(readElementState(el));
+    });
   }
 
   function updateConnectionBadge(doc, badge) {
@@ -33,9 +49,10 @@
     }
     const connected = countConnected(doc);
     const total = STATUS_IDS.length;
-    badge.textContent = 'الحسابات المتصلة: ' + connected + ' من ' + total;
-    badge.classList.toggle('is-ok', connected === total);
-    badge.classList.toggle('is-warn', connected < total);
+    const attention = hasAttentionState(doc);
+    badge.textContent = 'الحسابات المرتبطة: ' + connected + ' من ' + total;
+    badge.classList.toggle('is-ok', connected === total && !attention);
+    badge.classList.toggle('is-warn', attention);
   }
 
   function observeConnectionStates(doc, badge, ObserverCtor) {
