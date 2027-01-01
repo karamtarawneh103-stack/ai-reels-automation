@@ -38,12 +38,12 @@ class ClosingBatch2Tests(unittest.TestCase):
         self.assertIn('<script src="/static/js/studio_date.js?v=2"></script>', html)
         self.assertLess(
             html.index("studio_date.js?v=2"),
-            html.index("studio_drafts.js?v=9"),
+            html.index("studio_drafts.js?v=10"),
         )
         self.assertIn("theme_v3.css?v=7", html)
-        self.assertIn("studio_composer.js?v=37", html)
+        self.assertIn("studio_composer.js?v=38", html)
         self.assertIn("drafts_screen.js?v=5", html)
-        self.assertIn("studio_workflow.js?v=28", html)
+        self.assertIn("studio_workflow.js?v=29", html)
         self.assertIn("studio_analytics.js?v=4", html)
         self.assertNotIn('type="datetime-local"', html)
         self.assertNotIn(".datetime-input", css)
