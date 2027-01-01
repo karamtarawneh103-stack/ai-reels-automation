@@ -215,7 +215,10 @@ function renderAutomation(){
   card.appendChild(slotList);
   card.appendChild(addSlot);
   refreshAddSlot();
-  card.appendChild(node('p','automation-status-meta','\u0627\u0644\u0645\u0646\u0637\u0642\u0629 \u0627\u0644\u0632\u0645\u0646\u064a\u0629: Asia/Amman \u00b7 \u0627\u0634\u062a\u0631\u0627\u0637 \u0645\u0648\u0627\u0641\u0642\u0629 \u0627\u0644\u0645\u0627\u0644\u0643 \u0645\u0641\u0639\u0651\u0644 \u062f\u0627\u0626\u0645\u0627\u064b \u00b7 \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629: '+(item.approval_mode==='auto'?'غير مطلوبة (نشر تلقائي)':'مطلوبة قبل النشر')+' \u00b7 \u0627\u0644\u062a\u0646\u0641\u064a\u0630: '+(item.execution_mode==='live'?'LIVE':'DRY_RUN')));
+  const statusMetaText=publishTarget
+   ?'\u0627\u0644\u0645\u0646\u0637\u0642\u0629 \u0627\u0644\u0632\u0645\u0646\u064a\u0629: Asia/Amman \u00b7 \u0627\u0644\u0645\u0648\u0627\u0641\u0642\u0629: '+(item.approval_mode==='auto'?'غير مطلوبة (نشر تلقائي)':'مطلوبة قبل النشر')+' \u00b7 \u0627\u0644\u062a\u0646\u0641\u064a\u0630: '+modeLabel
+   :'\u0627\u0644\u0645\u0646\u0637\u0642\u0629 \u0627\u0644\u0632\u0645\u0646\u064a\u0629: Asia/Amman \u00b7 \u0627\u0644\u062a\u0646\u0641\u064a\u0630: '+modeLabel;
+  card.appendChild(node('p','automation-status-meta',statusMetaText));
   card.appendChild(node('p','automation-status-meta',item.enabled&&item.next_run_at?'\u0627\u0644\u062a\u0634\u063a\u064a\u0644 \u0627\u0644\u062a\u0627\u0644\u064a: '+formatDateTime(item.next_run_at):'\u0644\u0627 \u064a\u0648\u062c\u062f \u0645\u0648\u0639\u062f \u062a\u0634\u063a\u064a\u0644 \u0641\u0639\u0651\u0627\u0644.'));
   if(item.last_run_at)card.appendChild(node('p','automation-status-meta','\u0622\u062e\u0631 \u062a\u0634\u063a\u064a\u0644: '+formatDateTime(item.last_run_at)+' \u00b7 '+statusLabel(item.last_run_status)));
   if(item.last_error_code)card.appendChild(node('p','automation-error','\u0631\u0645\u0632 \u0627\u0644\u062e\u0637\u0623: '+item.last_error_code));

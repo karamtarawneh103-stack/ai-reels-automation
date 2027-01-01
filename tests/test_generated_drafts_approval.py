@@ -596,9 +596,15 @@ vm.runInNewContext(fs.readFileSync({json.dumps(str(WORKFLOW_JS))}, 'utf8'), sand
   assert.equal(cards.length, 4);
   const [fbGen, fbPub, igGen, igPub] = cards;
 
-  // Generator cards hide the approval checkbox and keep sending manual.
+  // Generator cards hide the approval checkbox, omit approval from status line, and keep sending manual.
   assert.equal(fbGen.querySelector('[data-approval-mode]'), null);
   assert.equal(igGen.querySelector('[data-approval-mode]'), null);
+  for (const genCard of [fbGen, igGen]) {{
+    const genText = textOf(genCard);
+    assert.ok(genText.includes('المنطقة الزمنية: Asia/Amman · التنفيذ: DRY_RUN'));
+    assert.ok(!genText.includes('الموافقة:'));
+    assert.ok(!genText.includes('اشتراط موافقة المالك'));
+  }}
   fbGen.querySelector('.automation-schedule-save').dispatchEvent('click');
   await new Promise(r => setTimeout(r, 20));
   assert.equal(putCalls.length, 1);
@@ -614,13 +620,15 @@ vm.runInNewContext(fs.readFileSync({json.dumps(str(WORKFLOW_JS))}, 'utf8'), sand
   assert.equal(fbCheckbox.checked, true);
   assert.ok(textOf(fbPub2).includes('اطلب موافقتي قبل النشر'));
   assert.equal(fbPub2.querySelector('.automation-approval-hint').textContent, 'كل منشور ينتظر في «الموافقات» حتى تعتمده.');
-  assert.ok(textOf(fbPub2).includes('الموافقة: مطلوبة قبل النشر'));
+  assert.ok(textOf(fbPub2).includes('المنطقة الزمنية: Asia/Amman · الموافقة: مطلوبة قبل النشر · التنفيذ: LIVE'));
+  assert.ok(!textOf(fbPub2).includes('اشتراط موافقة المالك'));
 
   const igCheckbox = igPub2.querySelector('[data-approval-mode]');
   assert.equal(igCheckbox.type, 'checkbox');
   assert.equal(igCheckbox.checked, false);
   assert.equal(igPub2.querySelector('.automation-approval-hint').textContent, 'يُنشر كل منشور في موعده من تلقاء المنصة.');
-  assert.ok(textOf(igPub2).includes('الموافقة: غير مطلوبة (نشر تلقائي)'));
+  assert.ok(textOf(igPub2).includes('المنطقة الزمنية: Asia/Amman · الموافقة: غير مطلوبة (نشر تلقائي) · التنفيذ: DRY_RUN'));
+  assert.ok(!textOf(igPub2).includes('اشتراط موافقة المالك'));
 
   // Unchecking LIVE publish card + Cancel reverts checkbox and sends no PUT.
   fbCheckbox.checked = false;
@@ -652,7 +660,8 @@ vm.runInNewContext(fs.readFileSync({json.dumps(str(WORKFLOW_JS))}, 'utf8'), sand
   assert.equal(putCalls[1].body.approval_mode, 'auto');
 
   const cards3 = elements.automationScheduleList.querySelectorAll('.automation-schedule-editor');
-  assert.ok(textOf(cards3[1]).includes('الموافقة: غير مطلوبة (نشر تلقائي)'));
+  assert.ok(textOf(cards3[1]).includes('المنطقة الزمنية: Asia/Amman · الموافقة: غير مطلوبة (نشر تلقائي) · التنفيذ: LIVE'));
+  assert.ok(!textOf(cards3[1]).includes('اشتراط موافقة المالك'));
 
   // Saving DRY_RUN publish card with checkbox unchecked does NOT prompt LIVE auto-publish confirm.
   const igCard3 = cards3[3];
