@@ -373,6 +373,28 @@
 }
 
 :root[data-ui="v3"] main.wrap header.top {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  min-height: 0;
+  margin: 0 0 var(--v3-space-4);
+  padding: var(--v3-space-2) 0;
+  border: 0;
+  background: var(--v3-canvas);
+  box-shadow: none;
+}
+
+/* Screens stop below the account lights when the menu jumps to them. */
+:root[data-ui="v3"] section.workspace-section {
+  scroll-margin-top: 64px;
+}
+
+/* The old top bar only carries the account lights now. */
+:root[data-ui="v3"] main.wrap header.top .brand,
+:root[data-ui="v3"] main.wrap header.top .pill {
   display: none;
 }
 
@@ -2992,6 +3014,30 @@
 
 :root[data-ui="v3"] .account-light[data-state="attention"]::before {
   background: var(--v3-warning);
+}
+
+@media (max-width: 680px) {
+  :root[data-ui="v3"] main.wrap header.top {
+    top: 77px;
+    padding: 6px 0;
+  }
+
+  :root[data-ui="v3"] .account-lights {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    width: 100%;
+  }
+
+  :root[data-ui="v3"] .account-light {
+    flex: none;
+    padding: 4px 10px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  :root[data-ui="v3"] section.workspace-section {
+    scroll-margin-top: 132px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
